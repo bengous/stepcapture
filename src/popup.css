@@ -1,0 +1,60 @@
+body {
+  width: 380px;
+  margin: 16px;
+  font:
+    14px/1.45 system-ui,
+    sans-serif;
+  color: #18232d;
+  background: #fff;
+}
+h1 {
+  margin: 0 0 12px;
+  font-size: 17px;
+}
+label {
+  display: block;
+  margin-bottom: 8px;
+}
+label input:not([type="checkbox"]) {
+  display: block;
+  width: 100%;
+  box-sizing: border-box;
+  margin-top: 4px;
+  padding: 6px;
+  font: inherit;
+}
+button {
+  padding: 6px 10px;
+  font: inherit;
+  cursor: pointer;
+}
+.actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+.quiet {
+  color: #6b7680;
+}
+#steps {
+  max-height: 320px;
+  margin: 12px 0 0;
+  padding-left: 22px;
+  overflow-y: auto;
+}
+#steps li {
+  margin-bottom: 4px;
+}
+#steps li button {
+  margin-left: 6px;
+  padding: 0 6px;
+}
+.kind {
+  font-weight: 600;
+}
+.expect {
+  color: #d9480f;
+}
+#error {
+  color: #c92a2a;
+}

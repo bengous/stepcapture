@@ -1,0 +1,285 @@
+import { mkdir, mkdtemp, readdir, readFile, rename, rm, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+
+// The tester's flow with native keyboard and mouse in the agentws session, in a shown Chromium: what the headless
+// check cannot press (the extension's shortcuts) and what only a real input path exercises. Prints one line per
+// behavior, the export folder to look at, and with --record a video of the run.
+// Usage: bun run verify:live [-- --record FILE.mp4]
+import { $ } from "bun";
+import type { Locator } from "playwright";
+import { z } from "zod";
+
+import { definedEnv, launch, popupDriver, startApp } from "./kit.ts";
+
+const Exported = z.object({
+  steps: z.array(
+    z.object({
+      kind: z.string(),
+      note: z.string(),
+      frameUrl: z.string().nullable(),
+      shot: z.string().nullable(),
+      target: z
+        .object({
+          state: z.object({ value: z.string().nullable(), checked: z.boolean().nullable() }),
+          xpaths: z.array(z.object({ xpath: z.string(), matches: z.number() })),
+        })
+        .nullable(),
+    }),
+  ),
+});
+
+interface Point {
+  readonly x: number;
+  readonly y: number;
+}
+
+const EXPECTED_KINDS = "navigate fill select check click click navigate expect";
+const NOTE = "Un message confirme la création";
+const recordIndex = process.argv.indexOf("--record");
+const recordTo = recordIndex === -1 ? null : (process.argv[recordIndex + 1] ?? null);
+
+const failures: string[] = [];
+
+function check(name: string, passed: boolean, detail = ""): void {
+  console.log(`${passed ? "ok  " : "FAIL"} ${name}${detail === "" ? "" : ` (${detail})`}`);
+  if (!passed) {
+    failures.push(name);
+  }
+}
+
+const sleep = (ms: number): Promise<void> => Bun.sleep(ms);
+const key = (...args: string[]) => $`agentws key ${args}`.quiet();
+const type = (text: string) => $`agentws type ${text}`.quiet();
+const move = (x: number, y: number) => $`agentws move ${Math.round(x)} ${Math.round(y)}`.quiet();
+const click = (x: number, y: number) => $`agentws click ${Math.round(x)} ${Math.round(y)}`.quiet();
+const shortcut = (letter: string) =>
+  key("-M", "alt", "-M", "shift", "-k", letter, "-m", "shift", "-m", "alt");
+
+/** The Wayland socket of the agentws session, started when it is not running. */
+async function sessionDisplay(): Promise<string> {
+  if (!(await $`agentws status`.text()).includes("sway: running")) {
+    await $`agentws up`.quiet();
+  }
+  const display = /WAYLAND_DISPLAY=(\S+)/u.exec(await $`agentws env`.text())?.[1];
+  if (display === undefined) {
+    throw new Error("agentws gave no WAYLAND_DISPLAY.");
+  }
+  return display;
+}
+
+/**
+ * Grabs the session as JPEG frames until stopped, then joins them into an MP4 at their real pace.
+ */
+async function startRecording(output: string): Promise<() => Promise<void>> {
+  const frames = await mkdtemp(join(tmpdir(), "stepcapture-frames-"));
+  const grabber = Bun.spawn(
+    [
+      "bash",
+      "-c",
+      'eval "$(agentws env)"; while [ ! -f "$0/stop" ]; do grim -t jpeg -q 80 "$0/$(date +%s%N).jpg"; done',
+      frames,
+    ],
+    { env: process.env },
+  );
+  return async () => {
+    await writeFile(join(frames, "stop"), "");
+    await grabber.exited;
+    const names = (await readdir(frames)).filter((name) => name.endsWith(".jpg")).toSorted();
+    const times = names.map((name) => Number(name.slice(0, -4)) / 1e9);
+    const list = names.flatMap((name, index) => {
+      const next = times[index + 1];
+      const current = times[index] ?? 0;
+      return [
+        `file '${join(frames, name)}'`,
+        `duration ${(next === undefined ? 0.5 : next - current).toFixed(4)}`,
+      ];
+    });
+    await writeFile(join(frames, "list.txt"), `${list.join("\n")}\n`);
+    await $`ffmpeg -loglevel error -y -f concat -safe 0 -i ${join(frames, "list.txt")} -vf scale=1600:-2,fps=25,format=yuv420p -c:v libx264 -crf 24 -movflags +faststart ${output}`.quiet();
+    await rm(frames, { recursive: true, force: true });
+  };
+}
+
+const display = await sessionDisplay();
+const stopRecording = recordTo === null ? null : await startRecording(recordTo);
+const { server, origin } = startApp();
+const { context, worker, port, profile, downloads } = await launch({
+  headless: false,
+  viewport: null,
+  env: { ...definedEnv(), WAYLAND_DISPLAY: display, DISPLAY: "" },
+  args: ["--ozone-platform=wayland", "--lang=fr", "--no-first-run"],
+});
+const popup = popupDriver(worker, port);
+const page = context.pages()[0] ?? (await context.newPage());
+
+/** Screen position of the page's top-left corner, read by moving the session pointer over the page. */
+async function pageOrigin(): Promise<Point> {
+  await page.evaluate(() => {
+    document.addEventListener("mousemove", (event) => {
+      document.documentElement.setAttribute(
+        "data-pointer",
+        `${String(event.clientX)},${String(event.clientY)}`,
+      );
+    });
+  });
+  await move(960, 540);
+  await sleep(300);
+  const [x = 0, y = 0] = (
+    await page.evaluate(() => document.documentElement.getAttribute("data-pointer") ?? "0,0")
+  )
+    .split(",")
+    .map(Number);
+  return { x: 960 - x, y: 540 - y };
+}
+
+async function clickOn(corner: Point, locator: Locator): Promise<void> {
+  const box = await locator.boundingBox();
+  if (box === null) {
+    throw new Error(`${String(locator)} is not on screen.`);
+  }
+  await move(corner.x + box.x + box.width / 2, corner.y + box.y + box.height / 2);
+  await sleep(300);
+  await click(corner.x + box.x + box.width / 2, corner.y + box.y + box.height / 2);
+  await sleep(500);
+}
+
+async function pressInPopup(id: string): Promise<void> {
+  for (let attempt = 0; attempt < 10; attempt += 1) {
+    if ((await popup.run('document.activeElement?.id ?? ""')) === id) {
+      await key("-k", "Return");
+      return;
+    }
+    await key("-k", "Tab");
+    await sleep(250);
+  }
+  throw new Error(`#${id} never took the focus in the popup.`);
+}
+
+const picking = () =>
+  page.evaluate(() =>
+    [...document.documentElement.children].some(
+      (node) => node instanceof HTMLDivElement && node.style.borderColor === "rgb(217, 72, 15)",
+    ),
+  );
+
+async function exportedFolder() {
+  const root = join(downloads, "stepcapture");
+  for (let attempt = 0; attempt < 50; attempt += 1) {
+    const [folder] = await readdir(root).catch(() => []);
+    const files = folder === undefined ? [] : await readdir(join(root, folder));
+    if (folder !== undefined && files.includes("steps.json") && files.includes("steps.md")) {
+      await sleep(500);
+      return join(root, folder);
+    }
+    await sleep(200);
+  }
+  throw new Error("No export reached the downloads folder.");
+}
+
+try {
+  await page.goto(`${origin}/form`);
+  await sleep(1500);
+  const corner = await pageOrigin();
+
+  await shortcut("s");
+  const opened = await popup.attach().then(
+    () => true,
+    () => false,
+  );
+  check(
+    "Alt+Shift+S opens the popup, the name field focused",
+    opened && (await popup.run("document.activeElement?.id")) === "name",
+  );
+  await type("Créer un employé");
+  await key("-k", "Return");
+  const started = await popup
+    .waitText("#summary", (text) => text.includes("en cours"))
+    .catch(() => "");
+  check("Enter in the popup starts the recording", started !== "", started);
+  await key("-k", "Escape");
+  await sleep(1200);
+
+  await clickOn(corner, page.getByLabel("Nom"));
+  await type("Dupont");
+  await clickOn(corner, page.getByLabel("Canton"));
+  await key("-k", "Down");
+  await key("-k", "Return");
+  await sleep(600);
+  await clickOn(corner, page.getByLabel("Actif"));
+  await clickOn(
+    corner,
+    page.frameLocator("iframe").getByRole("button", { name: "Confirmer la validation" }),
+  );
+  await sleep(800);
+  await clickOn(corner, page.locator('form[action="/done"] button[type=submit]'));
+  await page.waitForURL(`${origin}/done`);
+  await sleep(1500);
+
+  let presses = 0;
+  while (presses < 3 && !(await picking())) {
+    await shortcut("e");
+    presses += 1;
+    await sleep(800);
+  }
+  check("Alt+Shift+E starts pointing", await picking(), `${String(presses)} press(es)`);
+  page.once("dialog", (dialog) => {
+    void sleep(1500).then(() => dialog.accept(NOTE));
+  });
+  await clickOn(corner, page.locator(".toast"));
+  await sleep(3000);
+
+  await shortcut("s");
+  await popup.attach();
+  await pressInPopup("stop");
+  await popup.waitText("#summary", (text) => text.includes("terminé"));
+  await pressInPopup("export");
+  const exported = await popup
+    .waitText("#summary", (text) => text.startsWith("Exporté"))
+    .catch(() => "");
+  check("the popup reports the export", exported !== "", exported);
+  await key("-k", "Escape");
+
+  const folder = await exportedFolder();
+  const { steps } = Exported.parse(JSON.parse(await readFile(join(folder, "steps.json"), "utf8")));
+  const kinds = steps.map(({ kind }) => kind).join(" ");
+  check("native input records each action once, in order", kinds === EXPECTED_KINDS, kinds);
+  const [, fill, select, tick, frameClick] = steps;
+  check(
+    "typed, selected and ticked values are kept",
+    fill?.target?.state.value === "Dupont" &&
+      select?.target?.state.value === "Vaud" &&
+      tick?.target?.state.checked === true,
+  );
+  check("the click in the frame names its frame", frameClick?.frameUrl === `${origin}/frame`);
+  check("the expected result is in the tester words", steps.at(-1)?.note === NOTE);
+  check(
+    "the typed field has a unique XPath",
+    fill?.target?.xpaths[0]?.matches === 1,
+    fill?.target?.xpaths[0]?.xpath,
+  );
+  const images = (await readdir(folder)).filter((name) => name.endsWith(".png"));
+  check(
+    "every step has its screenshot on disk",
+    images.length === steps.length && steps.every(({ shot }) => shot !== null),
+    `${String(images.length)} images`,
+  );
+
+  const kept = await mkdtemp(join(tmpdir(), "stepcapture-live-export-"));
+  await mkdir(kept, { recursive: true });
+  await rename(folder, join(kept, "export"));
+  console.log(`\nExport to look at: ${join(kept, "export")}`);
+} finally {
+  await context.close();
+  await server.stop(true);
+  await rm(profile, { recursive: true, force: true });
+  if (stopRecording !== null && recordTo !== null) {
+    await stopRecording();
+    console.log(`Video: ${recordTo}`);
+  }
+}
+
+if (failures.length > 0) {
+  console.error(`\n${String(failures.length)} check(s) failed.`);
+  process.exit(1);
+}

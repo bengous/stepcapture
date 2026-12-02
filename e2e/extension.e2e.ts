@@ -1,0 +1,324 @@
+// The whole flow in Playwright's Chromium with the unpacked extension, driven through the toolbar popup as a tester
+// would: start, act on a local application (typed fields, Enter, select, checkbox, password, a frame, a submit),
+// point at expected results (kept, cancelled with Esc, dismissed), stop, review, delete a step, resume, export to
+// disk and clear. Usage: bun run test:e2e
+import { readFile, rm, stat } from "node:fs/promises";
+import { homedir } from "node:os";
+import { join } from "node:path";
+
+import { z } from "zod";
+
+import { SessionSchema } from "../src/session.ts";
+import type { Session, Step } from "../src/session.ts";
+import { launch, popupDriver, startApp } from "./kit.ts";
+
+const ExportedJson = z.object({ steps: z.array(z.object({ shot: z.string().nullable() })) });
+
+/** When the user's real Downloads folder last gained or lost an entry; `null` on a machine without one. */
+const realDownloadsChangedAt = (): Promise<number | null> =>
+  stat(join(homedir(), "Downloads")).then(
+    ({ mtimeMs }) => mtimeMs,
+    () => null,
+  );
+
+const realDownloadsBefore = await realDownloadsChangedAt();
+const { server, origin } = startApp();
+const { context, worker, port, profile, downloads } = await launch({ headless: true });
+const popup = popupDriver(worker, port);
+const workerErrors: string[] = [];
+worker.on("console", (message) => {
+  if (message.type() === "error") {
+    workerErrors.push(message.text());
+  }
+});
+const failures: string[] = [];
+
+function check(name: string, passed: boolean, detail = ""): void {
+  console.log(`${passed ? "ok  " : "FAIL"} ${name}${passed || detail === "" ? "" : `\n${detail}`}`);
+  if (!passed) {
+    failures.push(name);
+  }
+}
+
+async function session(): Promise<Session | null> {
+  const stored: unknown = await worker.evaluate(async () => {
+    const { session: recording } = await chrome.storage.local.get("session");
+    return recording ?? null;
+  });
+  return SessionSchema.nullable().parse(stored);
+}
+
+/** The recording once no step has arrived for a while: each step waits for its screenshot. */
+async function settled(): Promise<Session | null> {
+  let count = -1;
+  for (let quiet = 0; quiet < 3;) {
+    await Bun.sleep(600);
+    const now = (await session())?.steps.length ?? 0;
+    quiet = now === count ? quiet + 1 : 0;
+    count = now;
+  }
+  return session();
+}
+
+const kindsOf = (recorded: Session | null): string =>
+  (recorded?.steps ?? []).map(({ kind }) => kind).join(" ");
+
+const nthStep = (recorded: Session | null, kind: Step["kind"], nth = 0): Step | undefined =>
+  (recorded?.steps ?? []).filter((step) => step.kind === kind)[nth];
+
+async function pickExpectation(): Promise<void> {
+  await popup.open();
+  await popup.click("#pick");
+  await Bun.sleep(300);
+}
+
+async function downloadsDone() {
+  for (let attempt = 0; attempt < 50; attempt += 1) {
+    const items = await worker.evaluate(async () =>
+      (await chrome.downloads.search({})).map(({ filename, state }) => ({ filename, state })),
+    );
+    if (items.length > 0 && items.every(({ state }) => state === "complete")) {
+      return items;
+    }
+    await Bun.sleep(200);
+  }
+  throw new Error("The export downloads did not complete.");
+}
+
+try {
+  const app = await context.newPage();
+  await app.goto(`${origin}/form`);
+  await app.bringToFront();
+
+  await popup.open();
+  check(
+    "the popup opens on the start form",
+    (await popup.visible("#start-form")) && !(await popup.visible("#session")),
+  );
+  await popup.start("Créer un employé");
+  const started = await popup.waitText("#summary", (text) =>
+    text.includes("Enregistrement en cours"),
+  );
+  check(
+    "starting from the popup records the active tab",
+    started.startsWith("Créer un employé"),
+    started,
+  );
+  await settled();
+
+  const search = app.getByLabel("Recherche");
+  await search.fill("Dupont");
+  await search.press("Enter");
+  await app.waitForURL(`${origin}/form?q=Dupont`);
+  await settled();
+  await app.getByLabel("Nom").fill("Dupont");
+  await app.getByLabel("Canton").selectOption("Vaud");
+  await app.getByLabel("Actif").check();
+  await app.getByLabel("Mot de passe").fill("secret-value");
+  await app.frameLocator("iframe").getByRole("button", { name: "Confirmer la validation" }).click();
+  await app.locator('form[action="/done"] button[type=submit]').click();
+  await app.waitForURL(`${origin}/done`);
+  await settled();
+
+  await pickExpectation();
+  app.once("dialog", (dialog) => void dialog.accept("Un message confirme la création"));
+  await app.locator(".toast").click();
+  await settled();
+
+  await pickExpectation();
+  await app.keyboard.press("Escape");
+  await app.getByRole("link", { name: "Retour au formulaire" }).click();
+  await app.waitForURL(`${origin}/form`);
+  await settled();
+
+  await pickExpectation();
+  app.once("dialog", (dialog) => void dialog.dismiss());
+  await app.locator("h6").first().click();
+  const recorded = await settled();
+
+  const expected =
+    "navigate fill submit navigate fill select check fill click click navigate expect click navigate";
+  check(
+    "every interaction is one step, in the order of the actions",
+    kindsOf(recorded) === expected,
+    kindsOf(recorded),
+  );
+  check(
+    "Enter in a field records its value, then the submit",
+    nthStep(recorded, "fill")?.target?.state.value === "Dupont" &&
+      nthStep(recorded, "submit")?.target?.description.tag === "form",
+  );
+  check(
+    "a typed field keeps its value",
+    nthStep(recorded, "fill", 1)?.target?.state.value === "Dupont",
+  );
+  check("a password is masked", nthStep(recorded, "fill", 2)?.target?.state.value === "••••");
+  check(
+    "a select keeps its chosen text",
+    nthStep(recorded, "select")?.target?.state.value === "Vaud",
+  );
+  check("a checkbox keeps its state", nthStep(recorded, "check")?.target?.state.checked === true);
+  const inFrame = nthStep(recorded, "click");
+  check(
+    "a click inside a frame says which frame",
+    inFrame?.frameUrl === `${origin}/frame` &&
+      inFrame.target?.description.name === "Confirmer la validation",
+    JSON.stringify(inFrame?.frameUrl),
+  );
+
+  const nameXPaths = nthStep(recorded, "fill", 1)?.target?.xpaths ?? [];
+  check(
+    "a generated id is no candidate",
+    nameXPaths.every(({ xpath }) => !xpath.includes("@id='mat-input-3'")),
+    JSON.stringify(nameXPaths),
+  );
+  check(
+    "the label-anchored XPath of the field is unique",
+    nameXPaths.some(
+      ({ xpath, matches }) =>
+        xpath === "//input[@id=//label[normalize-space()='Nom']/@for]" && matches === 1,
+    ),
+    JSON.stringify(nameXPaths),
+  );
+  const save = nthStep(recorded, "click", 1)?.target?.xpaths ?? [];
+  check(
+    "the save button, ambiguous by its text, is found through its section",
+    save.length > 0 && save.every(({ matches, basis }) => matches === 1 && basis === "scoped"),
+    JSON.stringify(save),
+  );
+
+  const expectation = nthStep(recorded, "expect");
+  check(
+    "the expectation keeps the tester words and the element text",
+    expectation?.note === "Un message confirme la création" &&
+      expectation.target?.state.text === "Employé créé avec succès",
+  );
+  check(
+    "the checked message is found by its text",
+    expectation?.target?.xpaths[0]?.xpath ===
+      "//*[@role='status'][normalize-space()='Employé créé avec succès']",
+  );
+  check(
+    "Esc and a dismissed prompt leave no expectation, and the pick never reached the page",
+    (recorded?.steps ?? []).filter(({ kind }) => kind === "expect").length === 1 &&
+      nthStep(recorded, "click", 2)?.target?.description.name === "Retour au formulaire",
+  );
+  check(
+    "every step has a screenshot",
+    (recorded?.steps ?? []).every(({ shot }) => shot !== null),
+    (recorded?.steps ?? []).map(({ shotError }) => shotError ?? "ok").join(", "),
+  );
+
+  await popup.open();
+  const listed = Number(await popup.run(`document.querySelectorAll('#steps li').length`));
+  check(
+    "the popup lists every step",
+    listed === recorded?.steps.length,
+    `${String(listed)} listed`,
+  );
+  await popup.click("#stop");
+  await popup.waitText("#summary", (text) => text.includes("Enregistrement terminé"));
+  check(
+    "stopping offers resume and export, not pointing",
+    (await popup.visible("#resume")) &&
+      (await popup.visible("#export")) &&
+      !(await popup.visible("#pick")),
+  );
+  await popup.run(`document.querySelector('#steps li:last-child button').click(), 1`);
+  const total = (recorded?.steps.length ?? 0) - 1;
+  await popup.waitText("#summary", (text) => text.includes(`${String(total)} étapes`));
+  check(
+    "a step deleted in the popup is gone",
+    kindsOf(await session()) === expected.replace(/ navigate$/u, ""),
+    kindsOf(await session()),
+  );
+
+  await app.getByLabel("Canton").selectOption("Genève");
+  check("nothing is recorded while stopped", (await settled())?.steps.length === total);
+  await popup.click("#resume");
+  await popup.waitText("#summary", (text) => text.includes("Enregistrement en cours"));
+  await app.getByLabel("Canton").selectOption("Fribourg");
+  const resumed = await settled();
+  check(
+    "resuming records again",
+    resumed?.steps.length === total + 1 && resumed.steps.at(-1)?.target?.state.value === "Fribourg",
+    kindsOf(resumed),
+  );
+  await popup.click("#stop");
+  await popup.waitText("#summary", (text) => text.includes("Enregistrement terminé"));
+
+  await popup.click("#export");
+  const exported = await popup.waitText("#summary", (text) => text.startsWith("Exporté"));
+  const files = await downloadsDone();
+  check(
+    "the export lands in the test profile, never in the user Downloads",
+    files.every(({ filename }) => filename.startsWith(`${downloads}/stepcapture/`)),
+    files[0]?.filename,
+  );
+  check(
+    "no file passes through the user Downloads, even a temporary one",
+    (await realDownloadsChangedAt()) === realDownloadsBefore,
+    "The user's Downloads folder changed during the run: Chromium staged a download there, or a download of theirs landed meanwhile.",
+  );
+  const shots = files.filter(({ filename }) => filename.endsWith(".png"));
+  check(
+    "the export writes steps.md, steps.json and one image per step to disk",
+    files.length === total + 3 && shots.length === total + 1,
+    `${exported}\n${files.map(({ filename }) => filename).join("\n")}`,
+  );
+  const markdownFile = files.find(({ filename }) => filename.endsWith("steps.md"))?.filename ?? "";
+  const jsonFile = files.find(({ filename }) => filename.endsWith("steps.json"))?.filename ?? "";
+  const markdown = await readFile(markdownFile, "utf8");
+  const json = ExportedJson.parse(JSON.parse(await readFile(jsonFile, "utf8")));
+  check(
+    "steps.md on disk reads as a scenario",
+    markdown.startsWith("# Scenario: Créer un employé") &&
+      markdown.includes("- expected (tester): Un message confirme la création") &&
+      markdown.includes(`## Step ${String(total + 1)}: select`),
+  );
+  check(
+    "steps.json on disk names the images",
+    json.steps.length === total + 1 && json.steps[0]?.shot === "step-01.png",
+  );
+  const png = await readFile(shots[0]?.filename ?? "");
+  check("an exported image is a PNG", png.subarray(1, 4).toString() === "PNG");
+  const exportedText = (
+    await Promise.all(
+      files
+        .filter(({ filename }) => !filename.endsWith(".png"))
+        .map(({ filename }) => readFile(filename, "utf8")),
+    )
+  ).join("\n");
+  check("no typed password anywhere in the export", !exportedText.includes("secret-value"));
+
+  check(
+    "the service worker logged no error, a script its CSP refuses included",
+    workerErrors.length === 0,
+    workerErrors.join("\n"),
+  );
+
+  await popup.click("#clear");
+  await popup.waitText("#summary", () => true);
+  let keys = ["pending"];
+  for (let attempt = 0; attempt < 25 && keys.length > 0; attempt += 1) {
+    await Bun.sleep(200);
+    keys = await worker.evaluate(async () => Object.keys(await chrome.storage.local.get(null)));
+  }
+  check(
+    "clearing removes the recording and its images",
+    keys.length === 0 && (await popup.visible("#start-form")),
+    keys.join(", "),
+  );
+  await app.getByLabel("Canton").selectOption("Vaud");
+  await Bun.sleep(1200);
+  check("nothing is recorded after clearing", (await session()) === null);
+} finally {
+  await context.close();
+  await server.stop(true);
+  await rm(profile, { recursive: true, force: true });
+}
+
+if (failures.length > 0) {
+  console.error(`\n${String(failures.length)} check(s) failed.`);
+  process.exit(1);
+}

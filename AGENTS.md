@@ -1,0 +1,35 @@
+# Stepcapture: a manual browser test recorded for agents
+
+A Chrome, Edge and Brave extension: what it records, the export format and the permissions are in `README.md`. Built for the SCS mission (État de Vaud), whose testers run Windows with no Node or Bun and whose IT decides what the browser may load; the README is the document that IT reads.
+
+## The deliverable is `dist/`
+
+- `bun run build` writes `dist/`, the unpacked folder a browser loads and the one handed to testers. Source is `src/`; `dist/` is never edited.
+- The build output stays readable: no minification, since the client's IT may read what it loads.
+- The runtime sends nothing over the network. The README promises it to the client's IT and `connect-src 'none'` enforces it for the popup and the service worker only; the content script runs under the page's policy, so that promise rests on its code. The build refuses an output that holds a network call (`FORBIDDEN` in `scripts/build.ts`): a runtime dependency must pass it.
+- The MV3 CSP forbids `eval` and `new Function`. zod, the one runtime dependency, compiles its parsers with `new Function` unless `z.config({ jitless: true })` ran first (`src/session.ts`); it reaches its constructor through an alias the build check cannot see, so the proof is the end-to-end check that the service worker logs no CSP refusal.
+- zod stays out of the content script, which runs in every frame of every page: the recorder imports `src/ask.ts` and types only, and the service worker alone parses (`RequestSchema`, `SessionSchema`).
+- A runtime dependency goes in `dependencies`, a tool in `devDependencies`: the Brave installer builds with the first only.
+- The content script is one classic script (`iife`): a manifest content script cannot import, and a module it loaded from the extension would have to be web-accessible, which lets any page detect the extension.
+- `src/manifest.ts` is the manifest. Bump its `version` with each change that ships; its `key` fixes the ID `dfbdjffmipjbpnkljiabijmhmclgmdjn`, on which the user's toolbar pin and shortcuts depend.
+
+## Types
+
+- `src/session.ts` holds the recording as stored and as exported, as zod schemas the types come from: its field names and values are the `steps.json` format agents read. Tighten a schema there; change a field only as an export format change. A schema drops the keys it does not name, so a field missing there never reaches storage.
+- `src/messages.ts` holds every request between popup, page and service worker with its reply. A new request starts in `RequestSchema` there: the service worker's `handle` then fails to compile until it answers it with the promised reply.
+- `tsconfig.json` checks the runtime (`chrome`, DOM, no Bun); `tsconfig.tools.json` checks tests, `e2e/` and `scripts/` (Bun).
+
+## Tests
+
+`bun run check` runs the typecheck, the lint, the format check, the unit tests and the headless flow. The behavior, from headless flow to the user's Brave, is the `verify-stepcapture` skill.
+
+- happy-dom has no XPath engine: XPath generation and ranking are pure and take a `count` function, faked in unit tests; the real counts run in Chromium.
+- Playwright does not list the toolbar popup as a page. `e2e/kit.ts` opens it with `chrome.action.openPopup()` and drives it over its DevTools socket.
+- A test never writes to the user's real `~/Downloads`. `e2e/kit.ts` gives the test profile its own downloads folder and its own XDG download folder, where Chromium stages each download; keep both, and the two checks of `e2e/extension.e2e.ts` that hold them.
+- A Playwright connection (`launchPersistentContext`, `connectOverCDP`) takes over the browser's download behavior: files get random names or never complete. Read an export from a browser no Playwright client has touched, or from the test profile.
+- Playwright cannot press a browser command: the shortcuts are checked by `e2e/live-check.ts`, a shown Chromium in the agentws session (`--ozone-platform=wayland`) driven by `agentws key`, `type`, `move`, `click`.
+
+## Live checks and demos
+
+- In the agentws Brave, extension downloads stop at their temporary name; the user's own Brave writes them. An export check in Brave runs in the user's Brave, by the user.
+- The page's `prompt()` closes on a native click under the agentws Wayland session: `e2e/live-check.ts` answers it through Playwright's `dialog` event, and a video of the run says so.

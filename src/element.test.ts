@@ -1,0 +1,204 @@
+import { afterAll, beforeAll, describe, expect, test } from "bun:test";
+
+import { Window } from "happy-dom";
+
+import { descriptionOf } from "./describe.ts";
+
+const window = new Window();
+
+let element: typeof import("./element.ts");
+
+beforeAll(async () => {
+  // element.ts tests instances against the page's DOM classes, which happy-dom exposes only on its window.
+  Object.assign(globalThis, {
+    document: window.document,
+    Node: window.Node,
+    Element: window.Element,
+    HTMLElement: window.HTMLElement,
+    HTMLInputElement: window.HTMLInputElement,
+    HTMLSelectElement: window.HTMLSelectElement,
+    HTMLTextAreaElement: window.HTMLTextAreaElement,
+    HTMLButtonElement: window.HTMLButtonElement,
+    HTMLImageElement: window.HTMLImageElement,
+    HTMLAreaElement: window.HTMLAreaElement,
+  });
+  element = await import("./element.ts");
+});
+afterAll(() => window.happyDOM.close());
+
+function renderAs<T extends Element>(
+  html: string,
+  selector: string,
+  type: abstract new () => T,
+): T {
+  const found = render(html, selector);
+  if (!(found instanceof type)) {
+    throw new TypeError(`${selector} is not a ${type.name}`);
+  }
+  return found;
+}
+
+function render(html: string, selector: string): Element {
+  document.body.innerHTML = html;
+  const found = document.querySelector(selector);
+  if (found === null) {
+    throw new Error(`No ${selector}`);
+  }
+  return found;
+}
+
+describe("descriptionOf", () => {
+  test("names a field by its label and finds the heading above it", () => {
+    const input = render(
+      '<h2>Adresse</h2><p><label for="rue">Rue</label><input id="rue" placeholder="ex. Rue du Lac"></p>',
+      "input",
+    );
+    expect(descriptionOf(input)).toEqual({
+      tag: "input",
+      role: "textbox",
+      name: "Rue",
+      label: "Rue",
+      text: "",
+      heading: "Adresse",
+      openingTag: '<input id="rue" placeholder="ex. Rue du Lac">',
+    });
+  });
+
+  test("names a button by its text and a field without label by its placeholder", () => {
+    expect(descriptionOf(render("<button> Valider  la demande </button>", "button")).name).toBe(
+      "Valider la demande",
+    );
+    expect(descriptionOf(render('<input placeholder="Rechercher">', "input")).name).toBe(
+      "Rechercher",
+    );
+  });
+
+  test("takes an aria-labelledby before anything else", () => {
+    const button = render(
+      '<span id="t">Fermer la fenêtre</span><button aria-labelledby="t">×</button>',
+      "button",
+    );
+    expect(descriptionOf(button).name).toBe("Fermer la fenêtre");
+  });
+
+  test("keeps a heading under a heading of higher rank only", () => {
+    const title = render(
+      '<h2>Carte A</h2><h2>Carte B</h2><h1>Page</h1><h2 id="c">Carte C</h2>',
+      "#c",
+    );
+    expect(descriptionOf(title).heading).toBe("Page");
+  });
+});
+
+describe("targetOf", () => {
+  test("joins the description, ranked XPaths, the block and the state", () => {
+    const input = render(
+      '<form><label for="n">Nom</label><input id="n" name="nom"></form>',
+      "input",
+    );
+    const target = element.targetOf(input, (xpath) => (xpath.includes("@name") ? 1 : 2), false);
+    expect(target.description.name).toBe("Nom");
+    expect(target.xpaths).toEqual([{ xpath: "//input[@name='nom']", basis: "name", matches: 1 }]);
+    expect(target.block.container).toBe("<form>");
+    expect(target.state).toEqual({
+      text: "",
+      value: "",
+      checked: null,
+      disabled: false,
+      visible: true,
+    });
+  });
+});
+
+describe("locatorFacts", () => {
+  test("reads the label tie and the heading scope", () => {
+    const input = render(
+      `<div class="card"><h6>Personal Details</h6><div><label for="ln">Last name</label><input id="ln" name="lastName"></div></div>`,
+      "input",
+    );
+    const facts = element.locatorFacts(input, {
+      tag: "input",
+      role: "textbox",
+      name: "Last name",
+      label: "Last name",
+      text: "",
+      heading: "Personal Details",
+      openingTag: "",
+    });
+    expect(facts.labelMode).toBe("for");
+    expect(facts.label).toBe("Last name");
+    expect(facts.scope).toEqual({ tag: "div", headingTag: "h6", headingText: "Personal Details" });
+    expect(facts.path).toBe("/html/body/div/div/input");
+  });
+
+  test("tells a wrapping label from one that sits before the field", () => {
+    const wrapped = render('<label>Actif <input type="checkbox"></label>', "input");
+    expect(element.locatorFacts(wrapped, descriptionOf(wrapped)).labelMode).toBe("wrapped");
+    const before = render('<label for="x">Nom</label><input name="nom">', "input");
+    expect(element.locatorFacts(before, descriptionOf(before)).labelMode).toBeNull();
+    const tied = render('<label for="x">Nom</label><input id="x">', "input");
+    expect(element.locatorFacts(tied, descriptionOf(tied)).labelMode).toBe("for");
+  });
+
+  test("finds no scope without a heading among the near ancestors", () => {
+    const button = render("<div><div><button>Ok</button></div></div>", "button");
+    expect(element.scopeOf(button)).toBeNull();
+  });
+
+  test("indexes siblings of the same tag in the absolute path", () => {
+    const second = render("<ul><li>a</li><li>b</li></ul>", "li:nth-child(2)");
+    expect(element.absolutePath(second)).toBe("/html/body/ul/li[2]");
+  });
+});
+
+describe("valueOf", () => {
+  test("masks a password always and other fields on request", () => {
+    const password = renderAs('<input type="password">', "input", HTMLInputElement);
+    password.value = "secret";
+    expect(element.valueOf(password, false)).toBe(element.MASK);
+    const text = renderAs("<input>", "input", HTMLInputElement);
+    text.value = "Dupont";
+    expect(element.valueOf(text, false)).toBe("Dupont");
+    expect(element.valueOf(text, true)).toBe(element.MASK);
+  });
+
+  test("gives a select its chosen text and a checkbox no value", () => {
+    const select = renderAs(
+      '<select><option value="1">Vaud</option><option value="2">Genève</option></select>',
+      "select",
+      HTMLSelectElement,
+    );
+    select.value = "2";
+    expect(element.valueOf(select, false)).toBe("Genève");
+    expect(element.valueOf(render('<input type="checkbox">', "input"), false)).toBeNull();
+  });
+});
+
+describe("cleanedHtml and contextBlock", () => {
+  test("drops scripts, styles, handlers and SVG drawing, masks password values", () => {
+    const form = render(
+      `<form><script>alert(1)</script><style>p{}</style><input type="password" value="pw" style="color:red" onclick="x()"><svg><path d="M0 0"/></svg></form>`,
+      "form",
+    );
+    const html = element.cleanedHtml(form, null);
+    expect(html).toBe(`<form><input type="password" value="${element.MASK}"><svg></svg></form>`);
+  });
+
+  test("marks the target and widens to the largest ancestor under the limit", () => {
+    const button = render(
+      `<main><section><h2>Adresse</h2><label>Rue <input name="rue"></label><button type="submit">Enregistrer</button></section><p>${"x".repeat(3000)}</p></main>`,
+      "button",
+    );
+    const block = element.contextBlock(button);
+    expect(block.container).toBe("<section>");
+    expect(block.html).toContain(
+      '<button type="submit" data-stepcapture-target="">Enregistrer</button>',
+    );
+    expect(block.html).toContain("<h2>Adresse</h2>");
+  });
+
+  test("cuts an element that alone exceeds the limit", () => {
+    const paragraph = render(`<p>${"y".repeat(element.BLOCK_LIMIT * 2)}</p>`, "p");
+    expect(element.contextBlock(paragraph).html.length).toBe(element.BLOCK_LIMIT + 1);
+  });
+});

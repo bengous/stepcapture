@@ -1,0 +1,112 @@
+// A recording as the service worker keeps it in `chrome.storage.local` and as `steps.json` exports it: the field
+// names and their values are the export format agents read. The schemas are what the service worker accepts from a
+// page and from storage; the types come from them.
+import { z } from "zod";
+
+import type { Target } from "./element.ts";
+
+// Without it zod compiles its parsers with `new Function`, which the extension CSP refuses and reports.
+z.config({ jitless: true });
+
+/** `T` with every property and array read-only, all the way down. */
+export type Immutable<T> = T extends readonly (infer Item)[]
+  ? readonly Immutable<Item>[]
+  : T extends object
+    ? { readonly [Key in keyof T]: Immutable<T[Key]> }
+    : T;
+
+const ShotKeySchema = z.templateLiteral(["shot:", z.string()]);
+export type ShotKey = z.infer<typeof ShotKeySchema>;
+
+export function isShotKey(key: string): key is ShotKey {
+  return key.startsWith("shot:");
+}
+
+const DescriptionSchema = z.object({
+  tag: z.string(),
+  role: z.string(),
+  name: z.string(),
+  label: z.string(),
+  text: z.string(),
+  heading: z.string(),
+  openingTag: z.string(),
+});
+
+const RankedXPathSchema = z.object({
+  xpath: z.string(),
+  basis: z.enum([
+    "test-id",
+    "id",
+    "name",
+    "label",
+    "aria-label",
+    "text",
+    "placeholder",
+    "scoped",
+    "path",
+  ]),
+  matches: z.number(),
+});
+
+// `satisfies` ties the schema to what `targetOf` builds: a field added to `Target` and missing here fails to compile.
+const TargetSchema = z.object({
+  description: DescriptionSchema,
+  xpaths: z.array(RankedXPathSchema),
+  block: z.object({ container: z.string(), html: z.string() }),
+  state: z.object({
+    text: z.string(),
+    value: z.string().nullable(),
+    checked: z.boolean().nullable(),
+    disabled: z.boolean(),
+    visible: z.boolean(),
+  }),
+}) satisfies z.ZodType<Target>;
+
+const place = {
+  url: z.string(),
+  title: z.string(),
+  frameUrl: z.string().nullable(),
+  note: z.string(),
+};
+
+const NavigationDraftSchema = z.object({ ...place, kind: z.literal("navigate"), target: z.null() });
+
+const ElementDraftSchema = z.object({
+  ...place,
+  kind: z.enum(["click", "fill", "select", "check", "submit", "expect"]),
+  target: TargetSchema,
+});
+
+export const StepDraftSchema = z.union([NavigationDraftSchema, ElementDraftSchema]);
+
+const ShotSchema = z.union([
+  z.object({ shot: ShotKeySchema, shotError: z.null() }),
+  z.object({ shot: z.null(), shotError: z.string() }),
+]);
+
+const StepSchema = StepDraftSchema.and(ShotSchema).and(z.object({ at: z.string() }));
+
+export const SessionSchema = z
+  .object({
+    name: z.string(),
+    startedAt: z.string(),
+    maskValues: z.boolean(),
+    tabId: z.number(),
+    steps: z.array(StepSchema),
+  })
+  .and(
+    z.union([
+      z.object({ recording: z.literal(true), endedAt: z.null() }),
+      z.object({ recording: z.literal(false), endedAt: z.string() }),
+    ]),
+  );
+
+export type NavigationDraft = Immutable<z.infer<typeof NavigationDraftSchema>>;
+export type ElementDraft = Immutable<z.infer<typeof ElementDraftSchema>>;
+export type ElementStepKind = ElementDraft["kind"];
+
+/** A step as the page or a navigation reports it, before the service worker dates it and takes its screenshot. */
+export type StepDraft = NavigationDraft | ElementDraft;
+export type Shot = Immutable<z.infer<typeof ShotSchema>>;
+export type Step = Immutable<z.infer<typeof StepSchema>>;
+export type Session = Immutable<z.infer<typeof SessionSchema>>;

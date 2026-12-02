@@ -1,0 +1,33 @@
+<!doctype html>
+<html lang="fr">
+  <head>
+    <meta charset="utf-8" />
+    <title>Stepcapture</title>
+    <link rel="stylesheet" href="popup.css" />
+  </head>
+  <body>
+    <h1>Stepcapture</h1>
+    <form id="start-form">
+      <label
+        >Nom du scénario <input id="name" name="name" autocomplete="off" required autofocus
+      /></label>
+      <label class="inline"
+        ><input id="mask" type="checkbox" /> Masquer toutes les valeurs saisies</label
+      >
+      <button type="submit">Démarrer l'enregistrement</button>
+    </form>
+    <section id="session" hidden>
+      <p id="summary" role="status" aria-live="polite"></p>
+      <div class="actions">
+        <button id="pick" type="button" title="Alt+Shift+E">Pointer un résultat attendu</button>
+        <button id="stop" type="button">Terminer</button>
+        <button id="resume" type="button">Reprendre</button>
+        <button id="export" type="button">Valider et exporter</button>
+        <button id="clear" type="button" class="quiet">Effacer</button>
+      </div>
+      <ol id="steps"></ol>
+    </section>
+    <p id="error" role="alert"></p>
+    <script type="module" src="popup.js"></script>
+  </body>
+</html>

@@ -1,0 +1,305 @@
+// What the end-to-end check and the demo recording share: a local application to test, Chromium with the unpacked
+// extension, and a driver for the toolbar popup, which Playwright does not see as a page.
+import { mkdir, mkdtemp, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+
+import { chromium } from "playwright";
+import type { BrowserContext, Worker } from "playwright";
+import { z } from "zod";
+
+const BrowserVersion = z.object({ webSocketDebuggerUrl: z.string() });
+const Targets = z.array(z.object({ url: z.string(), webSocketDebuggerUrl: z.string().optional() }));
+const DevtoolsReply = z.object({
+  error: z.object({ message: z.string() }).optional(),
+  result: z
+    .object({
+      result: z.object({ value: z.unknown() }).optional(),
+      exceptionDetails: z.object({ text: z.string() }).optional(),
+    })
+    .optional(),
+});
+
+const STYLE = `<style>
+body { font: 15px/1.5 system-ui, sans-serif; margin: 0; background: #f4f6f8; color: #1d2733 }
+header { background: #1f4e79; color: #fff; padding: 12px 24px; font-weight: 600 }
+main { max-width: 720px; margin: 24px auto; display: grid; gap: 16px }
+.card { background: #fff; border-radius: 8px; padding: 16px 20px; box-shadow: 0 1px 3px rgba(0,0,0,.12) }
+.card h6 { font-size: 15px; margin: 0 0 12px }
+.row { display: grid; grid-template-columns: 160px 1fr; align-items: center; margin-bottom: 10px }
+input, select, textarea { font: inherit; padding: 6px 8px; border: 1px solid #b8c2cc; border-radius: 4px }
+button { font: inherit; padding: 8px 16px; border: 0; border-radius: 4px; background: #1f4e79; color: #fff; cursor: pointer }
+.toast { background: #2b8a3e; color: #fff; padding: 12px 16px; border-radius: 6px }
+iframe { width: 100%; height: 90px; border: 1px dashed #b8c2cc; border-radius: 6px }
+</style>`;
+
+const FORM = `<!doctype html><html lang="fr"><head><title>Ajouter un employé</title>${STYLE}</head><body>
+<header>Gestion du personnel · Ajouter un employé</header>
+<main>
+  <div class="card"><h6>Recherche rapide</h6>
+    <form action="/form" method="get"><div class="row"><label for="q">Recherche</label><input id="q" name="q" placeholder="Nom ou matricule"></div></form>
+  </div>
+  <div class="card"><h6>Informations personnelles</h6>
+    <form action="/done" method="post">
+      <div class="row"><label for="mat-input-3">Nom</label><input id="mat-input-3" name="lastName"></div>
+      <div class="row"><label for="canton">Canton</label><select id="canton" name="canton"><option>Genève</option><option>Vaud</option><option>Fribourg</option></select></div>
+      <div class="row"><span></span><label><input type="checkbox" name="actif"> Actif</label></div>
+      <div class="row"><label for="pw">Mot de passe</label><input id="pw" type="password" name="pw"></div>
+      <div class="row"><span></span><button type="submit">Enregistrer</button></div>
+    </form>
+  </div>
+  <div class="card"><h6>Validation du responsable</h6><iframe src="/frame" title="Validation"></iframe></div>
+  <div class="card"><h6>Autre section</h6><button type="button">Enregistrer</button></div>
+</main></body></html>`;
+
+const FRAME = `<!doctype html><html lang="fr"><head><title>Validation</title>${STYLE}</head><body style="background:#fff;padding:12px">
+<button type="button" id="confirm">Confirmer la validation</button> <span id="state"></span>
+<script>document.querySelector('#confirm').addEventListener('click', () => { document.querySelector('#state').textContent = 'Validé'; });</script>
+</body></html>`;
+
+const DONE = `<!doctype html><html lang="fr"><head><title>Employé</title>${STYLE}</head><body>
+<header>Gestion du personnel · Fiche employé</header>
+<main><div class="toast" role="status">Employé créé avec succès</div>
+<div class="card"><h6>Suite</h6><a href="/form">Retour au formulaire</a></div></main></body></html>`;
+
+const PAGES: ReadonlyMap<string, string> = new Map([
+  ["/form", FORM],
+  ["/frame", FRAME],
+  ["/done", DONE],
+]);
+
+const EXTENSION = join(import.meta.dir, "../dist");
+
+export interface App {
+  readonly server: Bun.Server<undefined>;
+  readonly origin: string;
+}
+
+/** Serves the application under test on a free local port. */
+export function startApp(): App {
+  const server = Bun.serve({
+    port: 0,
+    fetch(request) {
+      const html = PAGES.get(new URL(request.url).pathname);
+      return html === undefined
+        ? new Response("", { status: 404 })
+        : new Response(html, { headers: { "content-type": "text/html; charset=utf-8" } });
+    },
+  });
+  return { server, origin: `http://127.0.0.1:${String(server.port)}` };
+}
+
+/** The process environment without its unset names, as Playwright takes it. */
+export function definedEnv(): Record<string, string> {
+  return Object.fromEntries(
+    Object.entries(process.env).flatMap(([name, value]) =>
+      value === undefined ? [] : [[name, value]],
+    ),
+  );
+}
+
+/** One DevTools command on its own socket. */
+function send(
+  socketUrl: string,
+  method: string,
+  params: Readonly<Record<string, string | boolean>>,
+): Promise<z.infer<typeof DevtoolsReply>> {
+  return new Promise((resolve, reject) => {
+    const socket = new WebSocket(socketUrl);
+    socket.addEventListener("open", () => {
+      socket.send(JSON.stringify({ id: 1, method, params }));
+    });
+    socket.addEventListener("message", (event) => {
+      socket.close();
+      const reply = DevtoolsReply.parse(JSON.parse(String(event.data)));
+      if (reply.error === undefined) {
+        resolve(reply);
+      } else {
+        reject(new Error(`${method} failed: ${reply.error.message}`));
+      }
+    });
+    socket.addEventListener("error", () => {
+      reject(new Error(`The DevTools socket for ${method} failed.`));
+    });
+  });
+}
+
+/**
+ * Lets downloads keep the name and folders the extension gives them: Playwright otherwise saves them under random
+ * names in its own folder.
+ */
+async function allowDownloads(port: number): Promise<void> {
+  const response = await fetch(`http://127.0.0.1:${String(port)}/json/version`);
+  const version = BrowserVersion.parse(await response.json());
+  await send(version.webSocketDebuggerUrl, "Browser.setDownloadBehavior", { behavior: "default" });
+}
+
+/** Evaluates `expression` in the page behind a DevTools WebSocket and returns its JSON value. */
+async function evaluateAt(socketUrl: string, expression: string): Promise<unknown> {
+  const reply = await send(socketUrl, "Runtime.evaluate", {
+    expression,
+    awaitPromise: true,
+    returnByValue: true,
+  });
+  const details = reply.result?.exceptionDetails;
+  if (details !== undefined) {
+    throw new Error(`Popup evaluation failed: ${details.text}`);
+  }
+  return reply.result?.result?.value;
+}
+
+export interface LaunchOptions {
+  readonly headless: boolean;
+  readonly slowMo?: number;
+  readonly viewport?: { readonly width: number; readonly height: number } | null;
+  readonly args?: readonly string[];
+  readonly env?: Readonly<Record<string, string>>;
+}
+
+export interface Launched {
+  readonly context: BrowserContext;
+  readonly worker: Worker;
+  readonly port: number;
+  readonly profile: string;
+  readonly downloads: string;
+}
+
+/** Chromium with the built extension loaded and a DevTools port open, through which the popup is driven. */
+export async function launch({
+  headless,
+  slowMo = 0,
+  viewport = { width: 1280, height: 800 },
+  args = [],
+  env = definedEnv(),
+}: LaunchOptions): Promise<Launched> {
+  const profile = await mkdtemp(join(tmpdir(), "stepcapture-"));
+  const downloads = join(profile, "Downloads");
+  // Chromium writes the extension's downloads to its default folder, the user's Downloads unless the profile says.
+  await mkdir(join(profile, "Default"), { recursive: true });
+  await writeFile(
+    join(profile, "Default", "Preferences"),
+    JSON.stringify({ download: { default_directory: downloads, prompt_for_download: false } }),
+  );
+  // Chromium also stages each download as a temporary file in the XDG download folder, which it reads from
+  // user-dirs.dirs: without one of its own, those files pass through the user's real Downloads.
+  const config = join(profile, "xdg-config");
+  await mkdir(config, { recursive: true });
+  await writeFile(join(config, "user-dirs.dirs"), `XDG_DOWNLOAD_DIR="${downloads}"\n`);
+  const free = Bun.serve({ port: 0, fetch: () => new Response("") });
+  const { port } = free;
+  await free.stop(true);
+  if (port === undefined) {
+    throw new Error("No free port for DevTools.");
+  }
+  const context = await chromium.launchPersistentContext(profile, {
+    channel: "chromium",
+    headless,
+    slowMo,
+    viewport,
+    env: { ...env, XDG_CONFIG_HOME: config },
+    args: [
+      `--disable-extensions-except=${EXTENSION}`,
+      `--load-extension=${EXTENSION}`,
+      `--remote-debugging-port=${String(port)}`,
+      ...args,
+    ],
+  });
+  const worker = context.serviceWorkers()[0] ?? (await context.waitForEvent("serviceworker"));
+  await allowDownloads(port);
+  return { context, worker, port, profile, downloads };
+}
+
+export interface PopupDriver {
+  /** Opens the popup as a click on the extension icon would. */
+  readonly open: () => Promise<void>;
+  /** Finds the popup once it is open, by the API or by the tester's shortcut or click. */
+  readonly attach: () => Promise<void>;
+  readonly run: (expression: string) => Promise<unknown>;
+  readonly click: (selector: string) => Promise<unknown>;
+  readonly text: (selector: string) => Promise<string>;
+  readonly visible: (selector: string) => Promise<boolean>;
+  readonly waitText: (selector: string, accept: (value: string) => boolean) => Promise<string>;
+  readonly start: (name: string) => Promise<unknown>;
+}
+
+/** Tries `attempt` every `everyMs` until it gives a value, `times` at most. */
+async function poll<T>(
+  times: number,
+  everyMs: number,
+  attempt: () => Promise<T | undefined>,
+): Promise<T | undefined> {
+  for (let tried = 0; tried < times; tried += 1) {
+    const value = await attempt();
+    if (value !== undefined) {
+      return value;
+    }
+    await Bun.sleep(everyMs);
+  }
+  return undefined;
+}
+
+/** The toolbar popup, which Playwright does not list as a page, driven through DevTools. */
+export function popupDriver(worker: Worker, port: number): PopupDriver {
+  let socketUrl: string | null = null;
+
+  function run(expression: string): Promise<unknown> {
+    if (socketUrl === null) {
+      throw new Error("Open the popup first.");
+    }
+    return evaluateAt(socketUrl, expression);
+  }
+
+  async function attach(): Promise<void> {
+    const found = await poll(50, 100, async () => {
+      const response = await fetch(`http://127.0.0.1:${String(port)}/json/list`);
+      return Targets.parse(await response.json()).find(({ url }) => url.endsWith("/popup.html"))
+        ?.webSocketDebuggerUrl;
+    });
+    if (found === undefined) {
+      throw new Error("The popup did not open.");
+    }
+    socketUrl = found;
+    await run(
+      `new Promise((resolve) => document.readyState === 'complete' ? resolve(1) : addEventListener('load', () => resolve(1)))`,
+    );
+  }
+
+  async function open(): Promise<void> {
+    await worker.evaluate(() => chrome.action.openPopup());
+    await attach();
+  }
+
+  const click = (selector: string): Promise<unknown> =>
+    run(`document.querySelector(${JSON.stringify(selector)}).click(), 1`);
+
+  async function text(selector: string): Promise<string> {
+    return String(
+      await run(`document.querySelector(${JSON.stringify(selector)})?.textContent ?? ''`),
+    );
+  }
+
+  async function visible(selector: string): Promise<boolean> {
+    const shown = await run(
+      `!(document.querySelector(${JSON.stringify(selector)})?.closest('[hidden]'))`,
+    );
+    return shown === true;
+  }
+
+  async function waitText(selector: string, accept: (value: string) => boolean): Promise<string> {
+    const accepted = await poll(50, 100, async () => {
+      const value = await text(selector);
+      return accept(value) ? value : undefined;
+    });
+    if (accepted === undefined) {
+      throw new Error(`${selector} never showed the expected text; last: ${await text(selector)}`);
+    }
+    return accepted;
+  }
+
+  const start = (name: string): Promise<unknown> =>
+    run(
+      `document.querySelector('#name').value = ${JSON.stringify(name)}, document.querySelector('#start-form').requestSubmit(), 1`,
+    );
+
+  return { open, attach, run, click, text, visible, waitText, start };
+}

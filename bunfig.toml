@@ -1,0 +1,5 @@
+telemetry = false
+
+[install]
+exact = true
+minimumReleaseAge = 259200
