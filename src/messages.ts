@@ -10,7 +10,6 @@ export const PICK_COMMAND = "pick-expectation";
 export const RequestSchema = z.discriminatedUnion("type", [
   z.object({ type: z.literal("status") }),
   z.object({ type: z.literal("step"), step: StepDraftSchema }),
-  z.object({ type: z.literal("typing") }),
   z.object({ type: z.literal("start"), name: z.string(), maskValues: z.boolean() }),
   z.object({ type: z.literal("stop") }),
   z.object({ type: z.literal("resume") }),
@@ -34,7 +33,6 @@ export interface ExportFile {
 export interface Replies {
   readonly status: { readonly recording: boolean; readonly maskValues: boolean };
   readonly step: null;
-  readonly typing: null;
   readonly start: null;
   readonly stop: null;
   readonly resume: null;

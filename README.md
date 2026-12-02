@@ -15,7 +15,7 @@ The browser assigns `Alt+Shift+S` (open the popup) and `Alt+Shift+E` (point at a
 
 1. Open the application on the page where the test starts.
 2. Open the extension (`Alt+Shift+S`, or its toolbar icon), name the scenario, tick **Masquer toutes les valeurs saisies** if typed values must not be kept, then **Démarrer l'enregistrement**.
-3. Run the test by hand. Clicks, typed fields (written once the field is left or the next action starts), selects, checkboxes, form submissions and page loads, single-page route changes included, each become a step, with a screenshot of the tab taken just after it. A typed field is shown as it was typed, even when the Enter or the click that leaves it changes the page.
+3. Run the test by hand. Clicks, typed fields (written once the field is left or the next action starts), selects, checkboxes, form submissions and page loads, single-page route changes included, each become a step, with a screenshot of the tab taken just after it. The screenshot of a typed field is taken the moment the field is left, before what the Enter or the click that leaves it sets off.
 4. To record a check, press `Alt+Shift+E` or **Pointer un résultat attendu**, click the element that proves it (the click does not reach the application, `Esc` cancels), and write the expected result in the prompt.
 5. **Terminer**, review the list, delete a wrong step with `×`, **Reprendre** if a step is missing, then **Valider et exporter**.
 
@@ -60,7 +60,7 @@ The screenshots and DOM blocks hold what the page shows. Record on a test enviro
 - XPath does not enter shadow DOM: a step inside a shadow root gets candidates that may not match.
 - Hover, drag, scroll and keyboard shortcuts are not steps.
 - A screenshot needs the recorded tab to be the visible one; a step taken while it is hidden says so instead.
-- The screenshot of a field left by the Enter or the click that submits it was taken while typing, at most twice a second: it may miss the last characters, which the step's value holds.
+- A field left by the Enter that submits it is captured as the page starts to change: on an application that answers at once, its screenshot may show the next page. The step's value is exact either way.
 - The attributes of other extensions are known by their prefix: Dashlane's were seen on a real recording, the others come from common practice. An extension outside that list still shows in the export.
 - The XPath kinds and the generated-id pattern come from common practice, not from the client's markup: check them on the first real scenarios.
 

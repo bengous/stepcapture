@@ -16,7 +16,7 @@ A Chrome, Edge and Brave extension: what it records, the export format and the p
 ## Types
 
 - `src/session.ts` holds the recording as stored and as exported, as zod schemas the types come from: its field names and values are the `steps.json` format agents read. Tighten a schema there; change a field only as an export format change. A schema drops the keys it does not name, so a field missing there never reaches storage.
-- A typed field becomes a step only once it is left, often by what changes the page. `src/shots.ts` holds the answer: the page asks for a capture as the tester types (`typing`), every capture starts when its step arrives and not when its turn comes, and a typed field falls back on the typing capture when the tab changed page meanwhile.
+- A typed field becomes a step only once it is left, often by what changes the page. Its capture races that page change, so it starts the moment the step reaches the service worker, before any storage read and not when the step's turn comes (`handlePage` in `src/background.ts`, `captureFor` in `src/shots.ts`). Nothing is captured while the tester types.
 - `src/messages.ts` holds every request between popup, page and service worker with its reply. A new request starts in `RequestSchema` there: the service worker's `handle` then fails to compile until it answers it with the promised reply.
 - `tsconfig.json` checks the runtime (`chrome`, DOM, no Bun); `tsconfig.tools.json` checks tests, `e2e/` and `scripts/` (Bun).
 

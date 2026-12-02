@@ -13,7 +13,7 @@ import type {
 } from "./messages.ts";
 import { folderName, sessionMarkdown, shotFile } from "./report.ts";
 import type { NavigationDraft, Session, StepDraft } from "./session.ts";
-import { captureFor, forgetTyping, notePageChange, noteTyping, stored } from "./shots.ts";
+import { captureFor, stored } from "./shots.ts";
 import { load, removeShots, save } from "./storage.ts";
 
 let chain: Promise<unknown> = Promise.resolve();
@@ -43,7 +43,7 @@ async function broadcast(session: Session, recording: boolean): Promise<void> {
 }
 
 /** Adds a step to the recording, with the capture started for it when it arrived. */
-function addStep(draft: StepDraft, capturing: Promise<string> | null = null): Promise<void> {
+function addStep(draft: StepDraft, capturing: Promise<string>): Promise<void> {
   return serial(async () => {
     const session = await load();
     if (session === null || !session.recording) {
@@ -53,7 +53,7 @@ function addStep(draft: StepDraft, capturing: Promise<string> | null = null): Pr
     if (draft.kind === "navigate" && last?.kind === "navigate" && last.url === draft.url) {
       return;
     }
-    const shot = await stored(capturing ?? captureFor(draft.kind, session.tabId));
+    const shot = await stored(capturing);
     const current = (await load()) ?? session;
     await save({
       ...current,
@@ -87,13 +87,12 @@ async function start(name: string, maskValues: boolean): Promise<void> {
     recording: true,
     steps: [],
   };
-  forgetTyping();
   await serial(async () => {
     await removeShots();
     await save(session);
   });
   await broadcast(session, true);
-  await addStep(navigation(tab));
+  await addStep(navigation(tab), captureFor("navigate", tab.id, tab));
 }
 
 async function setRecording(recording: boolean): Promise<void> {
@@ -108,7 +107,6 @@ async function setRecording(recording: boolean): Promise<void> {
     await save(next);
     return next;
   });
-  forgetTyping();
   await broadcast(session, recording);
 }
 
@@ -176,7 +174,6 @@ async function exportSession(): Promise<Replies["export"]> {
 }
 
 async function clear(): Promise<void> {
-  forgetTyping();
   await serial(async () => {
     // A recording that no longer reads must still be cleared; only its page then misses the news.
     const session = await load().catch(() => null);
@@ -204,25 +201,24 @@ function done<K extends RequestType>(_type: K, result: Replies[K]): Answer<K> {
 
 /** What the recorder of a page asks: only the frames of the recorded tab are heard. */
 async function handlePage(
-  message: RequestOf<"status" | "step" | "typing">,
+  message: RequestOf<"status" | "step">,
   sender: chrome.runtime.MessageSender,
 ): Promise<Answer<RequestType>> {
+  const { tab } = sender;
+  const capturing =
+    message.type === "step" && tab?.id !== undefined
+      ? captureFor(message.step.kind, tab.id, tab)
+      : null;
   const session = await load();
-  const heard = session !== null && sender.tab?.id === session.tabId;
+  const heard = session !== null && tab?.id === session.tabId;
   switch (message.type) {
     case "status": {
       const recording = heard && session.recording;
       return done(message.type, { recording, maskValues: session?.maskValues === true });
     }
     case "step": {
-      if (heard && session.recording) {
-        await addStep(message.step, captureFor(message.step.kind, session.tabId));
-      }
-      return done(message.type, null);
-    }
-    case "typing": {
-      if (heard && session.recording) {
-        await noteTyping(session.tabId);
+      if (heard && session.recording && capturing !== null) {
+        await addStep(message.step, capturing);
       }
       return done(message.type, null);
     }
@@ -240,7 +236,6 @@ async function handle(
   switch (message.type) {
     case "status":
     case "step":
-    case "typing":
       return handlePage(message, sender);
     case "start": {
       await start(message.name, message.maskValues);
@@ -295,15 +290,12 @@ chrome.runtime.onMessage.addListener(
 );
 
 chrome.tabs.onUpdated.addListener((tabId, change, tab) => {
-  if (change.status === "loading" || change.url !== undefined) {
-    notePageChange(tabId);
-  }
   if (change.status !== "complete" && (change.url === undefined || tab.status !== "complete")) {
     return;
   }
   void load().then(async (session) => {
     if (session !== null && session.recording && session.tabId === tabId) {
-      await addStep(navigation(tab));
+      await addStep(navigation(tab), captureFor("navigate", tabId, tab));
     }
   });
 });
