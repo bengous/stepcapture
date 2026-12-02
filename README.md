@@ -15,7 +15,7 @@ The browser assigns `Alt+Shift+S` (open the popup) and `Alt+Shift+E` (point at a
 
 1. Open the application on the page where the test starts.
 2. Open the extension (`Alt+Shift+S`, or its toolbar icon), name the scenario, tick **Masquer toutes les valeurs saisies** if typed values must not be kept, then **Démarrer l'enregistrement**.
-3. Run the test by hand. Clicks, typed fields (written once the field is left or the next action starts), selects, checkboxes, form submissions and page loads, single-page route changes included, each become a step, with a screenshot of the tab taken just after it.
+3. Run the test by hand. Clicks, typed fields (written once the field is left or the next action starts), selects, checkboxes, form submissions and page loads, single-page route changes included, each become a step, with a screenshot of the tab taken just after it. A typed field is shown as it was typed, even when the Enter or the click that leaves it changes the page.
 4. To record a check, press `Alt+Shift+E` or **Pointer un résultat attendu**, click the element that proves it (the click does not reach the application, `Esc` cancels), and write the expected result in the prompt.
 5. **Terminer**, review the list, delete a wrong step with `×`, **Reprendre** if a step is missing, then **Valider et exporter**.
 
@@ -33,6 +33,7 @@ Hand the folder to the agent writing the test, with the project's conventions (p
 - The target: role or tag, accessible name, label, nearest heading before it, opening tag, and for a check its visibility, disabled state, value and text at that moment.
 - Up to four XPath candidates, each with the number of elements it matched on the page at capture. Only candidates that find exactly the element are kept when one exists; otherwise the least ambiguous ones and the absolute path. Kinds, most stable first: test attribute (`data-testid` and kin), `id` unless it looks generated (`mat-input-3`, `:r1:`, long digit runs), `name`, label (around the field, by `for`, or just before it), `aria-label`, visible text for buttons, links, options and leaf elements, `placeholder`, then the same anchored under the nearest heading or legend of an ancestor (`//div[./h6[normalize-space()='Personal Details']]//button[@type='submit']`).
 - The largest ancestor of the element whose cleaned HTML fits 2000 characters, without scripts, styles, handlers or SVG drawing, the element marked `data-stepcapture-target`.
+- Neither the opening tag nor that HTML keeps the attributes other extensions write on the tester's browser: Dashlane, LastPass, 1Password, Grammarly, LanguageTool, Microsoft Editor.
 
 ## Permissions and network
 
@@ -59,6 +60,8 @@ The screenshots and DOM blocks hold what the page shows. Record on a test enviro
 - XPath does not enter shadow DOM: a step inside a shadow root gets candidates that may not match.
 - Hover, drag, scroll and keyboard shortcuts are not steps.
 - A screenshot needs the recorded tab to be the visible one; a step taken while it is hidden says so instead.
+- The screenshot of a field left by the Enter or the click that submits it was taken while typing, at most twice a second: it may miss the last characters, which the step's value holds.
+- The attributes of other extensions are known by their prefix: Dashlane's were seen on a real recording, the others come from common practice. An extension outside that list still shows in the export.
 - The XPath kinds and the generated-id pattern come from common practice, not from the client's markup: check them on the first real scenarios.
 
 ## Validation

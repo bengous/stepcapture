@@ -112,6 +112,10 @@ const CAPTIONS: ReadonlyMap<string, string> = new Map([
   ["table", "caption"],
 ]);
 
+// Dashlane (`data-dashlane-*`, `data-kwimpala*`), LastPass, 1Password, Grammarly, LanguageTool, Microsoft Editor.
+const INJECTED_ATTRIBUTES =
+  /^data-(?:dashlane-|kwimpala|lastpass-|com-onepassword-|gramm|lt-|ms-editor)/u;
+
 const HEADINGS = "h1, h2, h3, h4, h5, h6, [role=heading]";
 
 export function quoted(text: string): string {
@@ -187,8 +191,19 @@ export function textOf(element: Element): string {
   return quoted(element.textContent);
 }
 
+/**
+ * Whether another extension wrote this attribute on the page: a password manager or a writing aid marks the fields
+ * it handles, on the tester's browser only.
+ */
+export function isInjected(name: string): boolean {
+  return INJECTED_ATTRIBUTES.test(name);
+}
+
+/** The element's attributes as the application wrote them. */
 export function attributesOf(element: Element): readonly Attribute[] {
-  return Array.from(element.attributes, ({ name, value }): Attribute => [name, value]);
+  return Array.from(element.attributes, ({ name, value }): Attribute => [name, value]).filter(
+    ([name]) => !isInjected(name),
+  );
 }
 
 /** A label's words, without the control it wraps: a `select`'s text is every option it holds. */

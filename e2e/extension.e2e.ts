@@ -11,6 +11,7 @@ import { z } from "zod";
 import { SessionSchema } from "../src/session.ts";
 import type { Session, Step } from "../src/session.ts";
 import { launch, popupDriver, startApp } from "./kit.ts";
+import { inkIn } from "./pixels.ts";
 
 const ExportedJson = z.object({ steps: z.array(z.object({ shot: z.string().nullable() })) });
 
@@ -66,6 +67,18 @@ const kindsOf = (recorded: Session | null): string =>
 const nthStep = (recorded: Session | null, kind: Step["kind"], nth = 0): Step | undefined =>
   (recorded?.steps ?? []).filter((step) => step.kind === kind)[nth];
 
+/** The stored screenshot of a step, as a data URL. */
+function shotOf(step: Step | undefined): Promise<string | null> {
+  const key = step?.shot ?? null;
+  if (key === null) {
+    return Promise.resolve(null);
+  }
+  return worker.evaluate(async (shot) => {
+    const { [shot]: stored } = await chrome.storage.local.get(shot);
+    return String(stored);
+  }, key);
+}
+
 async function pickExpectation(): Promise<void> {
   await popup.open();
   await popup.click("#pick");
@@ -107,7 +120,11 @@ try {
   await settled();
 
   const search = app.getByLabel("Recherche");
-  await search.fill("Dupont");
+  const searchBox = await search.boundingBox();
+  await app.getByLabel("Nom").evaluate((field) => {
+    field.setAttribute("data-dashlane-rid", "c4daead366cafff5");
+  });
+  await search.pressSequentially("Dupont", { delay: 80 });
   await search.press("Enter");
   await app.waitForURL(`${origin}/form?q=Dupont`);
   await settled();
@@ -147,6 +164,21 @@ try {
     "Enter in a field records its value, then the submit",
     nthStep(recorded, "fill")?.target?.state.value === "Dupont" &&
       nthStep(recorded, "submit")?.target?.description.tag === "form",
+  );
+  const typedInk = await inkIn(app, await shotOf(nthStep(recorded, "fill")), searchBox);
+  const afterInk = await inkIn(app, await shotOf(nthStep(recorded, "navigate", 1)), searchBox);
+  check(
+    "the screenshot of a field left with Enter shows what was typed, not the page after it",
+    typedInk > 0 && afterInk === 0,
+    `${String(typedInk)} dark pixels in the field when typed, ${String(afterInk)} once the page has changed`,
+  );
+  const nameTarget = nthStep(recorded, "fill", 1)?.target;
+  check(
+    "an attribute another extension wrote on a field stays out of the step",
+    nameTarget !== null &&
+      nameTarget !== undefined &&
+      !`${nameTarget.description.openingTag}${nameTarget.block.html}`.includes("dashlane"),
+    nameTarget?.description.openingTag,
   );
   check(
     "a typed field keeps its value",

@@ -35,7 +35,7 @@ export default defineConfig({
       // A suite or a flow grows with the behaviours it checks, one after another: its length says
       // nothing of its notions.
       files: ["src/**/*.test.ts", "e2e/**/*.ts"],
-      rules: { "max-lines-per-function": "off" },
+      rules: { "max-lines-per-function": "off", "max-lines": "off" },
     },
     {
       // The service worker has no page: a DOM global there type-checks (one `lib` for all of

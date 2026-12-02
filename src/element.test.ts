@@ -197,6 +197,17 @@ describe("cleanedHtml and contextBlock", () => {
     expect(block.html).toContain("<h2>Adresse</h2>");
   });
 
+  test("leaves out what another extension wrote on the page", () => {
+    const input = render(
+      `<p><input name="rue" data-dashlane-rid="3caf" data-kwimpalastatus="alive" data-testid="rue"></p>`,
+      "input",
+    );
+    expect(descriptionOf(input).openingTag).toBe('<input name="rue" data-testid="rue">');
+    expect(element.contextBlock(input).html).toBe(
+      '<p><input name="rue" data-testid="rue" data-stepcapture-target=""></p>',
+    );
+  });
+
   test("cuts an element that alone exceeds the limit", () => {
     const paragraph = render(`<p>${"y".repeat(element.BLOCK_LIMIT * 2)}</p>`, "p");
     expect(element.contextBlock(paragraph).html.length).toBe(element.BLOCK_LIMIT + 1);

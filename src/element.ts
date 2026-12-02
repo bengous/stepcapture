@@ -1,4 +1,4 @@
-import { attributesOf, descriptionOf, quoted } from "./describe.ts";
+import { attributesOf, descriptionOf, isInjected, quoted } from "./describe.ts";
 import type { Description } from "./describe.ts";
 import { rankXPaths, xpathCandidates } from "./locators.ts";
 import type { CountXPath, LabelMode, LocatorFacts, RankedXPath, Scope } from "./locators.ts";
@@ -145,7 +145,7 @@ function sameNodeIn(copy: Element, element: Element, marked: Element): Element {
 
 function cleanAttributes(node: Element): void {
   for (const { name, value } of Array.from(node.attributes)) {
-    if (name === "style" || name.startsWith("on")) {
+    if (name === "style" || name.startsWith("on") || isInjected(name)) {
       node.removeAttribute(name);
     } else if (
       name === "value" &&

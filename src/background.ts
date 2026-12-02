@@ -7,19 +7,16 @@ import type {
   PageMessage,
   Replies,
   Request,
+  RequestOf,
   RequestType,
   StoredShots,
 } from "./messages.ts";
 import { folderName, sessionMarkdown, shotFile } from "./report.ts";
-import type { NavigationDraft, Session, Shot, ShotKey, StepDraft } from "./session.ts";
+import type { NavigationDraft, Session, StepDraft } from "./session.ts";
+import { captureFor, forgetTyping, notePageChange, noteTyping, stored } from "./shots.ts";
 import { load, removeShots, save } from "./storage.ts";
 
-const SHOT_DELAY_MS = 350;
-// Chrome refuses more than two captureVisibleTab calls per second.
-const SHOT_SPACING_MS = 600;
-
 let chain: Promise<unknown> = Promise.resolve();
-let lastShotAt = 0;
 
 /** Runs tasks one after another: steps arrive faster than a screenshot and a storage write complete. */
 function serial<T>(task: () => Promise<T>): Promise<T> {
@@ -27,11 +24,6 @@ function serial<T>(task: () => Promise<T>): Promise<T> {
   chain = run.catch(() => {});
   return run;
 }
-
-const sleep = (ms: number): Promise<void> =>
-  new Promise((resolve) => {
-    setTimeout(resolve, ms);
-  });
 
 const messageOf = (error: unknown): string =>
   error instanceof Error ? error.message : String(error);
@@ -50,32 +42,8 @@ async function broadcast(session: Session, recording: boolean): Promise<void> {
   }).catch(() => {});
 }
 
-/**
- * One capture of the visible tab, spaced from the previous one. A capture during a repaint can fail with "image
- * readback failed": the caller tries once more.
- */
-async function capture(windowId: number): Promise<string> {
-  await sleep(Math.max(0, lastShotAt + SHOT_SPACING_MS - Date.now()));
-  lastShotAt = Date.now();
-  return chrome.tabs.captureVisibleTab(windowId, { format: "png" });
-}
-
-async function screenshot(tabId: number): Promise<Shot> {
-  try {
-    const tab = await chrome.tabs.get(tabId);
-    if (!tab.active) {
-      return { shot: null, shotError: "the recorded tab was not the visible one" };
-    }
-    const dataUrl = await capture(tab.windowId).catch(() => capture(tab.windowId));
-    const shot: ShotKey = `shot:${crypto.randomUUID()}`;
-    await chrome.storage.local.set<StoredShots>({ [shot]: dataUrl });
-    return { shot, shotError: null };
-  } catch (error) {
-    return { shot: null, shotError: messageOf(error) };
-  }
-}
-
-function addStep(draft: StepDraft): Promise<void> {
+/** Adds a step to the recording, with the capture started for it when it arrived. */
+function addStep(draft: StepDraft, capturing: Promise<string> | null = null): Promise<void> {
   return serial(async () => {
     const session = await load();
     if (session === null || !session.recording) {
@@ -85,8 +53,7 @@ function addStep(draft: StepDraft): Promise<void> {
     if (draft.kind === "navigate" && last?.kind === "navigate" && last.url === draft.url) {
       return;
     }
-    await sleep(SHOT_DELAY_MS);
-    const shot = await screenshot(session.tabId);
+    const shot = await stored(capturing ?? captureFor(draft.kind, session.tabId));
     const current = (await load()) ?? session;
     await save({
       ...current,
@@ -120,6 +87,7 @@ async function start(name: string, maskValues: boolean): Promise<void> {
     recording: true,
     steps: [],
   };
+  forgetTyping();
   await serial(async () => {
     await removeShots();
     await save(session);
@@ -140,6 +108,7 @@ async function setRecording(recording: boolean): Promise<void> {
     await save(next);
     return next;
   });
+  forgetTyping();
   await broadcast(session, recording);
 }
 
@@ -207,6 +176,7 @@ async function exportSession(): Promise<Replies["export"]> {
 }
 
 async function clear(): Promise<void> {
+  forgetTyping();
   await serial(async () => {
     // A recording that no longer reads must still be cleared; only its page then misses the news.
     const session = await load().catch(() => null);
@@ -232,23 +202,46 @@ function done<K extends RequestType>(_type: K, result: Replies[K]): Answer<K> {
   return { ok: true, result };
 }
 
+/** What the recorder of a page asks: only the frames of the recorded tab are heard. */
+async function handlePage(
+  message: RequestOf<"status" | "step" | "typing">,
+  sender: chrome.runtime.MessageSender,
+): Promise<Answer<RequestType>> {
+  const session = await load();
+  const heard = session !== null && sender.tab?.id === session.tabId;
+  switch (message.type) {
+    case "status": {
+      const recording = heard && session.recording;
+      return done(message.type, { recording, maskValues: session?.maskValues === true });
+    }
+    case "step": {
+      if (heard && session.recording) {
+        await addStep(message.step, captureFor(message.step.kind, session.tabId));
+      }
+      return done(message.type, null);
+    }
+    case "typing": {
+      if (heard && session.recording) {
+        await noteTyping(session.tabId);
+      }
+      return done(message.type, null);
+    }
+    default: {
+      const unknown: never = message;
+      throw new Error(`Unknown request: ${JSON.stringify(unknown)}`);
+    }
+  }
+}
+
 async function handle(
   message: Request,
   sender: chrome.runtime.MessageSender,
 ): Promise<Answer<RequestType>> {
   switch (message.type) {
-    case "status": {
-      const session = await load();
-      const mine = session !== null && session.recording && sender.tab?.id === session.tabId;
-      return done(message.type, { recording: mine, maskValues: session?.maskValues === true });
-    }
-    case "step": {
-      const session = await load();
-      if (session !== null && sender.tab?.id === session.tabId) {
-        await addStep(message.step);
-      }
-      return done(message.type, null);
-    }
+    case "status":
+    case "step":
+    case "typing":
+      return handlePage(message, sender);
     case "start": {
       await start(message.name, message.maskValues);
       return done(message.type, null);
@@ -302,6 +295,9 @@ chrome.runtime.onMessage.addListener(
 );
 
 chrome.tabs.onUpdated.addListener((tabId, change, tab) => {
+  if (change.status === "loading" || change.url !== undefined) {
+    notePageChange(tabId);
+  }
   if (change.status !== "complete" && (change.url === undefined || tab.status !== "complete")) {
     return;
   }

@@ -40,6 +40,9 @@ const UNTYPED_INPUTS: ReadonlySet<string> = new Set([
   "hidden",
 ]);
 const SUBMIT_AFTER_CLICK_MS = 1000;
+// How often the service worker is asked for a capture of the field being typed in, and how long after the last key.
+const TYPING_SHOT_EVERY_MS = 600;
+const TYPING_IDLE_MS = 300;
 const PICK_SWALLOWED = ["pointerdown", "pointerup", "mousedown", "mouseup", "dblclick"] as const;
 
 let recording = false;
@@ -47,6 +50,8 @@ let maskValues = false;
 let picking = false;
 let lastSubmitClick = 0;
 let typing: Element | null = null;
+let typingShotAt = 0;
+let typingIdle: number | undefined;
 let lastFill: { readonly element: Element | null; readonly value: string } = {
   element: null,
   value: "",
@@ -68,7 +73,16 @@ function isTyped(element: Element): boolean {
   );
 }
 
+/** Has the service worker keep the tab as it looks now: a typed field becomes a step only once it is left. */
+function showTyping(): void {
+  typingShotAt = Date.now();
+  ask({ type: "typing" }).catch(() => {});
+}
+
 function emit(kind: ElementStepKind, element: Element, note: string): void {
+  if (kind === "fill") {
+    clearTimeout(typingIdle);
+  }
   if (
     kind === "fill" &&
     (element instanceof HTMLInputElement || element instanceof HTMLTextAreaElement)
@@ -112,6 +126,11 @@ function onInput(event: Event): void {
   const element = elementOf(event.target);
   if (recording && element !== null && isTyped(element)) {
     typing = element;
+    if (Date.now() - typingShotAt >= TYPING_SHOT_EVERY_MS) {
+      showTyping();
+    }
+    clearTimeout(typingIdle);
+    typingIdle = setTimeout(showTyping, TYPING_IDLE_MS);
   }
 }
 
