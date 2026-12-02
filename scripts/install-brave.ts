@@ -1,5 +1,5 @@
 #!/usr/bin/env bun
-// Builds the extension as committed on `main` and installs it in the directory Brave loads with --load-extension.
+// Builds the extension as pushed on `origin/main` and installs it in the directory Brave loads with --load-extension.
 // Usage: bun run install:brave
 import { mkdir, mkdtemp, rename, rm } from "node:fs/promises";
 import { homedir, tmpdir } from "node:os";
@@ -7,7 +7,7 @@ import { join } from "node:path";
 
 import { $ } from "bun";
 
-const REF = "main";
+const REF = "origin/main";
 const installDir = join(homedir(), ".local/share/stepcapture");
 const repo = join(import.meta.dir, "..");
 
@@ -16,6 +16,7 @@ async function manifestOf(dir: string): Promise<string | undefined> {
   return (await file.exists()) ? file.text() : undefined;
 }
 
+await $`git -C ${repo} fetch --quiet origin main`;
 const commit = (await $`git -C ${repo} rev-parse --short ${REF}`.text()).trim();
 const checkout = await mkdtemp(join(tmpdir(), "stepcapture-install-"));
 try {

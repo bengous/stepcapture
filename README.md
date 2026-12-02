@@ -7,7 +7,7 @@ The source is TypeScript in `src/`. `bun run build` writes the extension to `dis
 ## Load
 
 - Chrome or Edge: `chrome://extensions` or `edge://extensions`, developer mode, **Load unpacked**, the `dist/` folder. On a managed workstation the IT policy decides whether unpacked extensions may load (`ExtensionInstallAllowlist`, `ExtensionSettings`, `DeveloperToolsAvailability`).
-- Brave on this machine: `bun run install:brave` after each change on `main` builds that commit and copies its `dist/` to `~/.local/share/stepcapture`, which Brave loads at launch through `--load-extension` (dotfiles `dot_config/brave-flags.conf.tmpl`). The manifest's `key` keeps the extension ID `dfbdjffmipjbpnkljiabijmhmclgmdjn` wherever the directory lives.
+- Brave on this machine: `bun run install:brave` after each push to `main` builds `origin/main` and copies its `dist/` to `~/.local/share/stepcapture`, which Brave loads at launch through `--load-extension` (dotfiles `dot_config/brave-flags.conf.tmpl`). The manifest's `key` keeps the extension ID `dfbdjffmipjbpnkljiabijmhmclgmdjn` wherever the directory lives.
 
 The browser assigns `Alt+Shift+S` (open the popup) and `Alt+Shift+E` (point at an expected result) only if no other extension holds them when Stepcapture is installed; a key taken then stays unassigned even once freed. Set it at `chrome://extensions/shortcuts` (`edge://`, `brave://`).
 
