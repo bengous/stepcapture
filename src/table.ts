@@ -29,16 +29,36 @@ const HEADER_CELLS = "th:not([scope=row]):not([scope=rowgroup]), [role=columnhea
 const DROPPED = "script, style, noscript, template";
 const FIELDS = "input, select, textarea";
 
+/**
+ * A row in `<thead>`, a row of column headers, or a row of cells without text right after a header row: the filter
+ * row a data grid puts under its headers (AG Grid's floating filters are `gridcell`s holding inputs).
+ */
 function isHeaderRow(row: Element): boolean {
   const cells = cellsOf(row);
+  if (row.parentElement?.localName === "thead") {
+    return true;
+  }
+  if (cells.length > 0 && cells.every((cell) => cell.matches(HEADER_CELLS))) {
+    return true;
+  }
+  const previous = row.previousElementSibling;
   return (
-    row.parentElement?.localName === "thead" ||
-    (cells.length > 0 && cells.every((cell) => cell.matches(HEADER_CELLS)))
+    previous !== null &&
+    previous.matches(ROWS) &&
+    cells.every((cell) => quoted(shownText(cell, null)) === "") &&
+    isHeaderRow(previous)
   );
 }
 
+/**
+ * The cells of `row`: the cell-role elements whose nearest row is `row` and that sit in no other cell of it. A data
+ * grid wraps them in `role="presentation"` elements; a nested table's cells belong to its own rows.
+ */
 function cellsOf(row: Element): readonly Element[] {
-  return [...row.children].filter((child) => child.matches(CELLS));
+  return [...row.querySelectorAll(CELLS)].filter((cell) => {
+    const outer = cell.parentElement?.closest(`${CELLS}, ${ROWS}`) ?? null;
+    return outer === row;
+  });
 }
 
 function rowsOf(table: Element): readonly Element[] {
@@ -128,13 +148,19 @@ function rowPosition(
   };
 }
 
-/** The text a tester sees in `node`: a field gives what `fieldValue` keeps of it, a checkbox `[x]` or `[ ]`. */
-function shownText(node: Node, fieldValue: FieldValue): string {
+/**
+ * The text a tester sees in `node`, hidden subtrees (icons) left out. A field gives what `fieldValue` keeps of it, a
+ * checkbox `[x]` or `[ ]`; with no `fieldValue`, as for a header, a field gives nothing.
+ */
+function shownText(node: Node, fieldValue: FieldValue | null): string {
   if (node instanceof Element) {
-    if (node.matches(DROPPED)) {
+    if (node.matches(DROPPED) || node.getAttribute("aria-hidden") === "true") {
       return "";
     }
     if (node.matches(FIELDS)) {
+      if (fieldValue === null) {
+        return " ";
+      }
       if (node instanceof HTMLInputElement && (node.type === "checkbox" || node.type === "radio")) {
         return node.checked ? " [x] " : " [ ] ";
       }
@@ -175,7 +201,7 @@ export function tableContextOf(element: Element, fieldValue: FieldValue): TableC
   const headers = new Map<number, string>();
   for (const headerRow of headerRows) {
     for (const { cell: header, column } of placed.get(headerRow) ?? []) {
-      const text = cut(quoted(header.textContent), CELL_LIMIT);
+      const text = cut(quoted(shownText(header, null)), CELL_LIMIT);
       if (text !== "") {
         headers.set(column, text);
       }

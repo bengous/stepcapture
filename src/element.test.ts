@@ -350,6 +350,56 @@ describe("tableContextOf", () => {
     }
   });
 
+  test("reads an AG Grid: cells wrapped under their row, a group, a column and a filter header row", () => {
+    const cell = render(
+      `<div role="treegrid" aria-rowcount="1003" aria-label="Participants"><div role="rowgroup">
+        <div role="presentation" class="ag-header">
+          <div role="row" aria-rowindex="1"><div role="presentation">
+            <div role="columnheader" aria-colindex="1">Participant</div></div></div>
+          <div role="row" aria-rowindex="2"><div role="presentation">
+            <div role="columnheader" aria-colindex="1"><span class="ag-header-cell-text">Name</span>
+              <span role="presentation" aria-hidden="true">menu</span></div>
+            <div role="columnheader" aria-colindex="2"><input type="checkbox" aria-label="Tout"></div>
+            <div role="columnheader" aria-colindex="3"><span>Year</span><span aria-hidden="true">↑</span></div></div></div>
+          <div role="row" aria-rowindex="3"><div role="presentation">
+            <div role="gridcell" aria-colindex="1"><input value="To"></div>
+            <div role="gridcell" aria-colindex="3"><input></div></div></div>
+        </div>
+        <div role="presentation"><div role="presentation">
+          <div role="row" aria-rowindex="10"><div role="presentation">
+            <div role="gridcell" aria-colindex="1">Tony Smith</div>
+            <div role="gridcell" aria-colindex="2"><input type="checkbox"></div>
+            <div role="gridcell" aria-colindex="3"><span id="y">2024</span></div></div></div>
+        </div></div></div></div>`,
+      "#y",
+    );
+    expect(tableContextOf(cell, false)).toEqual({
+      kind: "table",
+      caption: "Participants",
+      column: { index: 3, header: "Year" },
+      row: {
+        index: 7,
+        of: 1000,
+        cells: [
+          { header: "Name", text: "Tony Smith" },
+          { header: "", text: "[ ]" },
+          { header: "Year", text: "2024" },
+        ],
+      },
+    });
+  });
+
+  test("keeps a nested table's cells out of the outer row", () => {
+    const inner = render(
+      `<table><thead><tr><th>Dossier</th><th>Détail</th></tr></thead><tbody><tr><td>A</td>
+        <td><table><tr><th>Clé</th></tr><tr><td id="i">x</td></tr></table></td></tr></tbody></table>`,
+      "#i",
+    );
+    expect(tableContextOf(inner, false)?.column).toEqual({ index: 1, header: "Clé" });
+    const outer = tableContextOf(render(document.body.innerHTML, "td"), false);
+    expect(outer?.row?.cells.map(({ header }) => header)).toEqual(["Dossier", "Détail"]);
+  });
+
   test("attributes headers through a rowspan in the body", () => {
     const cell = render(
       `<table><thead><tr><th>Service</th><th>Nom</th><th>Statut</th></tr></thead><tbody>
