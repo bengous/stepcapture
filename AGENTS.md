@@ -6,12 +6,13 @@ A Chrome, Edge and Brave extension: what it records, the export format and the p
 
 - `bun run build` writes `dist/`, the unpacked folder a browser loads and the one handed to testers. Source is `src/`; `dist/` is never edited.
 - The build output stays readable: no minification, since the client's IT may read what it loads.
+- The build derives the service worker's file name and the fourth part of the manifest `version` from the worker's code (`scripts/worker-file.ts`). A browser registers a worker again only when the version differs from the one it registered, and keeps its code when the script URL is the same: an extension replaced in its folder would run its old worker under an unchanged file name, and none under a new name with an unchanged version. `e2e/worker-update.e2e.ts` holds both.
 - The runtime sends nothing over the network. The README promises it to the client's IT and `connect-src 'none'` enforces it for the popup and the service worker only; the content script runs under the page's policy, so that promise rests on its code. The build refuses an output that holds a network call (`FORBIDDEN` in `scripts/build.ts`): a runtime dependency must pass it.
 - The MV3 CSP forbids `eval` and `new Function`. zod, the one runtime dependency, compiles its parsers with `new Function` unless `z.config({ jitless: true })` ran first (`src/session.ts`); it reaches its constructor through an alias the build check cannot see, so the proof is the end-to-end check that the service worker logs no CSP refusal.
 - zod stays out of the content script, which runs in every frame of every page: the recorder imports `src/ask.ts` and types only, and the service worker alone parses (`RequestSchema`, `SessionSchema`).
 - A runtime dependency goes in `dependencies`, a tool in `devDependencies`: the Brave installer builds with the first only.
 - The content script is one classic script (`iife`): a manifest content script cannot import, and a module it loaded from the extension would have to be web-accessible, which lets any page detect the extension.
-- `src/manifest.ts` is the manifest. Bump its `version` with each change that ships; its `key` fixes the ID `dfbdjffmipjbpnkljiabijmhmclgmdjn`, on which the user's toolbar pin and shortcuts depend.
+- `src/manifest.ts` is the manifest. Bump its `VERSION` with each change that ships; its `key` fixes the ID `dfbdjffmipjbpnkljiabijmhmclgmdjn`, on which the user's toolbar pin and shortcuts depend.
 
 ## Types
 
