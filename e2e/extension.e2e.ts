@@ -13,6 +13,23 @@ import type { Session, Step } from "../src/session.ts";
 import { launch, popupDriver, startApp } from "./kit.ts";
 import { inkIn } from "./pixels.ts";
 
+const EditableTarget = z
+  .object({
+    xpaths: z.array(z.object({ xpath: z.string(), basis: z.string(), matches: z.number() })),
+    state: z.object({ text: z.string() }).loose(),
+  })
+  .loose();
+const EditableStepSchema = z
+  .object({
+    kind: z.string(),
+    url: z.string(),
+    frameUrl: z.string().nullable(),
+    target: EditableTarget.nullable(),
+  })
+  .loose();
+type EditableStep = z.infer<typeof EditableStepSchema>;
+/** An exported steps.json as far as the replay checks change it; every other field is kept as is. */
+const EditableExport = z.object({ steps: z.array(EditableStepSchema) }).loose();
 const ExportedJson = z.object({ steps: z.array(z.object({ shot: z.string().nullable() })) });
 
 /** When the user's real Downloads folder last gained or lost an entry; `null` on a machine without one. */
@@ -400,37 +417,92 @@ try {
       replay.output.includes("0 fragile locators · 0 lost steps"),
     replay.output,
   );
-  const lostJson = join(profile, "lost-steps.json");
-  const raw = z
-    .object({ steps: z.array(z.object({ kind: z.string(), target: z.unknown() }).loose()) })
-    .loose()
-    .parse(JSON.parse(await readFile(jsonFile, "utf8")));
-  const lostIndex = raw.steps.findIndex(({ kind }) => kind === "click");
-  await writeFile(
-    lostJson,
-    JSON.stringify({
-      ...raw,
-      steps: raw.steps.map((step, index) =>
-        index === lostIndex
-          ? {
-              ...step,
-              target: {
-                ...z.object({}).loose().parse(step.target),
-                xpaths: [{ xpath: "//button[@id='gone']", basis: "id", matches: 1 }],
-              },
-            }
-          : step,
-      ),
-    }),
-  );
-  const lost = await replayExport(lostJson, origin);
+  const exportText = await readFile(jsonFile, "utf8");
+  /** Replays a copy of the export that `edit` changed, written to the test profile. */
+  const replayVariant = async (name: string, edit: (steps: EditableStep[]) => void) => {
+    const copy = EditableExport.parse(JSON.parse(exportText));
+    edit(copy.steps);
+    const file = join(profile, `${name}.json`);
+    await writeFile(file, JSON.stringify(copy));
+    return replayExport(file, origin);
+  };
+  const gone = { xpath: "//button[@id='gone']", basis: "id", matches: 1 };
+  const indexOf = (steps: readonly EditableStep[], kind: string, nth = 0): number =>
+    steps.flatMap((step, index) => (step.kind === kind ? [index] : []))[nth] ?? -1;
+  const exportSteps = EditableExport.parse(JSON.parse(exportText)).steps;
+
+  const lostIndex = indexOf(exportSteps, "click");
+  const lost = await replayVariant("lost", (steps) => {
+    const target = steps[lostIndex]?.target;
+    if (target) {
+      target.xpaths = [gone];
+    }
+  });
   check(
     "a target no xpath finds is reported as a lost step, and the replay exits non-zero",
     lost.exitCode === 1 &&
-      lost.output.includes(`✗ ${String(lostIndex + 1)}`) &&
+      lost.output.includes(`✗ ${String(lostIndex + 1)} `) &&
       lost.output.includes("no xpath finds the element") &&
       lost.output.includes("1 lost step"),
     lost.output,
+  );
+
+  const fragileIndex = indexOf(exportSteps, "fill", 1);
+  const fragile = await replayVariant("fragile", (steps) => {
+    steps[fragileIndex]?.target?.xpaths.unshift(gone);
+  });
+  check(
+    "a target only a later xpath finds is a fragile locator, and the replay still passes",
+    fragile.exitCode === 0 &&
+      fragile.output.includes(`! ${String(fragileIndex + 1)} `) &&
+      fragile.output.includes("xpath 1 (id) not found, xpath 2 (") &&
+      fragile.output.includes("1 fragile locator · 0 lost steps"),
+    fragile.output,
+  );
+
+  const expectIndex = indexOf(exportSteps, "expect");
+  const differs = await replayVariant("differs", (steps) => {
+    const target = steps[expectIndex]?.target;
+    if (target) {
+      target.state.text = "Employé supprimé";
+    }
+  });
+  check(
+    "an expectation whose text differs is a failed step, and the replay exits non-zero",
+    differs.exitCode === 1 &&
+      differs.output.includes(`✗ ${String(expectIndex + 1)} `) &&
+      differs.output.includes(
+        'state differs: text "Employé créé avec succès", recorded "Employé supprimé"',
+      ) &&
+      differs.output.includes("1 failed step"),
+    differs.output,
+  );
+
+  const late = await replayVariant("late", (steps) => {
+    const click = steps[lostIndex];
+    if (click?.target) {
+      steps.push(
+        { ...click, kind: "navigate", url: `${origin}/late`, frameUrl: null, target: null },
+        {
+          ...click,
+          url: `${origin}/late`,
+          frameUrl: null,
+          target: {
+            ...click.target,
+            xpaths: [{ xpath: "//button[@id='late']", basis: "id", matches: 1 }],
+          },
+        },
+      );
+    }
+  });
+  check(
+    "a target the page renders after a delay is found, not reported lost",
+    late.exitCode === 0 &&
+      late.output.includes(`✓ ${String(exportSteps.length + 2)} `) &&
+      late.output.includes(
+        `${String(exportSteps.length + 2)} of ${String(exportSteps.length + 2)} steps replayed`,
+      ),
+    late.output,
   );
   const png = await readFile(shots[0]?.filename ?? "");
   check("an exported image is a PNG", png.subarray(1, 4).toString() === "PNG");

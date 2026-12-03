@@ -1,6 +1,6 @@
 // Replays an exported steps.json in Playwright's Chromium and says, step by step, whether each recorded target is
 // found again by its XPath candidates. Exits 1 when a step is lost or fails.
-// Usage: bun run replay <steps.json> [--base-url <origin>] [--headed]
+// Usage: bun run replay <steps.json> [--base-url <origin>] [--timeout <ms>] [--headed]
 import { readFile } from "node:fs/promises";
 import { parseArgs } from "node:util";
 
@@ -16,6 +16,8 @@ const ExportSchema = z.object({ name: z.string(), steps: z.array(StepDraftSchema
 
 const ACTION_TIMEOUT_MS = 5000;
 const SETTLE_MS = 3000;
+const LOCATE_TIMEOUT_MS = 5000;
+const POLL_MS = 100;
 
 type Outcome = "replayed" | "fragile" | "lost" | "failed";
 
@@ -38,11 +40,6 @@ const MARK: Readonly<Record<Outcome, string>> = {
   lost: "✗",
   failed: "✗",
 };
-
-function ordinal(index: number): string {
-  const n = index + 1;
-  return `${String(n)}${["st", "nd", "rd"][n - 1] ?? "th"}`;
-}
 
 function rebase(url: string, base: string | undefined): string {
   if (base === undefined) {
@@ -103,25 +100,44 @@ interface Located {
   readonly first: boolean;
 }
 
-/** The first candidate that matches exactly one element, and what the ones before it matched. */
-async function locate(frame: Frame, step: ElementDraft): Promise<Located> {
-  const misses: string[] = [];
-  for (const [index, { xpath, basis }] of step.target.xpaths.entries()) {
-    const locator = frame.locator(`xpath=${xpath}`);
-    const count = await locator.count();
-    if (count === 1) {
-      const found =
-        index === 0
-          ? `${ordinal(index)} xpath (${basis}), 1 match`
-          : `${ordinal(index)} (${basis}) found`;
-      return { locator, detail: [...misses, found].join(", "), first: index === 0 };
-    }
-    const missed = count === 0 ? "not found" : `${String(count)} matches`;
-    misses.push(`${ordinal(index)}${index === 0 ? " xpath" : ""} (${basis}) ${missed}`);
+/** What each candidate matches now: the count of elements it finds. */
+function counts(frame: Frame, step: ElementDraft): Promise<number[]> {
+  return Promise.all(
+    step.target.xpaths.map(({ xpath }) => frame.locator(`xpath=${xpath}`).count()),
+  );
+}
+
+/**
+ * The first candidate that matches exactly one element, and what the ones before it matched. A page may render its
+ * target after the previous action settles, so the candidates are tried again until `timeoutMs` elapses.
+ */
+async function locate(frame: Frame, step: ElementDraft, timeoutMs: number): Promise<Located> {
+  const deadline = Date.now() + timeoutMs;
+  let found = await counts(frame, step);
+  while (!found.includes(1) && Date.now() < deadline) {
+    await Bun.sleep(POLL_MS);
+    found = await counts(frame, step);
   }
-  const detail =
-    step.target.xpaths.length === 0 ? "the step holds no xpath" : "no xpath finds the element";
-  return { locator: null, detail, first: false };
+  const index = found.indexOf(1);
+  const { xpaths } = step.target;
+  const candidate = xpaths[index];
+  if (candidate === undefined) {
+    const detail = xpaths.length === 0 ? "the step holds no xpath" : "no xpath finds the element";
+    return { locator: null, detail, first: false };
+  }
+  const misses = xpaths.slice(0, index).map(({ basis }, before) => {
+    const count = found[before] ?? 0;
+    return `xpath ${String(before + 1)} (${basis}) ${count === 0 ? "not found" : `${String(count)} matches`}`;
+  });
+  const hit =
+    index === 0
+      ? `xpath 1 (${candidate.basis}), 1 match`
+      : `xpath ${String(index + 1)} (${candidate.basis}) found`;
+  return {
+    locator: frame.locator(`xpath=${candidate.xpath}`),
+    detail: [...misses, hit].join(", "),
+    first: index === 0,
+  };
 }
 
 function liveState(locator: Locator): Promise<LiveState> {
@@ -168,6 +184,20 @@ function differences(recorded: ElementDraft["target"]["state"], live: LiveState)
   return differ;
 }
 
+/**
+ * The option texts a recorded select value names. The recorder joins the chosen texts with ", " without escaping, so
+ * an option whose whole text equals the value wins; otherwise the value is split on ", ".
+ */
+async function chosenLabels(select: Locator, value: string): Promise<{ label: string }[]> {
+  const texts = await select.evaluate((element) =>
+    element instanceof HTMLSelectElement
+      ? Array.from(element.options, (option) => option.text.replaceAll(/\s+/gu, " ").trim())
+      : [],
+  );
+  const labels = texts.includes(value) ? [value] : value.split(", ");
+  return labels.map((text) => ({ label: text }));
+}
+
 /** Performs the step's action, or checks its expectation; returns what the line should add. */
 async function act(
   locator: Locator,
@@ -189,10 +219,7 @@ async function act(
       if (value === MASK) {
         return { note: "masked value, not selected", masked: true };
       }
-      await locator.selectOption(
-        (value ?? "").split(", ").map((text) => ({ label: text })),
-        options,
-      );
+      await locator.selectOption(await chosenLabels(locator, value ?? ""), options);
       return { note: "", masked: false };
     case "check":
       await locator.setChecked(checked ?? true, options);
@@ -219,13 +246,14 @@ async function replayElement(
   page: Page,
   step: ElementDraft,
   base: string | undefined,
+  timeoutMs: number,
 ): Promise<Line> {
   const frameUrl = step.frameUrl === null ? null : rebase(step.frameUrl, base);
   const frame = await frameOf(page, frameUrl);
   if (frame === null) {
     return { outcome: "lost", detail: `no frame at ${String(frameUrl)}`, maskedSkipped: false };
   }
-  const { locator, detail, first } = await locate(frame, step);
+  const { locator, detail, first } = await locate(frame, step, timeoutMs);
   if (locator === null) {
     return { outcome: "lost", detail, maskedSkipped: false };
   }
@@ -248,15 +276,26 @@ function plural(count: number, word: string): string {
 
 const { values, positionals } = parseArgs({
   args: Bun.argv.slice(2),
-  options: { "base-url": { type: "string" }, headed: { type: "boolean", default: false } },
+  options: {
+    "base-url": { type: "string" },
+    headed: { type: "boolean", default: false },
+    timeout: { type: "string", default: String(LOCATE_TIMEOUT_MS) },
+  },
   allowPositionals: true,
 });
 const [file] = positionals;
 if (file === undefined || positionals.length > 1) {
-  console.error("Usage: bun run replay <steps.json> [--base-url <origin>] [--headed]");
+  console.error(
+    "Usage: bun run replay <steps.json> [--base-url <origin>] [--timeout <ms>] [--headed]",
+  );
   process.exit(2);
 }
 const base = values["base-url"];
+const timeoutMs = Number(values.timeout);
+if (!Number.isInteger(timeoutMs) || timeoutMs < 0) {
+  console.error(`--timeout takes milliseconds, not "${values.timeout}".`);
+  process.exit(2);
+}
 const exported = ExportSchema.parse(JSON.parse(await readFile(file, "utf8")));
 
 const browser = await chromium.launch({ channel: "chromium", headless: !values.headed });
@@ -268,7 +307,7 @@ try {
     const line =
       step.target === null
         ? await navigate(page, rebase(step.url, base))
-        : await replayElement(page, step, base);
+        : await replayElement(page, step, base, timeoutMs);
     lines.push(line);
     const number = String(index + 1).padEnd(String(exported.steps.length).length);
     console.log(

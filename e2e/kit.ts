@@ -72,10 +72,17 @@ const DONE = `<!doctype html><html lang="fr"><head><title>Employé</title>${STYL
 </div></div>
 <div class="card"><h6>Suite</h6><a href="/form">Retour au formulaire</a></div></main></body></html>`;
 
+const LATE = `<!doctype html><html lang="fr"><head><title>Chargement</title>${STYLE}</head><body>
+<header>Gestion du personnel · Chargement</header>
+<main><div class="card" id="slot"><h6>Résultats</h6></div></main>
+<script>setTimeout(() => { document.querySelector('#slot').insertAdjacentHTML('beforeend', '<button type="button" id="late">Afficher</button>'); }, 600);</script>
+</body></html>`;
+
 const PAGES: ReadonlyMap<string, string> = new Map([
   ["/form", FORM],
   ["/frame", FRAME],
   ["/done", DONE],
+  ["/late", LATE],
 ]);
 
 const EXTENSION = join(import.meta.dir, "../dist");
