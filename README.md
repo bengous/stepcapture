@@ -10,6 +10,7 @@ The source is TypeScript in `src/`. `bun run build` writes the extension to `dis
 
 ## Load
 
+- Without building: each [release](https://github.com/bengous/stepcapture/releases) carries `dist/` as a zip. Unzip it to a folder that stays in place, since the browser reads it at each launch.
 - Chrome or Edge: `chrome://extensions` or `edge://extensions`, developer mode, **Load unpacked**, the `dist/` folder. On a managed workstation the IT policy decides whether unpacked extensions may load (`ExtensionInstallAllowlist`, `ExtensionSettings`, `DeveloperToolsAvailability`).
 - Brave on this machine: `bun run install:brave` after each push to `main` builds `origin/main` and copies its `dist/` to `~/.local/share/stepcapture`, which Brave loads at launch through `--load-extension` (dotfiles `dot_config/brave-flags.conf.tmpl`). The manifest's `key` keeps the extension ID `dfbdjffmipjbpnkljiabijmhmclgmdjn` wherever the directory lives.
 
