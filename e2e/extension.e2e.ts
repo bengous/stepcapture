@@ -1,8 +1,8 @@
 // The whole flow in Playwright's Chromium with the unpacked extension, driven through the toolbar popup as a tester
 // would: start, act on a local application (typed fields, Enter, select, checkbox, password, a frame, a submit),
 // point at expected results (kept, cancelled with Esc, dismissed), stop, review, delete a step, resume, export to
-// disk and clear. Usage: bun run test:e2e
-import { readFile, rm, stat } from "node:fs/promises";
+// disk, replay the export with scripts/replay.ts, and clear. Usage: bun run test:e2e
+import { readFile, rm, stat, writeFile } from "node:fs/promises";
 import { homedir } from "node:os";
 import { join } from "node:path";
 
@@ -13,6 +13,23 @@ import type { Session, Step } from "../src/session.ts";
 import { launch, popupDriver, startApp } from "./kit.ts";
 import { inkIn } from "./pixels.ts";
 
+const EditableTarget = z
+  .object({
+    xpaths: z.array(z.object({ xpath: z.string(), basis: z.string(), matches: z.number() })),
+    state: z.object({ text: z.string() }).loose(),
+  })
+  .loose();
+const EditableStepSchema = z
+  .object({
+    kind: z.string(),
+    url: z.string(),
+    frameUrl: z.string().nullable(),
+    target: EditableTarget.nullable(),
+  })
+  .loose();
+type EditableStep = z.infer<typeof EditableStepSchema>;
+/** An exported steps.json as far as the replay checks change it; every other field is kept as is. */
+const EditableExport = z.object({ steps: z.array(EditableStepSchema) }).loose();
 const ExportedJson = z.object({ steps: z.array(z.object({ shot: z.string().nullable() })) });
 
 /** When the user's real Downloads folder last gained or lost an entry; `null` on a machine without one. */
@@ -77,6 +94,36 @@ function shotOf(step: Step | undefined): Promise<string | null> {
     const { [shot]: stored } = await chrome.storage.local.get(shot);
     return String(stored);
   }, key);
+}
+
+/** The summary line of a replay, cut into its segments: an exact segment never matches "11 lost steps" for "1". */
+function summaryHas(output: string, segment: string): boolean {
+  const summary = output.trimEnd().split("\n").at(-1) ?? "";
+  return summary.split(" · ").includes(segment);
+}
+
+/** The replay line of step `index` (0-based) with its mark, or "" when that step has another mark. */
+function lineOf(output: string, mark: string, index: number): string {
+  return output.split("\n").find((line) => line.startsWith(`${mark} ${String(index + 1)} `)) ?? "";
+}
+
+async function replayExport(
+  file: string,
+  base: string,
+): Promise<{ exitCode: number; output: string }> {
+  const child = Bun.spawn(
+    ["bun", join(import.meta.dir, "../scripts/replay.ts"), file, "--base-url", base],
+    {
+      stdout: "pipe",
+      stderr: "pipe",
+    },
+  );
+  const [stdout, stderr, exitCode] = await Promise.all([
+    new Response(child.stdout).text(),
+    new Response(child.stderr).text(),
+    child.exited,
+  ]);
+  return { exitCode, output: `${stdout}${stderr}` };
 }
 
 async function pickExpectation(): Promise<void> {
@@ -371,6 +418,180 @@ try {
   check(
     "steps.json on disk names the images",
     json.steps.length === total + 1 && json.steps[0]?.shot === "step-01.png",
+  );
+  const replay = await replayExport(jsonFile, origin);
+  check(
+    "the export replays: every step is found again by its first xpath",
+    replay.exitCode === 0 &&
+      summaryHas(replay.output, `${String(total + 1)} of ${String(total + 1)} steps replayed`) &&
+      summaryHas(replay.output, "0 fragile locators") &&
+      summaryHas(replay.output, "0 lost steps"),
+    replay.output,
+  );
+  const exportText = await readFile(jsonFile, "utf8");
+  const replayVariant = async (
+    name: string,
+    edit: (steps: EditableStep[]) => void,
+    base = origin,
+  ): Promise<{ exitCode: number; output: string }> => {
+    const copy = EditableExport.parse(JSON.parse(exportText));
+    edit(copy.steps);
+    const file = join(profile, `${name}.json`);
+    await writeFile(file, JSON.stringify(copy));
+    return replayExport(file, base);
+  };
+  const gone = { xpath: "//button[@id='gone']", basis: "id", matches: 1 };
+  const indexOf = (steps: readonly EditableStep[], kind: string, nth = 0): number =>
+    steps.flatMap((step, index) => (step.kind === kind ? [index] : []))[nth] ?? -1;
+  const exportSteps = EditableExport.parse(JSON.parse(exportText)).steps;
+
+  const lostIndex = indexOf(exportSteps, "click");
+  const lost = await replayVariant("lost", (steps) => {
+    const target = steps[lostIndex]?.target;
+    if (target) {
+      target.xpaths = [gone];
+    }
+  });
+  check(
+    "a target no xpath finds is reported as a lost step, and the replay exits non-zero",
+    lost.exitCode === 1 &&
+      lineOf(lost.output, "✗", lostIndex).includes("no xpath finds the element") &&
+      summaryHas(lost.output, "1 lost step"),
+    lost.output,
+  );
+
+  const fragileIndex = indexOf(exportSteps, "fill", 1);
+  const fragile = await replayVariant("fragile", (steps) => {
+    steps[fragileIndex]?.target?.xpaths.unshift(gone);
+  });
+  check(
+    "a target only a later xpath finds is a fragile locator, and the replay still passes",
+    fragile.exitCode === 0 &&
+      lineOf(fragile.output, "!", fragileIndex).includes("xpath 1 (id) not found, xpath 2 (") &&
+      summaryHas(fragile.output, "1 fragile locator") &&
+      summaryHas(fragile.output, "0 lost steps"),
+    fragile.output,
+  );
+
+  const expectIndex = indexOf(exportSteps, "expect");
+  const differs = await replayVariant("differs", (steps) => {
+    const target = steps[expectIndex]?.target;
+    if (target) {
+      target.state = { ...target.state, text: "Employé supprimé", disabled: true };
+    }
+  });
+  check(
+    "an expectation whose text or disabled state differs is a failed step, and the replay exits non-zero",
+    differs.exitCode === 1 &&
+      lineOf(differs.output, "✗", expectIndex).includes(
+        'state differs: text "Employé créé avec succès", recorded "Employé supprimé"; disabled false, recorded true',
+      ) &&
+      summaryHas(differs.output, "1 failed step"),
+    differs.output,
+  );
+
+  const unreachable = "http://127.0.0.1:1/elsewhere";
+  const elsewhere = await replayVariant(
+    "elsewhere",
+    (steps) => {
+      for (const step of steps) {
+        step.url = step.url.replace(origin, "http://recorded.test");
+        step.frameUrl = step.frameUrl?.replace(origin, "http://recorded.test") ?? null;
+      }
+      const first = steps[0];
+      if (first) {
+        steps.push({ ...first, url: unreachable });
+      }
+    },
+    origin,
+  );
+  check(
+    "--base-url moves the recorded application only, and a step that throws still prints its line and the summary",
+    elsewhere.exitCode === 1 &&
+      lineOf(elsewhere.output, "✗", exportSteps.length).includes(
+        `goto: net::ERR_UNSAFE_PORT at ${unreachable}`,
+      ) &&
+      summaryHas(
+        elsewhere.output,
+        `${String(exportSteps.length)} of ${String(exportSteps.length + 1)} steps replayed`,
+      ) &&
+      summaryHas(elsewhere.output, "1 failed step"),
+    elsewhere.output,
+  );
+
+  const pages = await replayVariant("pages", (steps) => {
+    const navigation = steps[0];
+    const pointed = steps[expectIndex];
+    const fill = steps[indexOf(steps, "fill", 1)];
+    const select = steps[indexOf(steps, "select")];
+    if (!navigation || !pointed || !fill || !select) {
+      throw new Error("The export lacks a step kind the page checks copy.");
+    }
+    const at = (template: EditableStep, path: string, kind: string, xpath: string, state = {}) => {
+      if (template.target === null) {
+        throw new Error("A step template needs a target.");
+      }
+      return {
+        ...template,
+        kind,
+        url: `${origin}${path}`,
+        frameUrl: null,
+        target: {
+          ...template.target,
+          xpaths: [{ xpath, basis: "id", matches: 1 }],
+          state: { ...template.target.state, ...state },
+        },
+      };
+    };
+    steps.push(
+      { ...navigation, url: `${origin}/late` },
+      at(pointed, "/late", "click", "//button[@id='late']"),
+      at(pointed, "/late", "expect", "//div[@id='msg']", { text: "Terminé" }),
+      { ...navigation, url: `${origin}/controls` },
+      at(pointed, "/controls", "click", "//button[@id='remove']"),
+      at(pointed, "/controls", "expect", "//span[@id='out']", { text: "Supprimé" }),
+      at(fill, "/controls", "fill", "//input[@id='doc']", {
+        value: String.raw`C:\fakepath\note.pdf`,
+      }),
+      at(select, "/controls", "select", "//select[@id='region']", { value: "Vaud" }),
+      at(select, "/controls", "select", "//select[@id='langs']", { value: "" }),
+    );
+  });
+  const added = exportSteps.length;
+  check(
+    "a navigation the previous step did not reach is loaded directly and marked",
+    lineOf(pages.output, "!", added).includes(
+      "not reached by the previous step, loaded directly",
+    ) && summaryHas(pages.output, "2 navigations loaded directly"),
+    pages.output,
+  );
+  check(
+    "a target rendered late is found, and a state that settles after a delay passes",
+    lineOf(pages.output, "✓", added + 1) !== "" &&
+      lineOf(pages.output, "✓", added + 2).includes("state as recorded"),
+    pages.output,
+  );
+  check(
+    "a confirm() is accepted, said on the line, and the confirmed action happens",
+    lineOf(pages.output, "✓", added + 4).includes("dialog accepted") &&
+      lineOf(pages.output, "✓", added + 5).includes("state as recorded"),
+    pages.output,
+  );
+  check(
+    "a file input is skipped and counted, not failed",
+    lineOf(pages.output, "✓", added + 6).includes("file input, nothing uploaded") &&
+      summaryHas(pages.output, "1 file input not uploaded"),
+    pages.output,
+  );
+  check(
+    "a select is chosen by its option text, and a cleared multiple select deselects all",
+    lineOf(pages.output, "✓", added + 7) !== "" && lineOf(pages.output, "✓", added + 8) !== "",
+    pages.output,
+  );
+  check(
+    "the edited pages replay with no lost or failed step",
+    pages.exitCode === 0 && summaryHas(pages.output, "0 lost steps"),
+    pages.output,
   );
   const png = await readFile(shots[0]?.filename ?? "");
   check("an exported image is a PNG", png.subarray(1, 4).toString() === "PNG");
