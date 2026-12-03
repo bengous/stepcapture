@@ -136,6 +136,10 @@ try {
   await app.locator('form[action="/done"] button[type=submit]').click();
   await app.waitForURL(`${origin}/done`);
   await settled();
+  await app.locator(".badge").click();
+  await settled();
+  await app.locator(".archived").click();
+  await settled();
 
   await pickExpectation();
   app.once("dialog", (dialog) => void dialog.accept("Un message confirme la création"));
@@ -154,7 +158,7 @@ try {
   const recorded = await settled();
 
   const expected =
-    "navigate fill submit navigate fill select check fill click click navigate expect click navigate";
+    "navigate fill submit navigate fill select check fill click click navigate click click expect click navigate";
   check(
     "every interaction is one step, in the order of the actions",
     kindsOf(recorded) === expected,
@@ -233,7 +237,52 @@ try {
   check(
     "Esc and a dismissed prompt leave no expectation, and the pick never reached the page",
     (recorded?.steps ?? []).filter(({ kind }) => kind === "expect").length === 1 &&
-      nthStep(recorded, "click", 2)?.target?.description.name === "Retour au formulaire",
+      nthStep(recorded, "click", 4)?.target?.description.name === "Retour au formulaire",
+  );
+  const tableContext = nthStep(recorded, "click", 2)?.target?.context;
+  check(
+    "a click in a table cell keeps its caption, column header and row values, not hidden text, not the footer",
+    JSON.stringify(tableContext) ===
+      JSON.stringify({
+        kind: "table",
+        caption: "Dossiers en cours",
+        column: { index: 3, header: "Statut" },
+        row: {
+          index: 2,
+          of: 3,
+          cells: [
+            { header: "N°", text: "2024-118" },
+            { header: "Demandeur", text: "Martin" },
+            { header: "Statut", text: "En attente" },
+            { header: "Actions", text: "Voir" },
+            { header: "Actions", text: "Archiver" },
+          ],
+        },
+      }),
+    JSON.stringify(tableContext),
+  );
+  const gridContext = nthStep(recorded, "click", 3)?.target?.context;
+  check(
+    "a click in a virtualised ARIA grid keeps its true row, column and header",
+    JSON.stringify(gridContext) ===
+      JSON.stringify({
+        kind: "table",
+        caption: "Archives",
+        column: { index: 4, header: "Statut" },
+        row: {
+          index: 56,
+          of: 200,
+          cells: [
+            { header: "N°", text: "2023-056" },
+            { header: "Statut", text: "Archivé" },
+          ],
+        },
+      }),
+    JSON.stringify(gridContext),
+  );
+  check(
+    "a click outside a table has no context",
+    nthStep(recorded, "click", 1)?.target?.context === null,
   );
   check(
     "every step has a screenshot",
@@ -301,12 +350,23 @@ try {
   const markdownFile = files.find(({ filename }) => filename.endsWith("steps.md"))?.filename ?? "";
   const jsonFile = files.find(({ filename }) => filename.endsWith("steps.json"))?.filename ?? "";
   const markdown = await readFile(markdownFile, "utf8");
-  const json = ExportedJson.parse(JSON.parse(await readFile(jsonFile, "utf8")));
+  const jsonText = await readFile(jsonFile, "utf8");
+  const json = ExportedJson.parse(JSON.parse(jsonText));
   check(
     "steps.md on disk reads as a scenario",
     markdown.startsWith("# Scenario: Créer un employé") &&
       markdown.includes("- expected (tester): Un message confirme la création") &&
       markdown.includes(`## Step ${String(total + 1)}: select`),
+  );
+  check(
+    "steps.md places the table click in its row, each value under its column",
+    markdown.includes(
+      '- in table "Dossiers en cours", row 2 of 3, column "Statut"\n  - N°: 2024-118 · Demandeur: Martin · Statut: En attente · Actions: Voir · Actions: Archiver\n',
+    ),
+  );
+  check(
+    "steps.json keeps the table context",
+    jsonText.includes('"header": "Statut"') && jsonText.includes('"text": "2024-118"'),
   );
   check(
     "steps.json on disk names the images",
@@ -344,6 +404,21 @@ try {
   await app.getByLabel("Canton").selectOption("Vaud");
   await Bun.sleep(1200);
   check("nothing is recorded after clearing", (await session()) === null);
+
+  const unreadable = { ...recorded, recording: false, endedAt: recorded?.startedAt ?? "" };
+  await worker.evaluate(async (stored) => {
+    await chrome.storage.local.set({ session: { ...stored, steps: [{ kind: "click" }] } });
+  }, unreadable);
+  await app.bringToFront();
+  await popup.open();
+  await popup.waitText("#summary", (text) => text === "Enregistrement illisible");
+  check(
+    "a stored recording that no longer reads shows its error and offers only Effacer",
+    (await popup.run(`document.querySelector('#error').textContent`)) !== "" &&
+      (await popup.visible("#clear")) &&
+      !(await popup.visible("#start-form")) &&
+      !(await popup.visible("#export")),
+  );
 } finally {
   await context.close();
   await server.stop(true);

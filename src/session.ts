@@ -53,6 +53,22 @@ const TargetSchema = z.object({
   description: DescriptionSchema,
   xpaths: z.array(RankedXPathSchema),
   block: z.object({ container: z.string(), html: z.string() }),
+  context: z
+    .discriminatedUnion("kind", [
+      z.object({
+        kind: z.literal("table"),
+        caption: z.string(),
+        column: z.object({ index: z.number(), header: z.string() }),
+        row: z
+          .object({
+            index: z.number(),
+            of: z.number().nullable(),
+            cells: z.array(z.object({ header: z.string(), text: z.string() })),
+          })
+          .nullable(),
+      }),
+    ])
+    .nullable(),
   state: z.object({
     text: z.string(),
     value: z.string().nullable(),
