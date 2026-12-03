@@ -32,6 +32,14 @@ The export lands in `Downloads/stepcapture/<date>_<scenario>/`:
 
 Hand the folder to the agent writing the test, with the project's conventions (page classes, glue, XPath style).
 
+## Replay an export
+
+```sh
+bun run replay <export>/steps.json --base-url https://test.example.ch
+```
+
+A developer tool, run with Bun and Playwright, never on a tester's workstation and never part of `dist/`. It replays `steps.json` in Playwright's Chromium and prints one line per step: `✓` when the first XPath candidate finds exactly one element, `!` (fragile locator) when only a later one does, `✗` when none does (lost step) or the action fails. It performs each action so the next step meets the page it was recorded on; a `navigate` step reached by the previous action is not loaded again. An `expect` step compares the recorded text, visibility, value and checked state with the live element. A masked value (`••••`) is not typed and the line says so. A step recorded in a frame is looked up in the frame of the same URL. `--base-url` replaces the recorded origin; `--headed` shows the browser. The exit code is 1 when a step is lost or fails.
+
 ## What a step holds
 
 - The action and the page path.

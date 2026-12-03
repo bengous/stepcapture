@@ -13,6 +13,7 @@
     "test:e2e": "bun run build && bun e2e/extension.e2e.ts",
     "verify:live": "bun run build && bun e2e/live-check.ts",
     "demo-app": "bun e2e/demo-app.ts",
+    "replay": "bun scripts/replay.ts",
     "check": "bun run typecheck && bun run lint && bun run fmt:check && bun run test && bun run test:e2e",
     "install:brave": "bun scripts/install-brave.ts"
   },

@@ -1,8 +1,8 @@
 // The whole flow in Playwright's Chromium with the unpacked extension, driven through the toolbar popup as a tester
 // would: start, act on a local application (typed fields, Enter, select, checkbox, password, a frame, a submit),
 // point at expected results (kept, cancelled with Esc, dismissed), stop, review, delete a step, resume, export to
-// disk and clear. Usage: bun run test:e2e
-import { readFile, rm, stat } from "node:fs/promises";
+// disk, replay the export with scripts/replay.ts, and clear. Usage: bun run test:e2e
+import { readFile, rm, stat, writeFile } from "node:fs/promises";
 import { homedir } from "node:os";
 import { join } from "node:path";
 
@@ -77,6 +77,26 @@ function shotOf(step: Step | undefined): Promise<string | null> {
     const { [shot]: stored } = await chrome.storage.local.get(shot);
     return String(stored);
   }, key);
+}
+
+/** Runs the replay tool on an exported steps.json against the local application. */
+async function replayExport(
+  file: string,
+  base: string,
+): Promise<{ exitCode: number; output: string }> {
+  const child = Bun.spawn(
+    ["bun", join(import.meta.dir, "../scripts/replay.ts"), file, "--base-url", base],
+    {
+      stdout: "pipe",
+      stderr: "pipe",
+    },
+  );
+  const [stdout, stderr, exitCode] = await Promise.all([
+    new Response(child.stdout).text(),
+    new Response(child.stderr).text(),
+    child.exited,
+  ]);
+  return { exitCode, output: `${stdout}${stderr}` };
 }
 
 async function pickExpectation(): Promise<void> {
@@ -371,6 +391,46 @@ try {
   check(
     "steps.json on disk names the images",
     json.steps.length === total + 1 && json.steps[0]?.shot === "step-01.png",
+  );
+  const replay = await replayExport(jsonFile, origin);
+  check(
+    "the export replays: every step is found again by its first xpath",
+    replay.exitCode === 0 &&
+      replay.output.includes(`${String(total + 1)} of ${String(total + 1)} steps replayed`) &&
+      replay.output.includes("0 fragile locators · 0 lost steps"),
+    replay.output,
+  );
+  const lostJson = join(profile, "lost-steps.json");
+  const raw = z
+    .object({ steps: z.array(z.object({ kind: z.string(), target: z.unknown() }).loose()) })
+    .loose()
+    .parse(JSON.parse(await readFile(jsonFile, "utf8")));
+  const lostIndex = raw.steps.findIndex(({ kind }) => kind === "click");
+  await writeFile(
+    lostJson,
+    JSON.stringify({
+      ...raw,
+      steps: raw.steps.map((step, index) =>
+        index === lostIndex
+          ? {
+              ...step,
+              target: {
+                ...z.object({}).loose().parse(step.target),
+                xpaths: [{ xpath: "//button[@id='gone']", basis: "id", matches: 1 }],
+              },
+            }
+          : step,
+      ),
+    }),
+  );
+  const lost = await replayExport(lostJson, origin);
+  check(
+    "a target no xpath finds is reported as a lost step, and the replay exits non-zero",
+    lost.exitCode === 1 &&
+      lost.output.includes(`✗ ${String(lostIndex + 1)}`) &&
+      lost.output.includes("no xpath finds the element") &&
+      lost.output.includes("1 lost step"),
+    lost.output,
   );
   const png = await readFile(shots[0]?.filename ?? "");
   check("an exported image is a PNG", png.subarray(1, 4).toString() === "PNG");
