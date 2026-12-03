@@ -188,6 +188,10 @@ export interface LaunchOptions {
   readonly viewport?: { readonly width: number; readonly height: number } | null;
   readonly args?: readonly string[];
   readonly env?: Readonly<Record<string, string>>;
+  /** The unpacked extension to load, the build by default. */
+  readonly extension?: string;
+  /** A profile an earlier launch left, for what a browser keeps from one launch to the next. */
+  readonly profile?: string;
 }
 
 export interface Launched {
@@ -205,15 +209,19 @@ export async function launch({
   viewport = { width: 1280, height: 800 },
   args = [],
   env = definedEnv(),
+  extension = EXTENSION,
+  profile: kept,
 }: LaunchOptions): Promise<Launched> {
-  const profile = await mkdtemp(join(tmpdir(), "stepcapture-"));
+  const profile = kept ?? (await mkdtemp(join(tmpdir(), "stepcapture-")));
   const downloads = join(profile, "Downloads");
-  // Chromium writes the extension's downloads to its default folder, the user's Downloads unless the profile says.
-  await mkdir(join(profile, "Default"), { recursive: true });
-  await writeFile(
-    join(profile, "Default", "Preferences"),
-    JSON.stringify({ download: { default_directory: downloads, prompt_for_download: false } }),
-  );
+  if (kept === undefined) {
+    // Chromium writes the extension's downloads to its default folder, the user's Downloads unless the profile says.
+    await mkdir(join(profile, "Default"), { recursive: true });
+    await writeFile(
+      join(profile, "Default", "Preferences"),
+      JSON.stringify({ download: { default_directory: downloads, prompt_for_download: false } }),
+    );
+  }
   // Chromium also stages each download as a temporary file in the XDG download folder, which it reads from
   // user-dirs.dirs: without one of its own, those files pass through the user's real Downloads.
   const config = join(profile, "xdg-config");
@@ -232,8 +240,8 @@ export async function launch({
     viewport,
     env: { ...env, XDG_CONFIG_HOME: config },
     args: [
-      `--disable-extensions-except=${EXTENSION}`,
-      `--load-extension=${EXTENSION}`,
+      `--disable-extensions-except=${extension}`,
+      `--load-extension=${extension}`,
       `--remote-debugging-port=${String(port)}`,
       ...args,
     ],
