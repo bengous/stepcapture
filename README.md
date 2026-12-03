@@ -2,6 +2,10 @@
 
 A Chrome and Edge extension that records a manual browser test as steps an agent can read. At each interaction it keeps what the tester did, the element it targeted (role, accessible name, label, heading above it, opening tag, state), XPath candidates counted against the live page, the DOM around the element, and a screenshot. The tester can point at an element and write the expected result in their own words. The export is a folder of files on disk; nothing leaves the machine.
 
+![A tester fills a form, points at the confirmation message to write the expected result, then exports the steps](docs/demo.gif)
+
+The demo is a run of `bun run verify:live` on the local demo application (`bun run demo-app`), cut and captioned; the script answers the page prompt where a tester would type the expected result.
+
 The source is TypeScript in `src/`. `bun run build` writes the extension to `dist/`: a plain folder of readable JavaScript, HTML and CSS that a browser loads as is, on a workstation with nothing else installed.
 
 ## Load
