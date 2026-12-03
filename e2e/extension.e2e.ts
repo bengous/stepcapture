@@ -2,9 +2,9 @@
 // would: start, act on a local application (typed fields, Enter, select, checkbox, password, a frame, a submit),
 // point at expected results (kept, cancelled with Esc, dismissed), stop, review, delete a step, resume, export to
 // disk, replay the export with scripts/replay.ts, and clear. Usage: bun run test:e2e
-import { readFile, rm, stat, writeFile } from "node:fs/promises";
+import { readFile, readdir, rm, stat, writeFile } from "node:fs/promises";
 import { homedir } from "node:os";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 
 import { z } from "zod";
 
@@ -132,12 +132,12 @@ async function pickExpectation(): Promise<void> {
   await Bun.sleep(300);
 }
 
-async function downloadsDone() {
+async function downloadsDone(atLeast = 1) {
   for (let attempt = 0; attempt < 50; attempt += 1) {
     const items = await worker.evaluate(async () =>
       (await chrome.downloads.search({})).map(({ filename, state }) => ({ filename, state })),
     );
-    if (items.length > 0 && items.every(({ state }) => state === "complete")) {
+    if (items.length >= atLeast && items.every(({ state }) => state === "complete")) {
       return items;
     }
     await Bun.sleep(200);
@@ -603,6 +603,23 @@ try {
     )
   ).join("\n");
   check("no typed password anywhere in the export", !exportedText.includes("secret-value"));
+
+  await app.bringToFront();
+  await popup.open();
+  await popup.run(`document.querySelector('#steps li:last-child button').click(), 1`);
+  await popup.waitText("#summary", (text) => text.includes(`${String(total)} étapes`));
+  await popup.click("#export");
+  await popup.waitText("#summary", (text) => text.startsWith("Exporté"));
+  await downloadsDone(files.length + total + 2);
+  const exportedAgain = await readdir(dirname(markdownFile));
+  const markdownAgain = await readFile(markdownFile, "utf8");
+  check(
+    "exporting the recording again replaces its files, with no renamed copy beside them",
+    exportedAgain.every((name) => !name.includes("(")) &&
+      markdownAgain.includes(`## Step ${String(total)}:`) &&
+      !markdownAgain.includes(`## Step ${String(total + 1)}:`),
+    exportedAgain.join("\n"),
+  );
 
   check(
     "the service worker logged no error, a script its CSP refuses included",
