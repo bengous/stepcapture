@@ -75,7 +75,23 @@ const DONE = `<!doctype html><html lang="fr"><head><title>Employé</title>${STYL
 const LATE = `<!doctype html><html lang="fr"><head><title>Chargement</title>${STYLE}</head><body>
 <header>Gestion du personnel · Chargement</header>
 <main><div class="card" id="slot"><h6>Résultats</h6></div></main>
-<script>setTimeout(() => { document.querySelector('#slot').insertAdjacentHTML('beforeend', '<button type="button" id="late">Afficher</button>'); }, 600);</script>
+<div class="card"><div role="status" id="msg">Chargement</div></div>
+<script>setTimeout(() => {
+  document.querySelector('#slot').insertAdjacentHTML('beforeend', '<button type="button" id="late">Afficher</button>');
+  document.querySelector('#late').addEventListener('click', () => setTimeout(() => { document.querySelector('#msg').textContent = 'Terminé'; }, 600));
+}, 600);</script>
+</body></html>`;
+
+const CONTROLS = `<!doctype html><html lang="fr"><head><title>Contrôles</title>${STYLE}</head><body>
+<header>Gestion du personnel · Contrôles</header>
+<main><div class="card"><h6>Contrôles</h6>
+  <div class="row"><span></span><button type="button" id="remove">Supprimer</button></div>
+  <div class="row"><span></span><span id="out"></span></div>
+  <div class="row"><label for="doc">Pièce jointe</label><input id="doc" type="file"></div>
+  <div class="row"><label for="region">Région</label><select id="region"><option label="GE">Genève</option><option label="VD">Vaud</option></select></div>
+  <div class="row"><label for="langs">Langues</label><select id="langs" multiple><option selected>Français</option><option selected>Allemand</option></select></div>
+</div></main>
+<script>document.querySelector('#remove').addEventListener('click', () => { if (confirm('Supprimer ?')) { document.querySelector('#out').textContent = 'Supprimé'; } });</script>
 </body></html>`;
 
 const PAGES: ReadonlyMap<string, string> = new Map([
@@ -83,6 +99,7 @@ const PAGES: ReadonlyMap<string, string> = new Map([
   ["/frame", FRAME],
   ["/done", DONE],
   ["/late", LATE],
+  ["/controls", CONTROLS],
 ]);
 
 const EXTENSION = join(import.meta.dir, "../dist");
