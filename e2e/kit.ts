@@ -61,10 +61,11 @@ const DONE = `<!doctype html><html lang="fr"><head><title>Employé</title>${STYL
 <header>Gestion du personnel · Fiche employé</header>
 <main><div class="toast" role="status">Employé créé avec succès</div>
 <div class="card"><table><caption>Dossiers en cours</caption>
-<thead><tr><th>N°</th><th>Demandeur</th><th>Statut</th></tr></thead>
-<tbody><tr><td>2024-117</td><td>Dubois</td><td>Clos</td></tr>
-<tr><td>2024-118</td><td>Martin</td><td><span class="badge">En attente</span></td></tr>
-<tr><td>2024-119</td><td>Rochat</td><td>Ouvert</td></tr></tbody></table></div>
+<thead><tr><th>N°</th><th>Demandeur</th><th>Statut</th><th colspan="2">Actions</th></tr></thead>
+<tbody><tr><td>2024-117</td><td>Dubois</td><td>Clos</td><td><button type="button">Voir</button></td><td><button type="button">Archiver</button></td></tr>
+<tr><td>2024-118</td><td>Martin</td><td><span class="badge">En attente</span><span style="display:none">interne</span></td><td><button type="button">Voir</button></td><td><button type="button">Archiver</button></td></tr>
+<tr><td>2024-119</td><td>Rochat</td><td>Ouvert</td><td><button type="button">Voir</button></td><td><button type="button">Archiver</button></td></tr></tbody>
+<tfoot><tr><td colspan="5">3 dossiers</td></tr></tfoot></table></div>
 <div class="card"><h6 id="archives">Archives</h6><div role="grid" aria-labelledby="archives" aria-rowcount="201">
 <div role="row" aria-rowindex="1"><span role="columnheader" aria-colindex="1">N°</span> <span role="columnheader" aria-colindex="4">Statut</span></div>
 <div role="row" aria-rowindex="57"><div role="presentation"><span role="gridcell" aria-colindex="1">2023-056</span> <span role="gridcell" aria-colindex="4"><button type="button" class="archived">Archivé</button></span></div></div>

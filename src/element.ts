@@ -18,7 +18,6 @@ export interface ElementState {
   readonly visible: boolean;
 }
 
-/** The structure the target belongs to, by `kind`. */
 export type Context = TableContext;
 
 export interface Target {

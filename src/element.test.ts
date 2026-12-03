@@ -278,7 +278,7 @@ describe("tableContextOf", () => {
     });
   });
 
-  test("counts colspans and leaves a missing header and caption empty", () => {
+  test("labels every column a header spans and leaves a missing header and caption empty", () => {
     const cell = render(
       `<table><tr><th colspan="2">Personne</th><th></th></tr>
         <tr><td>Anne</td><td>Rochat</td><td id="c">12</td></tr></table>`,
@@ -293,7 +293,7 @@ describe("tableContextOf", () => {
         of: 1,
         cells: [
           { header: "Personne", text: "Anne" },
-          { header: "", text: "Rochat" },
+          { header: "Personne", text: "Rochat" },
           { header: "", text: "12" },
         ],
       },

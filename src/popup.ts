@@ -66,8 +66,24 @@ function render(session: Session | null): void {
   steps.lastElementChild?.scrollIntoView({ block: "end" });
 }
 
+/** A recording that does not read stays stored: the popup shows why and offers only Effacer, so starting cannot overwrite it. */
+function renderUnreadable(error: unknown): void {
+  startForm.hidden = true;
+  sessionView.hidden = false;
+  summary.textContent = "Enregistrement illisible";
+  for (const button of Object.values(buttons)) {
+    button.hidden = button !== buttons.clear;
+  }
+  steps.replaceChildren();
+  errorLine.textContent = error instanceof Error ? error.message : String(error);
+}
+
 async function refresh(): Promise<void> {
-  render(await ask({ type: "get" }));
+  try {
+    render(await ask({ type: "get" }));
+  } catch (error) {
+    renderUnreadable(error);
+  }
 }
 
 /** Sends a request, shows its error if any, then the session as it now stands. */
