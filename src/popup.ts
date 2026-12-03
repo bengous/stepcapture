@@ -111,8 +111,10 @@ startForm.addEventListener("submit", (event) => {
   void run({ type: "start", name: nameInput.value.trim(), maskValues: maskInput.checked });
 });
 buttons.pick.addEventListener("click", () => {
-  void run({ type: "pick" }).then(() => {
-    globalThis.close();
+  void run({ type: "pick" }).then((started) => {
+    if (started !== undefined) {
+      globalThis.close();
+    }
   });
 });
 buttons.stop.addEventListener("click", () => void run({ type: "stop" }));

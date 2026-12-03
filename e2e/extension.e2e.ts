@@ -626,6 +626,65 @@ try {
   await Bun.sleep(1200);
   check("nothing is recorded after clearing", (await session()) === null);
 
+  const closing = await context.newPage();
+  await closing.goto(`${origin}/form`);
+  await closing.bringToFront();
+  await popup.open();
+  await popup.start("Onglet fermé");
+  await popup.waitText("#summary", (text) => text.includes("Enregistrement en cours"));
+  await settled();
+  await closing.close();
+  await app.bringToFront();
+  let ended = await session();
+  for (let attempt = 0; attempt < 25 && ended?.recording === true; attempt += 1) {
+    await Bun.sleep(200);
+    ended = await session();
+  }
+  await popup.open();
+  const endedSummary = await popup.text("#summary");
+  check(
+    "a recording whose tab is closed ends, and the popup offers to resume, not to point",
+    ended?.recording === false &&
+      endedSummary.includes("Enregistrement terminé") &&
+      (await popup.visible("#resume")) &&
+      !(await popup.visible("#pick")),
+    endedSummary,
+  );
+  await popup.click("#resume");
+  await popup.waitText("#summary", (text) => text.includes("Enregistrement en cours"));
+  await app.getByLabel("Canton").selectOption("Fribourg");
+  const moved = await settled();
+  const activeTab = await worker.evaluate(
+    async () => (await chrome.tabs.query({ active: true, currentWindow: true }))[0]?.id,
+  );
+  check(
+    "resuming it records the active tab",
+    moved?.recording === true &&
+      moved.tabId === activeTab &&
+      moved.tabId !== ended?.tabId &&
+      moved.steps.at(-1)?.target?.state.value === "Fribourg",
+    kindsOf(moved),
+  );
+
+  await app.goto("about:blank");
+  await settled();
+  await app.bringToFront();
+  await popup.open();
+  await popup.click("#pick");
+  const refused = await popup.waitText("#error", (text) => text !== "").catch(() => "");
+  check(
+    "pointing at a page that cannot listen says so in the popup, which stays open",
+    refused !== "" && (await popup.visible("#pick").catch(() => false)),
+    refused,
+  );
+  await app.goto(`${origin}/form`);
+  await app.bringToFront();
+  await popup.open();
+  await popup.click("#clear");
+  for (let attempt = 0; attempt < 25 && (await session()) !== null; attempt += 1) {
+    await Bun.sleep(200);
+  }
+
   const unreadable = { ...recorded, recording: false, endedAt: recorded?.startedAt ?? "" };
   await worker.evaluate(async (stored) => {
     await chrome.storage.local.set({ session: { ...stored, steps: [{ kind: "click" }] } });

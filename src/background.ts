@@ -1,17 +1,8 @@
 import { prettifyError } from "zod";
 
+import { build, exportSession } from "./export.ts";
 import { PICK_COMMAND, RequestSchema } from "./messages.ts";
-import type {
-  Answer,
-  ExportFile,
-  PageMessage,
-  Replies,
-  Request,
-  RequestOf,
-  RequestType,
-  StoredShots,
-} from "./messages.ts";
-import { folderName, sessionMarkdown, shotFile } from "./report.ts";
+import type { Answer, PageMessage, Replies, Request, RequestOf, RequestType } from "./messages.ts";
 import type { NavigationDraft, Session, StepDraft } from "./session.ts";
 import { captureFor, stored } from "./shots.ts";
 import { load, removeShots, save } from "./storage.ts";
@@ -95,19 +86,64 @@ async function start(name: string, maskValues: boolean): Promise<void> {
   await addStep(navigation(tab), captureFor("navigate", tab.id, tab));
 }
 
-async function setRecording(recording: boolean): Promise<void> {
+function tabExists(tabId: number): Promise<boolean> {
+  return chrome.tabs.get(tabId).then(
+    () => true,
+    () => false,
+  );
+}
+
+/** The recording, ended first when its tab is gone: nothing reaches it then, and a tab id does not outlive the browser. */
+function endIfTabGone(): Promise<Session | null> {
+  return serial(async () => {
+    const session = await load();
+    if (session === null || !session.recording || (await tabExists(session.tabId))) {
+      return session;
+    }
+    const ended: Session = { ...session, recording: false, endedAt: new Date().toISOString() };
+    await save(ended);
+    return ended;
+  });
+}
+
+async function stop(): Promise<void> {
   const session = await serial(async () => {
     const current = await load();
     if (current === null) {
       throw new Error("No recording.");
     }
-    const next: Session = recording
-      ? { ...current, recording: true, endedAt: null }
-      : { ...current, recording: false, endedAt: new Date().toISOString() };
+    const next: Session = { ...current, recording: false, endedAt: new Date().toISOString() };
     await save(next);
     return next;
   });
-  await broadcast(session, recording);
+  await broadcast(session, false);
+}
+
+/** Records again, on the tab the recording had; on the active tab when that one is gone. */
+async function resume(): Promise<void> {
+  const [active] = await chrome.tabs.query({ active: true, currentWindow: true });
+  const { session, moved } = await serial(async () => {
+    const current = await load();
+    if (current === null) {
+      throw new Error("No recording.");
+    }
+    const kept = await tabExists(current.tabId);
+    if (!kept && active?.id === undefined) {
+      throw new Error("No tab to record.");
+    }
+    const next: Session = {
+      ...current,
+      recording: true,
+      endedAt: null,
+      tabId: kept ? current.tabId : (active?.id ?? current.tabId),
+    };
+    await save(next);
+    return { session: next, moved: !kept };
+  });
+  await broadcast(session, true);
+  if (moved && active !== undefined) {
+    await addStep(navigation(active), captureFor("navigate", session.tabId, active));
+  }
 }
 
 function deleteStep(index: number): Promise<void> {
@@ -124,55 +160,6 @@ function deleteStep(index: number): Promise<void> {
   });
 }
 
-function sessionJson(session: Session): string {
-  const steps = session.steps.map((step, index) => ({
-    ...step,
-    shot: step.shot === null ? null : shotFile(index),
-  }));
-  return JSON.stringify({ ...session, steps }, null, 2);
-}
-
-async function build(): Promise<Replies["build"]> {
-  const session = await load();
-  if (session === null) {
-    throw new Error("No recording to export.");
-  }
-  const folder = `stepcapture/${folderName(session)}`;
-  const shots = await chrome.storage.local.get<StoredShots>(
-    session.steps.flatMap((step) => (step.shot === null ? [] : [step.shot])),
-  );
-  const files: ExportFile[] = [
-    {
-      filename: `${folder}/steps.md`,
-      url: `data:text/markdown;charset=utf-8,${encodeURIComponent(sessionMarkdown(session))}`,
-    },
-    {
-      filename: `${folder}/steps.json`,
-      url: `data:application/json;charset=utf-8,${encodeURIComponent(sessionJson(session))}`,
-    },
-  ];
-  for (const [index, step] of session.steps.entries()) {
-    const dataUrl = step.shot === null ? undefined : shots[step.shot];
-    if (dataUrl !== undefined) {
-      files.push({ filename: `${folder}/${shotFile(index)}`, url: dataUrl });
-    }
-  }
-  return { folder, files };
-}
-
-async function exportSession(): Promise<Replies["export"]> {
-  const { folder, files } = await build();
-  for (const file of files) {
-    await chrome.downloads.download({
-      url: file.url,
-      filename: file.filename,
-      saveAs: false,
-      conflictAction: "uniquify",
-    });
-  }
-  return { folder, count: files.length };
-}
-
 async function clear(): Promise<void> {
   await serial(async () => {
     // A recording that no longer reads must still be cleared; only its page then misses the news.
@@ -186,7 +173,7 @@ async function clear(): Promise<void> {
 }
 
 async function pick(): Promise<void> {
-  const session = await load();
+  const session = await endIfTabGone();
   if (session === null || !session.recording) {
     throw new Error("Start a recording first.");
   }
@@ -241,9 +228,12 @@ async function handle(
       await start(message.name, message.maskValues);
       return done(message.type, null);
     }
-    case "stop":
+    case "stop": {
+      await stop();
+      return done(message.type, null);
+    }
     case "resume": {
-      await setRecording(message.type === "resume");
+      await resume();
       return done(message.type, null);
     }
     case "pick": {
@@ -255,7 +245,7 @@ async function handle(
       return done(message.type, null);
     }
     case "get":
-      return done(message.type, await serial(load));
+      return done(message.type, await endIfTabGone());
     case "build":
       return done(message.type, await build());
     case "export":
@@ -299,6 +289,15 @@ chrome.tabs.onUpdated.addListener((tabId, change, tab) => {
     }
   });
 });
+
+function endWhenTabGone(): void {
+  endIfTabGone().catch((error: unknown) => {
+    console.warn("stepcapture:", error);
+  });
+}
+
+chrome.tabs.onRemoved.addListener(endWhenTabGone);
+chrome.runtime.onStartup.addListener(endWhenTabGone);
 
 chrome.commands.onCommand.addListener((command) => {
   if (command === PICK_COMMAND) {
