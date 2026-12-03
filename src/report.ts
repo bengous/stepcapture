@@ -61,6 +61,26 @@ function valueLines(step: Step): string[] {
   return [];
 }
 
+function contextLines(step: Step): string[] {
+  if (step.kind === "navigate" || step.target.context === null) {
+    return [];
+  }
+  const { caption, column, row } = step.target.context;
+  const table = caption === "" ? "in table" : `in table "${caption}"`;
+  const columnText =
+    column.header === "" ? `column ${String(column.index)}` : `column "${column.header}"`;
+  if (row === null) {
+    return [`- ${table}, header of ${columnText}`];
+  }
+  const cells = row.cells
+    .map(({ header, text }) => (header === "" ? text : `${header}: ${text}`))
+    .join(" · ");
+  return [
+    `- ${table}, row ${String(row.index)} of ${String(row.of)}, ${columnText}`,
+    `  - ${cells}`,
+  ];
+}
+
 function targetLines(step: Step): string[] {
   if (step.kind === "navigate") {
     return [];
@@ -75,6 +95,7 @@ function targetLines(step: Step): string[] {
   return [
     `- target: ${facts.join(" · ")}`,
     `- tag: \`${description.openingTag}\``,
+    ...contextLines(step),
     ...valueLines(step),
     "- xpath candidates (matches on the page at capture time):",
     ...xpaths.map(({ xpath, matches, basis }) => `  - \`${xpath}\` (${String(matches)}, ${basis})`),

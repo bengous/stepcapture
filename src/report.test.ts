@@ -43,6 +43,7 @@ const SESSION: Session = {
           container: '<div class="row">',
           html: '<div class="row"><input name="lastName" data-stepcapture-target=""></div>',
         },
+        context: null,
         state: { text: "", value: "Dupont", checked: null, disabled: false, visible: true },
       },
       note: "",
@@ -69,6 +70,20 @@ const SESSION: Session = {
         block: {
           container: '<div class="toast">',
           html: '<div class="toast" data-stepcapture-target="">Successfully Saved</div>',
+        },
+        context: {
+          kind: "table",
+          caption: "Dossiers en cours",
+          column: { index: 3, header: "Statut" },
+          row: {
+            index: 5,
+            of: 42,
+            cells: [
+              { header: "N°", text: "2024-118" },
+              { header: "Demandeur", text: "Martin" },
+              { header: "Statut", text: "En attente" },
+            ],
+          },
         },
         state: {
           text: "Successfully Saved",
@@ -116,6 +131,32 @@ describe("sessionMarkdown", () => {
   test("writes an expectation in the tester words with the state at capture", () => {
     expect(markdown).toContain("- expected (tester): Un message confirme la création");
     expect(markdown).toContain('- text now: "Successfully Saved"');
+  });
+
+  test("places a target in its table row, each value under its column", () => {
+    expect(markdown).toContain(
+      '- in table "Dossiers en cours", row 5 of 42, column "Statut"\n  - N°: 2024-118 · Demandeur: Martin · Statut: En attente',
+    );
+  });
+
+  test("names a header cell and a table without caption or header", () => {
+    const [, fill] = SESSION.steps;
+    if (fill === undefined || fill.kind === "navigate") {
+      throw new Error("The fixture lost its fill step.");
+    }
+    const headerOnly = sessionMarkdown({
+      ...SESSION,
+      steps: [
+        {
+          ...fill,
+          target: {
+            ...fill.target,
+            context: { kind: "table", caption: "", column: { index: 2, header: "" }, row: null },
+          },
+        },
+      ],
+    });
+    expect(headerOnly).toContain("- in table, header of column 2\n");
   });
 
   test("shows a navigation by its path", () => {

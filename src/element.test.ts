@@ -7,6 +7,7 @@ import { descriptionOf } from "./describe.ts";
 const window = new Window();
 
 let element: typeof import("./element.ts");
+let table: typeof import("./table.ts");
 
 beforeAll(async () => {
   // element.ts tests instances against the page's DOM classes, which happy-dom exposes only on its window.
@@ -21,8 +22,10 @@ beforeAll(async () => {
     HTMLButtonElement: window.HTMLButtonElement,
     HTMLImageElement: window.HTMLImageElement,
     HTMLAreaElement: window.HTMLAreaElement,
+    HTMLTableElement: window.HTMLTableElement,
   });
   element = await import("./element.ts");
+  table = await import("./table.ts");
 });
 afterAll(() => window.happyDOM.close());
 
@@ -211,5 +214,105 @@ describe("cleanedHtml and contextBlock", () => {
   test("cuts an element that alone exceeds the limit", () => {
     const paragraph = render(`<p>${"y".repeat(element.BLOCK_LIMIT * 2)}</p>`, "p");
     expect(element.contextBlock(paragraph).html.length).toBe(element.BLOCK_LIMIT + 1);
+  });
+});
+
+function tableContextOf(target: Element, maskValues: boolean) {
+  return table.tableContextOf(target, (field) => element.valueOf(field, maskValues));
+}
+
+describe("tableContextOf", () => {
+  test("gives the caption, the column header and the body row of a native table", () => {
+    const span = render(
+      `<table><caption>Dossiers en cours</caption>
+        <thead><tr><th>N°</th><th>Demandeur</th><th>Statut</th></tr></thead>
+        <tbody><tr><td>2024-117</td><td>Dubois</td><td>Clos</td></tr>
+        <tr><td>2024-118</td><td>Martin</td><td><span id="s">En attente</span></td></tr></tbody></table>`,
+      "#s",
+    );
+    expect(tableContextOf(span, false)).toEqual({
+      kind: "table",
+      caption: "Dossiers en cours",
+      column: { index: 3, header: "Statut" },
+      row: {
+        index: 2,
+        of: 2,
+        cells: [
+          { header: "N°", text: "2024-118" },
+          { header: "Demandeur", text: "Martin" },
+          { header: "Statut", text: "En attente" },
+        ],
+      },
+    });
+  });
+
+  test("reads an ARIA grid built from divs, its caption from aria-labelledby", () => {
+    const button = render(
+      `<h3 id="t">Demandes</h3><div role="grid" aria-labelledby="t">
+        <div role="row"><div role="columnheader">Nom</div><div role="columnheader">Action</div></div>
+        <div role="row"><div role="gridcell">Durand</div><div role="gridcell"><button>Ouvrir</button></div></div></div>`,
+      "button",
+    );
+    expect(tableContextOf(button, false)).toEqual({
+      kind: "table",
+      caption: "Demandes",
+      column: { index: 2, header: "Action" },
+      row: {
+        index: 1,
+        of: 1,
+        cells: [
+          { header: "Nom", text: "Durand" },
+          { header: "Action", text: "Ouvrir" },
+        ],
+      },
+    });
+  });
+
+  test("counts colspans and leaves a missing header and caption empty", () => {
+    const cell = render(
+      `<table><tr><th colspan="2">Personne</th><th></th></tr>
+        <tr><td>Anne</td><td>Rochat</td><td id="c">12</td></tr></table>`,
+      "#c",
+    );
+    expect(tableContextOf(cell, false)).toEqual({
+      kind: "table",
+      caption: "",
+      column: { index: 3, header: "" },
+      row: {
+        index: 1,
+        of: 1,
+        cells: [
+          { header: "Personne", text: "Anne" },
+          { header: "", text: "Rochat" },
+          { header: "", text: "12" },
+        ],
+      },
+    });
+  });
+
+  test("masks a typed field in a cell as the step value is masked", () => {
+    const html = `<table><thead><tr><th>Nom</th><th>Code</th><th>Ok</th></tr></thead><tbody><tr>
+      <td><input id="n" value="Rochat"></td><td><input type="password" value="secret"></td>
+      <td><input type="checkbox" checked></td></tr></tbody></table>`;
+    const texts = (maskValues: boolean) =>
+      tableContextOf(render(html, "#n"), maskValues)?.row?.cells.map(({ text }) => text);
+    expect(texts(false)).toEqual(["Rochat", "••••", "[x]"]);
+    expect(texts(true)).toEqual(["••••", "••••", "[x]"]);
+  });
+
+  test("gives a header cell its column and no row, and nothing outside a table", () => {
+    const header = render(
+      `<table aria-label="Liste"><thead><tr><th>A</th><th id="h">B</th></tr></thead><tbody><tr><td>1</td><td>2</td></tr></tbody></table>`,
+      "#h",
+    );
+    expect(tableContextOf(header, false)).toEqual({
+      kind: "table",
+      caption: "Liste",
+      column: { index: 2, header: "B" },
+      row: null,
+    });
+    expect(tableContextOf(render("<p><b>x</b></p>", "b"), false)).toBeNull();
+    const layout = render('<table role="presentation"><tr><td id="l">x</td></tr></table>', "#l");
+    expect(tableContextOf(layout, false)).toBeNull();
   });
 });

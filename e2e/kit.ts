@@ -60,6 +60,11 @@ const FRAME = `<!doctype html><html lang="fr"><head><title>Validation</title>${S
 const DONE = `<!doctype html><html lang="fr"><head><title>Employé</title>${STYLE}</head><body>
 <header>Gestion du personnel · Fiche employé</header>
 <main><div class="toast" role="status">Employé créé avec succès</div>
+<div class="card"><table><caption>Dossiers en cours</caption>
+<thead><tr><th>N°</th><th>Demandeur</th><th>Statut</th></tr></thead>
+<tbody><tr><td>2024-117</td><td>Dubois</td><td>Clos</td></tr>
+<tr><td>2024-118</td><td>Martin</td><td><span class="badge">En attente</span></td></tr>
+<tr><td>2024-119</td><td>Rochat</td><td>Ouvert</td></tr></tbody></table></div>
 <div class="card"><h6>Suite</h6><a href="/form">Retour au formulaire</a></div></main></body></html>`;
 
 const PAGES: ReadonlyMap<string, string> = new Map([
