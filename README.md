@@ -31,6 +31,8 @@ The export lands in `Downloads/stepcapture/<date>_<scenario>/`:
 - `steps.json`: the same data, structured.
 - `step-NN.png`: the screenshot after step NN.
 
+Exporting the same recording again replaces these files. An image of a step deleted since the previous export stays in the folder; `steps.md` and `steps.json` no longer name it.
+
 Hand the folder to the agent writing the test, with the project's conventions (page classes, glue, XPath style).
 
 ## Replay an export

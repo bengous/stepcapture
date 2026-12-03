@@ -47,7 +47,7 @@ export async function exportSession(): Promise<Replies["export"]> {
       url: file.url,
       filename: file.filename,
       saveAs: false,
-      conflictAction: "uniquify",
+      conflictAction: "overwrite",
     });
   }
   return { folder, count: files.length };

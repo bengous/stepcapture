@@ -1,6 +1,6 @@
 import { PICK_COMMAND } from "./messages.ts";
 
-const VERSION = "0.4.2";
+const VERSION = "0.4.3";
 
 /** What the build derives from the service worker's code (`scripts/worker-file.ts`). */
 export interface WorkerBuild {
