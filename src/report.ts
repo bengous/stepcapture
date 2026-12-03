@@ -76,7 +76,7 @@ function contextLines(step: Step): string[] {
     .map(({ header, text }) => (header === "" ? text : `${header}: ${text}`))
     .join(" · ");
   return [
-    `- ${table}, row ${String(row.index)} of ${String(row.of)}, ${columnText}`,
+    `- ${table}, row ${String(row.index)}${row.of === null ? "" : ` of ${String(row.of)}`}, ${columnText}`,
     `  - ${cells}`,
   ];
 }

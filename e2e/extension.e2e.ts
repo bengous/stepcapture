@@ -138,6 +138,8 @@ try {
   await settled();
   await app.locator(".badge").click();
   await settled();
+  await app.locator(".archived").click();
+  await settled();
 
   await pickExpectation();
   app.once("dialog", (dialog) => void dialog.accept("Un message confirme la création"));
@@ -156,7 +158,7 @@ try {
   const recorded = await settled();
 
   const expected =
-    "navigate fill submit navigate fill select check fill click click navigate click expect click navigate";
+    "navigate fill submit navigate fill select check fill click click navigate click click expect click navigate";
   check(
     "every interaction is one step, in the order of the actions",
     kindsOf(recorded) === expected,
@@ -235,7 +237,7 @@ try {
   check(
     "Esc and a dismissed prompt leave no expectation, and the pick never reached the page",
     (recorded?.steps ?? []).filter(({ kind }) => kind === "expect").length === 1 &&
-      nthStep(recorded, "click", 3)?.target?.description.name === "Retour au formulaire",
+      nthStep(recorded, "click", 4)?.target?.description.name === "Retour au formulaire",
   );
   const tableContext = nthStep(recorded, "click", 2)?.target?.context;
   check(
@@ -256,6 +258,25 @@ try {
         },
       }),
     JSON.stringify(tableContext),
+  );
+  const gridContext = nthStep(recorded, "click", 3)?.target?.context;
+  check(
+    "a click in a virtualised ARIA grid keeps its true row, column and header",
+    JSON.stringify(gridContext) ===
+      JSON.stringify({
+        kind: "table",
+        caption: "Archives",
+        column: { index: 4, header: "Statut" },
+        row: {
+          index: 56,
+          of: 200,
+          cells: [
+            { header: "N°", text: "2023-056" },
+            { header: "Statut", text: "Archivé" },
+          ],
+        },
+      }),
+    JSON.stringify(gridContext),
   );
   check(
     "a click outside a table has no context",

@@ -157,6 +157,24 @@ describe("sessionMarkdown", () => {
       ],
     });
     expect(headerOnly).toContain("- in table, header of column 2\n");
+    const unknownCount = sessionMarkdown({
+      ...SESSION,
+      steps: [
+        {
+          ...fill,
+          target: {
+            ...fill.target,
+            context: {
+              kind: "table",
+              caption: "",
+              column: { index: 1, header: "N°" },
+              row: { index: 41, of: null, cells: [{ header: "N°", text: "2024-140" }] },
+            },
+          },
+        },
+      ],
+    });
+    expect(unknownCount).toContain('- in table, row 41, column "N°"\n  - N°: 2024-140\n');
   });
 
   test("shows a navigation by its path", () => {

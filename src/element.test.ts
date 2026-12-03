@@ -221,6 +221,16 @@ function tableContextOf(target: Element, maskValues: boolean) {
   return table.tableContextOf(target, (field) => element.valueOf(field, maskValues));
 }
 
+function virtualised(rowCount: string): string {
+  return `<div role="grid" aria-label="Dossiers" ${rowCount}>
+      <div role="row" aria-rowindex="1"><div role="columnheader" aria-colindex="1">N°</div>
+        <div role="columnheader" aria-colindex="7">Statut</div></div>
+      <div role="row" aria-rowindex="41"><div role="gridcell" aria-colindex="1">2024-139</div>
+        <div role="gridcell" aria-colindex="7">Clos</div></div>
+      <div role="row" aria-rowindex="42"><div role="gridcell" aria-colindex="1">2024-140</div>
+        <div role="gridcell" aria-colindex="7"><span id="v">En attente</span></div></div></div>`;
+}
+
 describe("tableContextOf", () => {
   test("gives the caption, the column header and the body row of a native table", () => {
     const span = render(
@@ -314,5 +324,51 @@ describe("tableContextOf", () => {
     expect(tableContextOf(render("<p><b>x</b></p>", "b"), false)).toBeNull();
     const layout = render('<table role="presentation"><tr><td id="l">x</td></tr></table>', "#l");
     expect(tableContextOf(layout, false)).toBeNull();
+  });
+
+  test("takes the true row and column of a virtualised grid from its ARIA indexes", () => {
+    expect(tableContextOf(render(virtualised('aria-rowcount="501"'), "#v"), false)).toEqual({
+      kind: "table",
+      caption: "Dossiers",
+      column: { index: 7, header: "Statut" },
+      row: {
+        index: 41,
+        of: 500,
+        cells: [
+          { header: "N°", text: "2024-140" },
+          { header: "Statut", text: "En attente" },
+        ],
+      },
+    });
+  });
+
+  test("states no row count when the grid does not know it", () => {
+    for (const rowCount of ['aria-rowcount="-1"', ""]) {
+      const row = tableContextOf(render(virtualised(rowCount), "#v"), false)?.row;
+      expect(row?.index).toBe(41);
+      expect(row?.of).toBeNull();
+    }
+  });
+
+  test("attributes headers through a rowspan in the body", () => {
+    const cell = render(
+      `<table><thead><tr><th>Service</th><th>Nom</th><th>Statut</th></tr></thead><tbody>
+        <tr><td rowspan="2">RH</td><td>Anne</td><td>Clos</td></tr>
+        <tr><td>Marc</td><td id="r">Ouvert</td></tr></tbody></table>`,
+      "#r",
+    );
+    expect(tableContextOf(cell, false)).toEqual({
+      kind: "table",
+      caption: "",
+      column: { index: 3, header: "Statut" },
+      row: {
+        index: 2,
+        of: 2,
+        cells: [
+          { header: "Nom", text: "Marc" },
+          { header: "Statut", text: "Ouvert" },
+        ],
+      },
+    });
   });
 });

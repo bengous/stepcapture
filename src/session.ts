@@ -62,7 +62,7 @@ const TargetSchema = z.object({
         row: z
           .object({
             index: z.number(),
-            of: z.number(),
+            of: z.number().nullable(),
             cells: z.array(z.object({ header: z.string(), text: z.string() })),
           })
           .nullable(),

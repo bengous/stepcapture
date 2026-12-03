@@ -65,6 +65,10 @@ const DONE = `<!doctype html><html lang="fr"><head><title>Employé</title>${STYL
 <tbody><tr><td>2024-117</td><td>Dubois</td><td>Clos</td></tr>
 <tr><td>2024-118</td><td>Martin</td><td><span class="badge">En attente</span></td></tr>
 <tr><td>2024-119</td><td>Rochat</td><td>Ouvert</td></tr></tbody></table></div>
+<div class="card"><h6 id="archives">Archives</h6><div role="grid" aria-labelledby="archives" aria-rowcount="201">
+<div role="row" aria-rowindex="1"><span role="columnheader" aria-colindex="1">N°</span> <span role="columnheader" aria-colindex="4">Statut</span></div>
+<div role="row" aria-rowindex="57"><span role="gridcell" aria-colindex="1">2023-056</span> <span role="gridcell" aria-colindex="4"><button type="button" class="archived">Archivé</button></span></div>
+</div></div>
 <div class="card"><h6>Suite</h6><a href="/form">Retour au formulaire</a></div></main></body></html>`;
 
 const PAGES: ReadonlyMap<string, string> = new Map([

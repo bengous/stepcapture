@@ -8,14 +8,14 @@ export interface TableCell {
   readonly text: string;
 }
 
-/** Where the target sits in a table. `row` is `null` for a header cell; an absent caption or header is `""`. */
+/** Where the target sits in a table. `row` is `null` for a header cell, `row.of` when the true row count is unknown; an absent caption or header is `""`. */
 export interface TableContext {
   readonly kind: "table";
   readonly caption: string;
   readonly column: { readonly index: number; readonly header: string };
   readonly row: {
     readonly index: number;
-    readonly of: number;
+    readonly of: number | null;
     readonly cells: readonly TableCell[];
   } | null;
 }
@@ -45,22 +45,87 @@ function rowsOf(table: Element): readonly Element[] {
   return [...table.querySelectorAll(ROWS)].filter((row) => row.closest(TABLES) === table);
 }
 
-function spanOf(cell: Element): number {
-  const span = Number.parseInt(
-    cell.getAttribute("colspan") ?? cell.getAttribute("aria-colspan") ?? "1",
-    10,
-  );
-  return Number.isInteger(span) && span > 1 ? span : 1;
+/** A positive integer attribute of `element`; `null` when absent or invalid. */
+function countAt(element: Element, ...names: readonly string[]): number | null {
+  for (const name of names) {
+    const value = element.getAttribute(name);
+    if (value !== null && /^\d+$/u.test(value.trim())) {
+      const count = Number.parseInt(value, 10);
+      return count >= 1 ? count : null;
+    }
+  }
+  return null;
 }
 
-/** Each cell of `row` with the 1-based column it starts at, colspans counted. */
-function positioned(row: Element): readonly { cell: Element; column: number }[] {
-  let column = 1;
-  return cellsOf(row).map((cell) => {
-    const at = { cell, column };
-    column += spanOf(cell);
-    return at;
-  });
+interface Placed {
+  readonly cell: Element;
+  readonly column: number;
+}
+
+/**
+ * Each cell of each row with the 1-based column it starts at: its `aria-colindex` when valid, else the next column
+ * that neither a colspan to its left nor a rowspan from a row above holds.
+ */
+function placeAll(rows: readonly Element[]): ReadonlyMap<Element, readonly Placed[]> {
+  const placed = new Map<Element, readonly Placed[]>();
+  let held = new Map<number, number>();
+  for (const row of rows) {
+    const next = new Map<number, number>();
+    let column = 1;
+    const cells: Placed[] = [];
+    for (const cell of cellsOf(row)) {
+      const declared = countAt(cell, "aria-colindex");
+      if (declared === null) {
+        while (held.has(column)) {
+          column += 1;
+        }
+      } else {
+        column = declared;
+      }
+      cells.push({ cell, column });
+      const span = countAt(cell, "colspan", "aria-colspan") ?? 1;
+      const down = countAt(cell, "rowspan", "aria-rowspan") ?? 1;
+      for (let covered = column; covered < column + span; covered += 1) {
+        if (down > 1) {
+          next.set(covered, down - 1);
+        }
+      }
+      column += span;
+    }
+    for (const [covered, left] of held) {
+      if (left > 1) {
+        next.set(covered, left - 1);
+      }
+    }
+    held = next;
+    placed.set(row, cells);
+  }
+  return placed;
+}
+
+/**
+ * The body row's 1-based index and the body row count. A virtualised grid renders a few rows only: its
+ * `aria-rowindex` and `aria-rowcount`, which count header rows too, give the true ones; an unknown count is `null`.
+ */
+function rowPosition(
+  row: Element,
+  table: Element,
+  headerRows: readonly Element[],
+  body: readonly Element[],
+): { index: number; of: number | null } {
+  const declared = countAt(row, "aria-rowindex");
+  if (declared === null) {
+    return { index: body.indexOf(row) + 1, of: body.length };
+  }
+  const headerOffset = Math.max(
+    headerRows.length,
+    ...headerRows.map((header) => countAt(header, "aria-rowindex") ?? 0),
+  );
+  const total = countAt(table, "aria-rowcount");
+  return {
+    index: declared - headerOffset,
+    of: total === null ? null : total - headerOffset,
+  };
 }
 
 /** The text a tester sees in `node`: a field gives what `fieldValue` keeps of it, a checkbox `[x]` or `[ ]`. */
@@ -105,32 +170,32 @@ export function tableContextOf(element: Element, fieldValue: FieldValue): TableC
     return null;
   }
   const rows = rowsOf(table);
+  const placed = placeAll(rows);
+  const headerRows = rows.filter((one) => isHeaderRow(one));
   const headers = new Map<number, string>();
-  for (const headerRow of rows.filter((one) => isHeaderRow(one))) {
-    for (const { cell: header, column } of positioned(headerRow)) {
+  for (const headerRow of headerRows) {
+    for (const { cell: header, column } of placed.get(headerRow) ?? []) {
       const text = cut(quoted(header.textContent), CELL_LIMIT);
       if (text !== "") {
         headers.set(column, text);
       }
     }
   }
-  const column = positioned(row).find((at) => at.cell === cell)?.column ?? 1;
+  const cells = placed.get(row) ?? [];
+  const column = cells.find((at) => at.cell === cell)?.column ?? 1;
   const body = rows.filter((one) => !isHeaderRow(one));
-  const index = body.indexOf(row);
   return {
     kind: "table",
     caption: cut(captionOf(table), CELL_LIMIT),
     column: { index: column, header: headers.get(column) ?? "" },
-    row:
-      index === -1
-        ? null
-        : {
-            index: index + 1,
-            of: body.length,
-            cells: positioned(row).map((at) => ({
-              header: headers.get(at.column) ?? "",
-              text: cut(quoted(shownText(at.cell, fieldValue)), CELL_LIMIT),
-            })),
-          },
+    row: body.includes(row)
+      ? {
+          ...rowPosition(row, table, headerRows, body),
+          cells: cells.map((at) => ({
+            header: headers.get(at.column) ?? "",
+            text: cut(quoted(shownText(at.cell, fieldValue)), CELL_LIMIT),
+          })),
+        }
+      : null,
   };
 }
