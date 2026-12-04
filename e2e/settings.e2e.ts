@@ -379,6 +379,8 @@ try {
   await app.locator(".badge").click();
   await Bun.sleep(1500);
   await popup.open();
+  // The popup asks the service worker for the recording once open: its lines come after that answer.
+  await popup.waitText("#steps", (text) => text.includes("En attente"));
   const detail = String(
     await popup.run(
       `[...document.querySelectorAll('#steps .detail')].map((line) => line.textContent).join(' | ')`,
