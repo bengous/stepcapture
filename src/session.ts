@@ -49,7 +49,7 @@ const RankedXPathSchema = z.object({
 });
 
 // `satisfies` ties the schema to what `targetOf` builds: a field added to `Target` and missing here fails to compile.
-const TargetSchema = z.object({
+export const TargetSchema = z.object({
   description: DescriptionSchema,
   xpaths: z.array(RankedXPathSchema),
   block: z.object({ container: z.string(), html: z.string() }),

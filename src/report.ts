@@ -1,11 +1,14 @@
-import type { Session, Step } from "./session.ts";
+import type { Card } from "./messages.ts";
+import type { ElementDraft, ElementStepKind, Session, Step } from "./session.ts";
+
+type StepTarget = ElementDraft["target"];
 
 export function shotFile(index: number): string {
   return `step-${String(index + 1).padStart(2, "0")}.png`;
 }
 
 /** A folder name for the export: the start time and the scenario's name, safe on Windows. */
-export function folderName(session: Session): string {
+export function folderName(session: Pick<Session, "startedAt" | "name">): string {
   const stamp = session.startedAt.slice(0, 19).replaceAll(":", "-").replace("T", "_");
   const slug = session.name
     .normalize("NFD")
@@ -26,29 +29,27 @@ function pathOf(url: string): string {
   }
 }
 
+/** The element as a reader names it: its role or tag, then its name in quotes. */
+function whatOf({ role, tag, name }: StepTarget["description"]): string {
+  return [role || tag, name === "" ? "" : `"${name}"`].filter((part) => part !== "").join(" ");
+}
+
 function headline(step: Step): string {
   if (step.kind === "navigate") {
     return `navigate to ${pathOf(step.url)}`;
   }
-  const { role, tag, name } = step.target.description;
-  const what = [role || tag, name === "" ? "" : `"${name}"`]
-    .filter((part) => part !== "")
-    .join(" ");
+  const what = whatOf(step.target.description);
   return what === "" ? step.kind : `${step.kind} ${what}`;
 }
 
-function valueLines(step: Step): string[] {
-  if (step.kind === "navigate") {
-    return [];
-  }
-  const { state } = step.target;
-  if (step.kind === "check") {
+function valueLines(kind: ElementStepKind, { state }: StepTarget): string[] {
+  if (kind === "check") {
     return [`- checked: ${String(state.checked)}`];
   }
-  if ((step.kind === "fill" || step.kind === "select") && state.value !== null) {
+  if ((kind === "fill" || kind === "select") && state.value !== null) {
     return [`- value: \`${state.value}\``];
   }
-  if (step.kind === "expect") {
+  if (kind === "expect") {
     const facts = [`visible ${String(state.visible)}`, `disabled ${String(state.disabled)}`];
     if (state.value !== null) {
       facts.push(`value \`${state.value}\``);
@@ -61,11 +62,11 @@ function valueLines(step: Step): string[] {
   return [];
 }
 
-function contextLines(step: Step): string[] {
-  if (step.kind === "navigate" || step.target.context === null) {
+function contextLines({ context }: StepTarget): string[] {
+  if (context === null) {
     return [];
   }
-  const { caption, column, row } = step.target.context;
+  const { caption, column, row } = context;
   const table = caption === "" ? "in table" : `in table "${caption}"`;
   const columnText =
     column.header === "" ? `column ${String(column.index)}` : `column "${column.header}"`;
@@ -81,11 +82,8 @@ function contextLines(step: Step): string[] {
   ];
 }
 
-function targetLines(step: Step): string[] {
-  if (step.kind === "navigate") {
-    return [];
-  }
-  const { description, xpaths } = step.target;
+function targetLines(kind: ElementStepKind, target: StepTarget): string[] {
+  const { description, xpaths } = target;
   const facts = [
     description.role === "" ? `tag ${description.tag}` : `role ${description.role}`,
     description.name === "" ? "" : `name "${description.name}"`,
@@ -95,18 +93,14 @@ function targetLines(step: Step): string[] {
   return [
     `- target: ${facts.join(" · ")}`,
     `- tag: \`${description.openingTag}\``,
-    ...contextLines(step),
-    ...valueLines(step),
+    ...contextLines(target),
+    ...valueLines(kind, target),
     "- xpath candidates (matches on the page at capture time):",
     ...xpaths.map(({ xpath, matches, basis }) => `  - \`${xpath}\` (${String(matches)}, ${basis})`),
   ];
 }
 
-function blockLines(step: Step): string[] {
-  if (step.kind === "navigate") {
-    return [];
-  }
-  const { block } = step.target;
+function blockLines({ block }: StepTarget): string[] {
   return [
     "",
     `DOM around the target, inside \`${block.container}\`; the target carries \`data-stepcapture-target\`:`,
@@ -126,12 +120,27 @@ function stepMarkdown(step: Step, index: number): string {
     `- page: ${pathOf(step.url)}${step.title === "" ? "" : ` · "${step.title}"`}`,
     ...(step.frameUrl === null ? [] : [`- frame: ${step.frameUrl}`]),
     ...(step.note === "" ? [] : [`- ${noteLabel} (tester): ${step.note}`]),
-    ...targetLines(step),
+    ...(step.kind === "navigate" ? [] : targetLines(step.kind, step.target)),
     step.shot === null
       ? `- screenshot: none (${step.shotError})`
       : `- screenshot: ![step ${number}](${shotFile(index)})`,
-    ...blockLines(step),
+    ...(step.kind === "navigate" ? [] : blockLines(step.target)),
   ].join("\n");
+}
+
+/**
+ * One element as a step section describes it, for a conversation: its state now in place of an action, and the
+ * screenshot line only when the image is a file beside the text.
+ */
+export function cardMarkdown(card: Card, shot: string | null): string {
+  return `${[
+    `## Element: ${whatOf(card.target.description) || "element"}`,
+    "",
+    `- page: ${card.url}${card.title === "" ? "" : ` · "${card.title}"`}`,
+    ...targetLines("expect", card.target),
+    ...(shot === null ? [] : [`- screenshot: ![element](${shot})`]),
+    ...blockLines(card.target),
+  ].join("\n")}\n`;
 }
 
 /** The scenario as an agent reads it: one section per step, in the order the tester acted. */

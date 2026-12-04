@@ -265,6 +265,49 @@ try {
     `${String(images.length)} images`,
   );
 
+  await page.goto(`${origin}/done`);
+  await sleep(1500);
+  let copyPresses = 0;
+  while (copyPresses < 3 && !(await picking())) {
+    await shortcut("f");
+    copyPresses += 1;
+    await sleep(800);
+  }
+  check(
+    "Alt+Shift+F starts pointing",
+    await picking(),
+    `${String(copyPresses)} press(es), ${JSON.stringify(await worker.evaluate(() => chrome.commands.getAll()))}`,
+  );
+  await clickOn(corner, page.getByRole("button", { name: "Archiver" }).nth(1));
+  let types = "";
+  for (let attempt = 0; attempt < 30 && !types.includes("image/png"); attempt += 1) {
+    await sleep(200);
+    types = await $`bash -c ${'eval "$(agentws env)"; wl-paste -l'}`.nothrow().text();
+  }
+  const pasted = await $`bash -c ${'eval "$(agentws env)"; wl-paste -t text/plain'}`
+    .nothrow()
+    .text();
+  check(
+    "the system clipboard holds the card as text and as an image",
+    types.includes("image/png") && types.includes("text/plain"),
+    types.split("\n").join(" "),
+  );
+  check(
+    "the pasted text is the card of the clicked cell's button, in its table row",
+    pasted.startsWith('## Element: button "Archiver"') &&
+      pasted.includes('- in table "Dossiers en cours", row 2 of 3, column "Actions"'),
+    pasted.split("\n").slice(0, 6).join(" | "),
+  );
+
+  await page.goto("about:blank");
+  await sleep(500);
+  await shortcut("f");
+  const badge = await worker.evaluate(async () => {
+    const [tab] = await chrome.tabs.query({ active: true, lastFocusedWindow: true });
+    return chrome.action.getBadgeText({ tabId: tab?.id });
+  });
+  check("Alt+Shift+F on a page without the recorder says so on the icon", badge === "!", badge);
+
   const kept = await mkdtemp(join(tmpdir(), "stepcapture-live-export-"));
   await mkdir(kept, { recursive: true });
   await rename(folder, join(kept, "export"));

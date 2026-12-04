@@ -1,7 +1,8 @@
 import { prettifyError } from "zod";
 
+import { renderCard, saveCard, warnOnIcon } from "./element-card.ts";
 import { build, exportSession } from "./export.ts";
-import { PICK_COMMAND, RequestSchema } from "./messages.ts";
+import { COPY_COMMAND, PICK_COMMAND, RequestSchema } from "./messages.ts";
 import type { Answer, PageMessage, Replies, Request, RequestOf, RequestType } from "./messages.ts";
 import type { NavigationDraft, Session, StepDraft } from "./session.ts";
 import { captureFor, stored } from "./shots.ts";
@@ -254,6 +255,10 @@ async function handle(
       await clear();
       return done(message.type, null);
     }
+    case "card":
+      return done(message.type, await renderCard(message.card, message.box, sender.tab));
+    case "save-card":
+      return done(message.type, await saveCard(message.card, message.image));
     default: {
       const unknown: never = message;
       throw new Error(`Unknown request: ${JSON.stringify(unknown)}`);
@@ -299,12 +304,27 @@ function endWhenTabGone(): void {
 chrome.tabs.onRemoved.addListener(endWhenTabGone);
 chrome.runtime.onStartup.addListener(endWhenTabGone);
 
-chrome.commands.onCommand.addListener((command) => {
-  if (command === PICK_COMMAND) {
-    pick().catch((error: unknown) => {
-      console.warn("stepcapture:", error);
-    });
+/** Puts the active tab in pointing mode for an element card; a page without the recorder says so on the icon. */
+async function pointToCopy(): Promise<void> {
+  const [tab] = await chrome.tabs.query({ active: true, currentWindow: true });
+  const tabId = tab?.id;
+  if (tabId === undefined) {
+    throw new Error("No tab to point in.");
   }
+  await warnOnIcon(tabId, null);
+  await tellPage(tabId, { type: "copy" }, 0).catch(() =>
+    warnOnIcon(
+      tabId,
+      "cette page n'accepte pas l'extension (page du navigateur, ou onglet ouvert avant son installation : recharge-le).",
+    ),
+  );
+}
+
+chrome.commands.onCommand.addListener((command) => {
+  const run = command === PICK_COMMAND ? pick : command === COPY_COMMAND ? pointToCopy : null;
+  run?.().catch((error: unknown) => {
+    console.warn("stepcapture:", error);
+  });
 });
 
 // The CSP refuses an evaluated string without stopping the caller, which may catch the error and go on (zod does,

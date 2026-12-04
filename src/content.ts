@@ -1,6 +1,7 @@
-import { ask } from "./ask.ts";
 // The recorder, injected in every frame: it turns the tester's clicks, fields and submits into steps for the service
-// worker, and lets them point at an element to write an expected result.
+// worker, and lets them point at an element to write an expected result or to copy its card.
+import { ask } from "./ask.ts";
+import { copyCard, failed, hideNotice } from "./copy-card.ts";
 import { descriptionOf } from "./describe.ts";
 import { targetOf } from "./element.ts";
 import type { PageMessage } from "./messages.ts";
@@ -45,7 +46,9 @@ const PICK_SWALLOWED = ["pointerdown", "pointerup", "mousedown", "mouseup", "dbl
 
 let recording = false;
 let maskValues = false;
-let picking = false;
+/** What a pointed element is for: an expected result in the recording, or a card on the clipboard. */
+type Pointing = "expect" | "copy";
+let picking: Pointing | null = null;
 let lastSubmitClick = 0;
 let typing: Element | null = null;
 let lastFill: { readonly element: Element | null; readonly value: string } = {
@@ -126,7 +129,7 @@ function isField(element: Element): boolean {
 function onClick(event: MouseEvent): void {
   const clicked = elementOf(event.composedPath()[0] ?? event.target);
   const element = clicked?.closest(INTERACTIVE) ?? clicked;
-  if (!recording || picking || element === null || !event.isTrusted) {
+  if (!recording || picking !== null || element === null || !event.isTrusted) {
     return;
   }
   if (isField(element)) {
@@ -194,9 +197,14 @@ function swallow(event: Event): void {
   event.stopImmediatePropagation();
 }
 
+// A frame is a page of its own, where the top frame hears no click: pointed at as one element, the frame itself.
+const framesAsElements = document.createElement("style");
+framesAsElements.textContent = "iframe, frame { pointer-events: none !important }";
+
 function stopPicking(): void {
-  picking = false;
+  picking = null;
   highlight.remove();
+  framesAsElements.remove();
   highlight.style.display = "none";
   globalThis.removeEventListener("mousemove", onPickMove, true);
   globalThis.removeEventListener("click", onPickClick, true);
@@ -209,8 +217,13 @@ function stopPicking(): void {
 function onPickClick(event: MouseEvent): void {
   swallow(event);
   const element = elementOf(event.composedPath()[0] ?? event.target);
+  const pointing = picking;
   stopPicking();
   if (element === null) {
+    return;
+  }
+  if (pointing === "copy") {
+    copyCard(element, count, recording && maskValues).catch(failed);
     return;
   }
   const { name, text, tag } = descriptionOf(element);
@@ -228,12 +241,16 @@ function onPickKey(event: KeyboardEvent): void {
   }
 }
 
-function startPicking(): void {
-  if (picking || globalThis.window !== globalThis.top) {
+function startPicking(pointing: Pointing): void {
+  if (picking !== null || globalThis.window !== globalThis.top) {
     return;
   }
-  picking = true;
+  picking = pointing;
+  hideNotice();
   document.documentElement.append(highlight);
+  if (pointing === "copy") {
+    document.documentElement.append(framesAsElements);
+  }
   globalThis.addEventListener("mousemove", onPickMove, true);
   globalThis.addEventListener("click", onPickClick, true);
   globalThis.addEventListener("keydown", onPickKey, true);
@@ -250,11 +267,13 @@ globalThis.addEventListener("submit", onSubmit, true);
 chrome.runtime.onMessage.addListener((message: PageMessage) => {
   if (message.type === "state") {
     ({ recording, maskValues } = message);
-    if (!recording) {
+    if (!recording && picking === "expect") {
       stopPicking();
     }
+  } else if (message.type === "copy") {
+    startPicking("copy");
   } else if (recording) {
-    startPicking();
+    startPicking("expect");
   }
   return false;
 });

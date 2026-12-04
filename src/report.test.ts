@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test";
 
-import { folderName, sessionMarkdown, shotFile } from "./report.ts";
+import { cardMarkdown, folderName, sessionMarkdown, shotFile } from "./report.ts";
 import type { Session } from "./session.ts";
 
 const SESSION: Session = {
@@ -179,5 +179,32 @@ describe("sessionMarkdown", () => {
 
   test("shows a navigation by its path", () => {
     expect(markdown).toContain("## Step 1: navigate to /pim/add?x=1");
+  });
+});
+
+describe("cardMarkdown", () => {
+  const [, , expectation] = SESSION.steps;
+  if (expectation === undefined || expectation.kind === "navigate") {
+    throw new Error("The fixture lost its expect step.");
+  }
+  const card = { url: expectation.url, title: "PIM", target: expectation.target };
+
+  test("reads as one step section, headed by the element instead of a step number", () => {
+    const markdown = cardMarkdown(card, null);
+    expect(markdown).toStartWith(
+      '## Element: div\n\n- page: https://app.test/pim/1 · "PIM"\n- target: tag div\n',
+    );
+    expect(markdown).toContain(
+      '- in table "Dossiers en cours", row 5 of 42, column "Statut"\n  - N°: 2024-118 · Demandeur: Martin · Statut: En attente',
+    );
+    expect(markdown).toContain('- text now: "Successfully Saved"');
+    expect(markdown).toContain("- xpath candidates (matches on the page at capture time):");
+    expect(markdown).toContain('```html\n<div class="toast" data-stepcapture-target="">');
+    expect(markdown).not.toContain("Step");
+    expect(markdown).not.toContain("- screenshot:");
+  });
+
+  test("names its image only when the image is a file beside it", () => {
+    expect(cardMarkdown(card, "element.png")).toContain("- screenshot: ![element](element.png)");
   });
 });

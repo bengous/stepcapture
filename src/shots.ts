@@ -23,7 +23,7 @@ async function slot(): Promise<void> {
 type Tab = Pick<chrome.tabs.Tab, "windowId" | "active">;
 
 /** A capture during a repaint can fail with "image readback failed": it is tried once more. */
-function capture(tab: Tab): Promise<string> {
+export function capture(tab: Tab): Promise<string> {
   const once = async (): Promise<string> => {
     if (!tab.active) {
       throw new Error("the recorded tab was not the visible one");
