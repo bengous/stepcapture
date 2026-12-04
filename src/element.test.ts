@@ -4,6 +4,7 @@ import { Window } from "happy-dom";
 
 import { descriptionOf } from "./describe.ts";
 import { xpathCandidates } from "./locators.ts";
+import { rememberPassword } from "./mask.ts";
 
 const window = new Window();
 
@@ -220,6 +221,17 @@ describe("valueOf", () => {
     expect(JSON.stringify(target)).not.toContain("secret");
     expect(target.description.openingTag).toBe(`<input type="password" value="${element.MASK}">`);
   });
+
+  test("gives a select its chosen text and a checkbox no value", () => {
+    const select = renderAs(
+      '<select><option value="1">Vaud</option><option value="2">Genève</option></select>',
+      "select",
+      HTMLSelectElement,
+    );
+    select.value = "2";
+    expect(element.valueOf(select, false)).toBe("Genève");
+    expect(element.valueOf(render('<input type="checkbox">', "input"), false)).toBeNull();
+  });
 });
 
 /** The target of `one` with every XPath candidate, ranked or not, as one text. */
@@ -287,15 +299,130 @@ describe("echoes of a typed value", () => {
     );
   });
 
-  test("gives a select its chosen text and a checkbox no value", () => {
-    const select = renderAs(
-      '<select><option value="1">Vaud</option><option value="2">Genève</option></select>',
-      "select",
-      HTMLSelectElement,
+  test("with the mask, a value the application states is kept: an option's, a radio button's, a button's", () => {
+    const CHOICES = `<form><select id="canton"><option value="VD">Vaud</option><option value="GE">Genève</option></select>
+      <label><input type="radio" name="statut" value="employe"> Employé</label>
+      <input type="checkbox" name="cgu" value="oui">
+      <input type="submit" value="Envoyer"><button name="action" value="save">Enregistrer</button>
+      <mat-option value="FR">Fribourg</mat-option>
+      <input name="ville" value="Lausanne"><input type="hidden" name="choix" value="Juriste"></form>`;
+    const block = element.contextBlock(render(CHOICES, "select"), true).html;
+    for (const kept of [
+      '<option value="VD">',
+      '<input type="radio" name="statut" value="employe">',
+      '<input type="checkbox" name="cgu" value="oui">',
+      '<input type="submit" value="Envoyer">',
+      '<button name="action" value="save">',
+      '<mat-option value="FR">',
+      `<input name="ville" value="${element.MASK}">`,
+      `<input type="hidden" name="choix" value="${element.MASK}">`,
+    ]) {
+      expect(block).toContain(kept);
+    }
+    expect(descriptionOf(render(CHOICES, "[type=radio]"), true).openingTag).toBe(
+      '<input type="radio" name="statut" value="employe">',
     );
-    select.value = "2";
-    expect(element.valueOf(select, false)).toBe("Genève");
-    expect(element.valueOf(render('<input type="checkbox">', "input"), false)).toBeNull();
+    expect(descriptionOf(render(CHOICES, "[name=ville]"), true).openingTag).toBe(
+      `<input name="ville" value="${element.MASK}">`,
+    );
+  });
+
+  test("a password field the page shows as text stays a password field, whatever the mask", () => {
+    for (const maskValues of [false, true]) {
+      const password = renderAs(LOGIN, "#pwd", HTMLInputElement);
+      password.value = "Hunter2-SECRET-abcdefghijklmnop";
+      // What `src/content.ts` does when a "show password" button changes the field's type.
+      rememberPassword(password);
+      password.setAttribute("type", "text");
+      const shown = [password, ...document.querySelectorAll("#user, button, form")]
+        .map((one) => everything(one, maskValues))
+        .join("");
+      expect([maskValues, SECRETS.filter((secret) => shown.includes(secret))]).toEqual([
+        maskValues,
+        [],
+      ]);
+      expect(element.valueOf(password, maskValues)).toBe(element.MASK);
+      expect(descriptionOf(password, maskValues).openingTag).toBe(
+        `<input id="pwd" type="text" name="pwd" ng-reflect-name="pwd" ng-reflect-type="password" ng-reflect-model="${element.MASK}" value="${element.MASK}">`,
+      );
+    }
+  });
+
+  test("a text field the page asks the browser to fill with the current password is one", () => {
+    const stated = renderAs(
+      '<input autocomplete="section-login Current-Password" value="Hunter2">',
+      "input",
+      HTMLInputElement,
+    );
+    expect(element.valueOf(stated, false)).toBe(element.MASK);
+    expect(everything(stated, false)).not.toContain("Hunter2");
+    // `new-password` is what pages put on an ordinary field to keep the browser from filling it.
+    const unfilled = renderAs(
+      '<input autocomplete="new-password" value="Lausanne">',
+      "input",
+      HTMLInputElement,
+    );
+    expect(element.valueOf(unfilled, false)).toBe("Lausanne");
+    expect(descriptionOf(unfilled, false).openingTag).toBe(
+      '<input autocomplete="new-password" value="Lausanne">',
+    );
+  });
+
+  test("a password in an open shadow root masks what its host repeats", () => {
+    const host = render(
+      '<form><app-secret ng-reflect-model="PIN-4711" value="PIN-4711"></app-secret><button>Valider</button></form>',
+      "app-secret",
+    );
+    host.attachShadow({ mode: "open" }).innerHTML = '<label>Code <input type="password"></label>';
+    expect(descriptionOf(host, false).openingTag).toBe(
+      `<app-secret ng-reflect-model="${element.MASK}" value="${element.MASK}">`,
+    );
+    for (const selector of ["app-secret", "button", "form"]) {
+      const one = document.querySelector(selector);
+      expect([selector, one !== null && everything(one, false).includes("PIN-4711")]).toEqual([
+        selector,
+        false,
+      ]);
+    }
+  });
+
+  // A rich text editor: an editable element, its text typed, a part of it that is not.
+  const EDITOR = `<section><h2>Dossier</h2><table><tr><td id="cell">
+      <div id="editor" contenteditable="true" role="textbox" aria-label="Remarque"><p>Texte saisi</p><ul><li id="item"><b>Point</b> saisi</li></ul></div>
+    </td></tr></table><p contenteditable="false">Lecture seule</p><div id="empty" contenteditable> </div><button>Enregistrer</button></section>`;
+  const EDITED = ["Texte", "Point", "saisi"];
+
+  test("with the mask, the text typed in an editable element is left nowhere", () => {
+    for (const selector of [
+      "#editor",
+      "#cell",
+      "#item",
+      "#item b",
+      "#editor p",
+      "button",
+      "section",
+    ]) {
+      const shown = everything(render(EDITOR, selector), true);
+      expect([selector, EDITED.filter((typed) => shown.includes(typed))]).toEqual([selector, []]);
+    }
+    const editor = element.targetOf(render(EDITOR, "#editor"), () => 1, true);
+    expect([editor.description.text, editor.state.text]).toEqual([element.MASK, element.MASK]);
+    const empty = element.targetOf(render(EDITOR, "#empty"), () => 1, true);
+    expect([empty.description.text, empty.state.text]).toEqual(["", ""]);
+    const item = element.targetOf(render(EDITOR, "#item"), () => 1, true);
+    expect(item.block.html).toContain(
+      `<p>${element.MASK}</p><ul><li id="item" data-stepcapture-target=""><b>${element.MASK}</b>${element.MASK}</li></ul>`,
+    );
+    expect(item.block.html).toContain('<p contenteditable="false">Lecture seule</p>');
+    expect(JSON.stringify(item.context)).toContain(element.MASK);
+  });
+
+  test("without the mask, an editable element reads as the text it is", () => {
+    const shown = everything(render(EDITOR, "#item"), false);
+    expect(EDITED.filter((typed) => !shown.includes(typed))).toEqual([]);
+    expect(element.targetOf(render(EDITOR, "#editor"), () => 1, false).state.text).toBe(
+      "Texte saisiPoint saisi",
+    );
   });
 });
 

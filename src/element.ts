@@ -5,7 +5,16 @@ import { descriptionOf, isInjected, quoted, shownAttributesOf } from "./describe
 import type { Description } from "./describe.ts";
 import { rankXPaths, xpathCandidates } from "./locators.ts";
 import type { CountXPath, LabelMode, LocatorFacts, RankedXPath, Scope } from "./locators.ts";
-import { MASK, masksEchoes, maskTextAreas, shownContentOf, shownValue } from "./mask.ts";
+import {
+  isEditable,
+  isPasswordField,
+  MASK,
+  maskTypedText,
+  passwordHolders,
+  shownContentOf,
+  shownEchoes,
+  typedTextAround,
+} from "./mask.ts";
 
 export interface Block {
   readonly container: string;
@@ -35,10 +44,6 @@ const SCOPE_DEPTH = 6;
 const DROPPED = "script, style, noscript, template, link, meta";
 const SCOPE_HEADINGS: ReadonlySet<string> = new Set(["h1", "h2", "h3", "h4", "h5", "h6", "legend"]);
 
-function isPassword(element: Element): boolean {
-  return element instanceof HTMLInputElement && element.type === "password";
-}
-
 /** The element's value as the tester left it: a password is masked, a select gives its chosen options' text. */
 export function valueOf(element: Element, maskValues: boolean): string | null {
   if (element instanceof HTMLSelectElement) {
@@ -52,9 +57,18 @@ export function valueOf(element: Element, maskValues: boolean): string | null {
     return null;
   }
   if (element instanceof HTMLInputElement || element instanceof HTMLTextAreaElement) {
-    return isPassword(element) || maskValues ? MASK : element.value;
+    return isPasswordField(element) || maskValues ? MASK : element.value;
   }
   return null;
+}
+
+/**
+ * What a structure around the target shows of a field in it: its value as the step keeps it; of an editable element,
+ * its text masked with the mask, else `null`, for it reads as the text it is.
+ */
+function keptValueOf(field: Element, maskValues: boolean): string | null {
+  const value = valueOf(field, maskValues);
+  return value === null && maskValues && isEditable(field) ? shownContentOf(field, true) : value;
 }
 
 export function stateOf(element: Element, maskValues: boolean): ElementState {
@@ -167,12 +181,12 @@ function sameNodeIn(copy: Element, element: Element, marked: Element): Element {
   return target;
 }
 
-function cleanAttributes(node: Element, maskValues: boolean): void {
-  const masks = masksEchoes(node, maskValues);
+function cleanAttributes(node: Element, maskValues: boolean, secret: boolean): void {
+  const shown = shownEchoes(node, maskValues, secret);
   for (const { name, value } of Array.from(node.attributes)) {
     if (name === "style" || name.startsWith("on") || isInjected(name)) {
       node.removeAttribute(name);
-    } else if (shownValue([name, value], masks) !== value) {
+    } else if (shown([name, value]) !== value) {
       node.setAttribute(name, MASK);
     } else if (value.length > ATTRIBUTE_LIMIT) {
       node.setAttribute(name, `${value.slice(0, ATTRIBUTE_LIMIT)}…`);
@@ -182,14 +196,23 @@ function cleanAttributes(node: Element, maskValues: boolean): void {
 
 /**
  * A copy of `element` an agent can read: no scripts, styles, SVG drawing or handlers, long values cut, what repeats a
- * password masked, and with `maskValues` what repeats any typed value. The node `marked` inside it, when given, carries
- * `data-stepcapture-target`.
+ * password masked, and with `maskValues` what repeats any typed value and the text typed in a text area or an editable
+ * element. The node `marked` inside it, when given, carries `data-stepcapture-target`.
  */
 export function cleanedHtml(element: Element, marked: Element | null, maskValues: boolean): string {
   const copy = element.cloneNode(true);
   if (!(copy instanceof Element)) {
     throw new TypeError("An element cloned to something else.");
   }
+  // What the page knows of a node and its copy does not: a password field the page now shows, a shadow root.
+  const holders = passwordHolders(element);
+  const copies = [copy, ...copy.querySelectorAll("*")];
+  const secrets = new Set(
+    [element, ...element.querySelectorAll("*")].flatMap((node, index) => {
+      const twin = copies[index];
+      return holders.has(node) && twin !== undefined ? [twin] : [];
+    }),
+  );
   if (marked !== null) {
     sameNodeIn(copy, element, marked).setAttribute("data-stepcapture-target", "");
   }
@@ -202,10 +225,10 @@ export function cleanedHtml(element: Element, marked: Element | null, maskValues
     svg.replaceChildren();
   }
   for (const node of [copy, ...copy.querySelectorAll("*")]) {
-    cleanAttributes(node, maskValues);
+    cleanAttributes(node, maskValues, secrets.has(node));
   }
   if (maskValues) {
-    maskTextAreas(copy);
+    maskTypedText(copy, typedTextAround(element) !== null);
   }
   return copy.outerHTML.replaceAll(/>\s+</gu, "><").replaceAll(/\s{2,}/gu, " ");
 }
@@ -241,7 +264,7 @@ export function targetOf(element: Element, count: CountXPath, maskValues: boolea
     description,
     xpaths: rankXPaths(xpathCandidates(locatorFacts(element, description, maskValues)), count),
     block: contextBlock(element, maskValues),
-    context: contextOf(element, (field) => valueOf(field, maskValues)),
+    context: contextOf(element, (field) => keptValueOf(field, maskValues)),
     state: stateOf(element, maskValues),
   };
 }

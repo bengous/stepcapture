@@ -1,7 +1,7 @@
 // What an element is, for a reader who does not see the page: its role, accessible name and label, the heading it
 // sits under, its opening tag. Ported from pinpoint's overlay/describe.ts; the accessible name is a subset of the W3C
 // computation, its sources taken in the order `nameFrom` lists.
-import { maskedEchoes, masksEchoes, shownContentOf } from "./mask.ts";
+import { shownContentOf, shownEchoes } from "./mask.ts";
 
 export type Attribute = readonly [name: string, value: string];
 
@@ -221,7 +221,8 @@ export function attributesOf(element: Element): readonly Attribute[] {
 
 /** The element's attributes as the application wrote them, each echo of a masked value masked. */
 export function shownAttributesOf(element: Element, maskValues: boolean): readonly Attribute[] {
-  return maskedEchoes(attributesOf(element), masksEchoes(element, maskValues));
+  const shown = shownEchoes(element, maskValues);
+  return attributesOf(element).map((attribute): Attribute => [attribute[0], shown(attribute)]);
 }
 
 /** A label's words, without the control it wraps: a `select`'s text is every option it holds. */

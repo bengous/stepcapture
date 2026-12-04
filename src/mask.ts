@@ -1,6 +1,6 @@
 // What Stepcapture masks of a value the tester typed or chose: the value itself (`valueOf` in `src/element.ts`), and
 // what the page repeats of it in attributes and in a text area's text, which would otherwise reach the opening tag, the
-// locators, the DOM block and the element card.
+// locators, the DOM block and the element card; and the text typed in an element the page makes editable.
 import type { Attribute } from "./describe.ts";
 
 export const MASK = "••••";
@@ -14,60 +14,175 @@ export const MASK = "••••";
 const ECHOES =
   /^(?:value|aria-valuenow|aria-valuetext|ng-reflect-(?:[a-z\d-]+-)?(?:model|value)(?:-[a-z\d-]+)?)$/u;
 
+// Inputs whose `value` attribute the application states and the tester never types: what a box or a radio button
+// stands for, a button's label. A hidden input is not among them: component libraries keep a chosen value in one.
+const STATED_INPUTS: ReadonlySet<string> = new Set([
+  "button",
+  "checkbox",
+  "image",
+  "radio",
+  "reset",
+  "submit",
+]);
+
+const TYPED_TEXT = "textarea, [contenteditable]";
+
+// The fields that were of type `password` and no longer are: a "show password" button turns the field into one of
+// type `text`, and what the tester typed in it is the password still.
+const shownPasswords = new WeakSet<Element>();
+
 /** Whether the page wrote this attribute from a control's value. */
 export function isEcho(name: string): boolean {
   return ECHOES.test(name);
 }
 
+function typeOf(input: Element): string {
+  return input.getAttribute("type")?.toLowerCase() ?? "";
+}
+
+/** Keeps `field` a password field whatever type the page gives it afterwards. */
+export function rememberPassword(field: Element): void {
+  shownPasswords.add(field);
+}
+
 /**
- * Whether `element` is a password field or holds one, as the host of a component that wraps it does: a value it
- * echoes is the password.
+ * Whether `element` is a password field: by its type, by the type it had before the page showed its value
+ * (`rememberPassword`), or because the page asks the browser to fill it with the current password. `new-password`
+ * says nothing: pages put it on ordinary fields to keep the browser from filling them.
  */
-export function holdsPassword(element: Element): boolean {
-  return [element, ...element.querySelectorAll("input[type]")].some(
-    (one) => one.localName === "input" && one.getAttribute("type")?.toLowerCase() === "password",
+export function isPasswordField(element: Element): boolean {
+  return (
+    element.localName === "input" &&
+    (typeOf(element) === "password" ||
+      shownPasswords.has(element) ||
+      (element.getAttribute("autocomplete") ?? "")
+        .toLowerCase()
+        .split(/\s+/u)
+        .includes("current-password"))
   );
 }
 
-/** Whether the values `element` echoes are masked: a password's always, every one with `maskValues`. */
-export function masksEchoes(element: Element, maskValues: boolean): boolean {
-  return maskValues || holdsPassword(element);
+function passwordFieldsIn(root: Element | ShadowRoot): Element[] {
+  return Array.from(root.querySelectorAll("*")).flatMap((one) => [
+    ...(isPasswordField(one) ? [one] : []),
+    ...(one.shadowRoot === null ? [] : passwordFieldsIn(one.shadowRoot)),
+  ]);
 }
 
-/** The attribute's value as shown: an echo's masked when `masks`, but for an empty one, which repeats nothing. */
-export function shownValue([name, value]: Attribute, masks: boolean): string {
-  return masks && value !== "" && isEcho(name) ? MASK : value;
+/**
+ * The elements of `root`, itself included, that are a password field or hold one, as the host of a component that
+ * wraps it does, in its children or in its open shadow root: a value one of them echoes is the password.
+ */
+export function passwordHolders(root: Element): ReadonlySet<Element> {
+  const holders = new Set<Element>();
+  const fields = [
+    ...(isPasswordField(root) ? [root] : []),
+    ...passwordFieldsIn(root),
+    ...(root.shadowRoot === null ? [] : passwordFieldsIn(root.shadowRoot)),
+  ];
+  for (const field of fields) {
+    for (let current: Node | null = field; current !== null;) {
+      if (current instanceof Element) {
+        holders.add(current);
+      }
+      if (current === root) {
+        break;
+      }
+      current = current instanceof ShadowRoot ? current.host : current.parentNode;
+    }
+  }
+  return holders;
 }
 
-/** `attributes` with each echo masked when `masks`. */
-export function maskedEchoes(
-  attributes: readonly Attribute[],
-  masks: boolean,
-): readonly Attribute[] {
-  return attributes.map((attribute): Attribute => [attribute[0], shownValue(attribute, masks)]);
+/** Whether `element` is a password field or holds one. */
+export function holdsPassword(element: Element): boolean {
+  return passwordHolders(element).has(element);
 }
 
-/** Masks the text inside each text area of `root`, which React writes as a controlled text area's value. */
-export function maskTextAreas(root: Element): void {
-  for (const area of [root, ...root.querySelectorAll("textarea")]) {
-    if (area.localName === "textarea" && area.textContent !== "") {
-      area.textContent = MASK;
+/**
+ * What to show of each attribute of `element`: the value of an echo masked, but for an empty one, which repeats
+ * nothing. Every echo of an element that is or holds a password (`secret`), whatever the mask option; with
+ * `maskValues`, every echo of any element, `value` only on an input the tester types or chooses a value in: an
+ * option's, a radio button's and a button's `value` are the application's own.
+ */
+export function shownEchoes(
+  element: Element,
+  maskValues: boolean,
+  secret: boolean = holdsPassword(element),
+): (attribute: Attribute) => string {
+  const typedValue = element.localName === "input" && !STATED_INPUTS.has(typeOf(element));
+  return ([name, value]) =>
+    value !== "" && isEcho(name) && (secret || (maskValues && (name !== "value" || typedValue)))
+      ? MASK
+      : value;
+}
+
+/** Whether the page makes `element` editable: the tester types its text, as in a rich text editor. */
+export function isEditable(element: Element): boolean {
+  return (element.getAttribute("contenteditable") ?? "false").toLowerCase() !== "false";
+}
+
+/** Whether the tester types the text of `element`: a text area, where React also writes a controlled one's value, or an editable element. */
+function isTypedText(element: Element): boolean {
+  return element.localName === "textarea" || isEditable(element);
+}
+
+/** The typed text `element` is or sits in, as a paragraph of an editable element does; `null` for none. */
+export function typedTextAround(element: Element): Element | null {
+  for (let current: Element | null = element; current !== null; current = current.parentElement) {
+    if (isTypedText(current)) {
+      return current;
+    }
+  }
+  return null;
+}
+
+function blank(text: string): boolean {
+  return text.trim() === "";
+}
+
+function maskTextNodes(node: Node): void {
+  for (const child of node.childNodes) {
+    if (child.nodeType === Node.TEXT_NODE) {
+      if (!blank(child.textContent ?? "")) {
+        child.textContent = MASK;
+      }
+    } else {
+      maskTextNodes(child);
     }
   }
 }
 
-/** The element's text, a text area's masked with `maskValues`. */
+/**
+ * Masks the typed text in `root`, a copy of a part of the page: each text of a text area and of an editable element,
+ * the elements in it kept. `within` says that the part itself sat in typed text.
+ */
+export function maskTypedText(root: Element, within: boolean): void {
+  const typed = within
+    ? [root]
+    : [root, ...root.querySelectorAll(TYPED_TEXT)].filter((one) => isTypedText(one));
+  for (const one of typed) {
+    maskTextNodes(one);
+  }
+}
+
+function shownContent(node: Node): string {
+  if (!(node instanceof Element)) {
+    return node.nodeType === Node.TEXT_NODE ? (node.textContent ?? "") : "";
+  }
+  if (isTypedText(node)) {
+    return blank(node.textContent) ? "" : MASK;
+  }
+  return Array.from(node.childNodes, (child) => shownContent(child)).join("");
+}
+
+/** The element's text; with `maskValues`, the typed text in it masked: a text area's, an editable element's. */
 export function shownContentOf(element: Element, maskValues: boolean): string {
-  if (
-    !maskValues ||
-    (element.localName !== "textarea" && element.querySelector("textarea") === null)
-  ) {
+  if (!maskValues) {
     return element.textContent;
   }
-  const copy = element.cloneNode(true);
-  if (!(copy instanceof Element)) {
-    throw new TypeError("An element cloned to something else.");
+  if (typedTextAround(element) !== null) {
+    return blank(element.textContent) ? "" : MASK;
   }
-  maskTextAreas(copy);
-  return copy.textContent;
+  return element.querySelector(TYPED_TEXT) === null ? element.textContent : shownContent(element);
 }
