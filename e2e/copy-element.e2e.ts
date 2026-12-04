@@ -47,6 +47,26 @@ const FRAME = `<!doctype html><html lang="fr"><head><title>Cadre</title></head><
 // `createOverlayRef` and `GlobalPositionStrategy` build a dialog (@angular/cdk 22): a `popover="manual"` host in the
 // overlay container, shown with `showPopover()`, its backdrop inside it. A native `<dialog>` opened with `showModal()`,
 // which makes the rest of the document inert. A popover of the page.
+// A table and a form field as an Angular application of material.angular.dev renders them: component hosts, Angular's
+// encapsulation attributes and empty comments, Material's long class lists, a table larger than a card's block.
+const ELEMENTS = ["Hydrogen", "Helium", "Lithium", "Beryllium", "Boron", "Carbon", "Nitrogen"];
+const cell = (column: string, text: string): string =>
+  `<td _ngcontent-ng-c1627662481="" mat-cell="" class="mat-mdc-cell mdc-data-table__cell cdk-cell cdk-column-${column} mat-column-${column}" role="cell"> ${text} </td>`;
+const MATERIAL_ROWS = Array.from({ length: 3 }, () => ELEMENTS)
+  .flat()
+  .map(
+    (name, index) =>
+      `<tr _ngcontent-ng-c1627662481="" role="row" mat-row="" class="mat-mdc-row mdc-data-table__row cdk-row">${cell("position", String(index + 1))}${cell("name", `${name} ${String(index + 1)}`)}${cell("weight", (index * 1.7).toFixed(3))}<!----></tr><!---->`,
+  )
+  .join("");
+const MATERIAL = `<!doctype html><html lang="fr"><head><title>Éléments</title><style>table { border-collapse: collapse }</style></head><body>
+<material-docs-app ng-version="22.3.2"><main id="content" class="docs-app-content" data-dashlane-rid="4f2a91">
+<example-viewer><div class="docs-example-viewer-body"><table-basic-example _nghost-ng-c1627662481="">
+<table _ngcontent-ng-c1627662481="" mat-table="" class="mat-mdc-table mdc-data-table__table cdk-table mat-elevation-z8" role="table"><thead role="rowgroup"><tr role="row" mat-header-row="" class="mat-mdc-header-row mdc-data-table__header-row cdk-header-row"><th role="columnheader" class="mat-mdc-header-cell mdc-data-table__header-cell cdk-header-cell cdk-column-position mat-column-position">No.</th><th role="columnheader" class="mat-mdc-header-cell mdc-data-table__header-cell cdk-header-cell cdk-column-name mat-column-name">Name</th><th role="columnheader" class="mat-mdc-header-cell mdc-data-table__header-cell cdk-header-cell cdk-column-weight mat-column-weight">Weight</th></tr></thead><tbody role="rowgroup" class="mdc-data-table__content">${MATERIAL_ROWS}</tbody></table>
+<script>document.title = 'Éléments';</script></table-basic-example></div></example-viewer>
+<example-viewer><div class="docs-example-viewer-body"><form-field-example _nghost-ng-c959109116=""><mat-form-field _ngcontent-ng-c959109116="" class="mat-mdc-form-field mat-mdc-form-field-type-mat-input mat-form-field-appearance-fill mat-primary mat-form-field-hide-placeholder"><!----><div class="mat-mdc-form-field-infix"><label class="mdc-floating-label mat-mdc-floating-label" id="mat-mdc-form-field-label-8" for="mat-input-5"><mat-label _ngcontent-ng-c959109116="">Code d'accès</mat-label></label><!----><input _ngcontent-ng-c959109116="" matinput="" type="password" value="valeur-du-code" class="mat-mdc-input-element mdc-text-field__input" id="mat-input-5"></div></mat-form-field></form-field-example></div></example-viewer>
+</main></material-docs-app></body></html>`;
+
 const MODALS = `<!doctype html><html lang="fr"><head><title>Fenêtres</title><style>
 .cdk-overlay-container { position: fixed; z-index: 1000; pointer-events: none; top: 0; left: 0; width: 100%; height: 100% }
 .cdk-overlay-popover { background: none; border: none; padding: 0; outline: 0; overflow: visible; position: fixed; pointer-events: none; width: 100%; height: 100%; inset: auto; top: 0; left: 0 }
@@ -84,7 +104,11 @@ const server = Bun.serve({
     if (pathname === "/refused") {
       headers["permissions-policy"] = "clipboard-write=()";
     }
-    const pages: Readonly<Record<string, string>> = { "/frame": FRAME, "/modals": MODALS };
+    const pages: Readonly<Record<string, string>> = {
+      "/frame": FRAME,
+      "/modals": MODALS,
+      "/material": MATERIAL,
+    };
     return new Response(pages[pathname] ?? PAGE, { headers });
   },
 });
@@ -360,6 +384,48 @@ async function saidSaved(folder: string | null): Promise<boolean> {
 }
 
 try {
+  await page.goto(`${origin}/material`);
+  await page.evaluate(() => navigator.clipboard.writeText("material"));
+  await pointToCopy();
+  await clickOn('td:text-is("Lithium 3")');
+  const tableCard =
+    (await clipboardOnce(({ text: card }) => card.startsWith('## Element: cell "Lithium 3"')))
+      ?.text ?? "";
+  const tableHtml = tableCard.slice(tableCard.indexOf("```html\n"));
+  check(
+    "a card gives a table cell's HTML inside the elements around it up to body: the component that scopes it, the header row and the nearest rows",
+    tableHtml.startsWith(
+      '```html\n<material-docs-app ng-version="22.3.2"><main id="content" class="docs-app-content"><example-viewer><div class="docs-example-viewer-body"><table-basic-example><table mat-table="" class="mat-mdc-table mdc-data-table__table cdk-table mat-elevation-z8" role="table"><thead role="rowgroup">',
+    ) &&
+      tableHtml.includes(
+        'mat-column-name" role="cell" data-stepcapture-target=""> Lithium 3 </td>',
+      ) &&
+      tableHtml.includes(" Helium 2 ") &&
+      tableHtml.includes(" Beryllium 4 ") &&
+      /<!-- \d+ elements left out --><\/tbody><\/table><\/table-basic-example>/u.test(tableHtml) &&
+      tableHtml.endsWith("</main></material-docs-app>\n```\n"),
+    tableCard,
+  );
+  check(
+    "a card's HTML keeps Material's classes whole, leaves out Angular's encapsulation attributes, empty comments, scripts, styles and another extension's attributes, masks a password near it, and stays under 12 000 characters",
+    tableHtml.includes(
+      'class="mat-mdc-cell mdc-data-table__cell cdk-cell cdk-column-position mat-column-position"',
+    ) &&
+      !/_ngcontent|_nghost|<!---->|<script|<style|dashlane|valeur-du-code/u.test(tableHtml) &&
+      tableCard.length < 12_000,
+    `${String(tableCard.length)} characters\n${tableHtml}`,
+  );
+  await pointToCopy();
+  await clickOn("#mat-input-5");
+  const passwordCard =
+    (await clipboardOnce(({ text: card }) => card.includes("Code d'accès")))?.text ?? "";
+  check(
+    "a password field's card masks its value in its HTML",
+    passwordCard.includes('type="password" value="••••"') &&
+      !passwordCard.includes("valeur-du-code"),
+    passwordCard,
+  );
+
   await page.goto(`${origin}/page`);
   await page.fill("#pw", "secret-pw");
   await page.fill("#who", "Dupont");

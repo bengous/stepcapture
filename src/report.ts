@@ -210,7 +210,12 @@ export function cardMarkdown(card: Card, shot: CardShot): string {
     `- page: ${card.url}${card.title === "" ? "" : ` · "${card.title}"`}`,
     ...targetLines("expect", card.target),
     ...shotLines(shot),
-    ...blockLines(card.target),
+    "",
+    "DOM of the target as the page has it, inside the elements around it up to `body`, each with its nearest children; a comment says what was left out, and the target carries `data-stepcapture-target`:",
+    "",
+    "```html",
+    card.target.block.html,
+    "```",
   ].join("\n")}\n`;
 }
 

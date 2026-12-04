@@ -1,22 +1,12 @@
 import { aroundOf } from "./around.ts";
 import { contextOf } from "./context.ts";
 import type { Context } from "./context.ts";
-import {
-  attributesOf,
-  descriptionOf,
-  isInjected,
-  isPasswordInput,
-  MASK,
-  quoted,
-} from "./describe.ts";
+import { attributesOf, descriptionOf, MASK, quoted } from "./describe.ts";
 import type { Description } from "./describe.ts";
+import { cardBlock, contextBlock } from "./dom-copy.ts";
+import type { Block } from "./dom-copy.ts";
 import { rankXPaths, xpathCandidates } from "./locators.ts";
 import type { CountXPath, LabelMode, LocatorFacts, RankedXPath, Scope } from "./locators.ts";
-
-export interface Block {
-  readonly container: string;
-  readonly html: string;
-}
 
 export interface ElementState {
   readonly text: string;
@@ -34,11 +24,9 @@ export interface Target {
   readonly state: ElementState;
 }
 
-export const BLOCK_LIMIT = 2000;
 export { MASK } from "./describe.ts";
 const ATTRIBUTE_LIMIT = 80;
 const SCOPE_DEPTH = 6;
-const DROPPED = "script, style, noscript, template, link, meta";
 const SCOPE_HEADINGS: ReadonlySet<string> = new Set(["h1", "h2", "h3", "h4", "h5", "h6", "legend"]);
 
 function isPassword(element: Element): boolean {
@@ -152,92 +140,22 @@ export function locatorFacts(element: Element, description: Description): Locato
   };
 }
 
-/** The node of `copy` that sits where `marked` sits in `element`, `copy` being a deep clone of `element`. */
-function sameNodeIn(copy: Element, element: Element, marked: Element): Element {
-  const route: number[] = [];
-  for (
-    let current = marked;
-    current !== element && current.parentElement !== null;
-    current = current.parentElement
-  ) {
-    route.unshift([...current.parentElement.children].indexOf(current));
-  }
-  let target = copy;
-  for (const index of route) {
-    target = target.children[index] ?? target;
-  }
-  return target;
+/** An element as its card holds it: a step's target, with the card's block. */
+export function cardTargetOf(element: Element, count: CountXPath, maskValues: boolean): Target {
+  return targetOf(element, count, maskValues, cardBlock(element));
 }
 
-function cleanAttributes(node: Element): void {
-  for (const { name, value } of Array.from(node.attributes)) {
-    if (name === "style" || name.startsWith("on") || isInjected(name)) {
-      node.removeAttribute(name);
-    } else if (name === "value" && isPasswordInput(node.localName, attributesOf(node))) {
-      node.setAttribute(name, MASK);
-    } else if (value.length > ATTRIBUTE_LIMIT) {
-      node.setAttribute(name, `${value.slice(0, ATTRIBUTE_LIMIT)}…`);
-    }
-  }
-}
-
-/**
- * A copy of `element` an agent can read: no scripts, styles, SVG drawing or handlers, long values cut, passwords out.
- * The node `marked` inside it, when given, carries `data-stepcapture-target`.
- */
-export function cleanedHtml(element: Element, marked: Element | null): string {
-  const copy = element.cloneNode(true);
-  if (!(copy instanceof Element)) {
-    throw new TypeError("An element cloned to something else.");
-  }
-  if (marked !== null) {
-    sameNodeIn(copy, element, marked).setAttribute("data-stepcapture-target", "");
-  }
-  for (const dropped of copy.querySelectorAll(DROPPED)) {
-    dropped.remove();
-  }
-  for (const svg of [copy, ...copy.querySelectorAll("svg")].filter(
-    (node) => node.localName === "svg",
-  )) {
-    svg.replaceChildren();
-  }
-  for (const node of [copy, ...copy.querySelectorAll("*")]) {
-    cleanAttributes(node);
-  }
-  return copy.outerHTML.replaceAll(/>\s+</gu, "><").replaceAll(/\s{2,}/gu, " ");
-}
-
-/** The largest ancestor of `element` whose cleaned HTML fits the limit, with `element` marked inside it. */
-export function contextBlock(element: Element): Block {
-  let container = element;
-  let html = cleanedHtml(element, element);
-  for (
-    let parent = element.parentElement;
-    parent !== null && parent.localName !== "body" && parent.localName !== "html";
-    parent = parent.parentElement
-  ) {
-    if (parent.outerHTML.length > BLOCK_LIMIT * 10) {
-      break;
-    }
-    const wider = cleanedHtml(parent, element);
-    if (wider.length > BLOCK_LIMIT) {
-      break;
-    }
-    container = parent;
-    html = wider;
-  }
-  if (html.length > BLOCK_LIMIT) {
-    html = `${html.slice(0, BLOCK_LIMIT)}…`;
-  }
-  return { container: descriptionOf(container).openingTag, html };
-}
-
-export function targetOf(element: Element, count: CountXPath, maskValues: boolean): Target {
+export function targetOf(
+  element: Element,
+  count: CountXPath,
+  maskValues: boolean,
+  block = contextBlock(element),
+): Target {
   const description = descriptionOf(element);
   return {
     description,
     xpaths: rankXPaths(xpathCandidates(locatorFacts(element, description)), count),
-    block: contextBlock(element),
+    block,
     context: contextOf(element, (field) => valueOf(field, maskValues)),
     state: stateOf(element, maskValues),
   };

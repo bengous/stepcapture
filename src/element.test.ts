@@ -8,6 +8,7 @@ const window = new Window();
 
 let element: typeof import("./element.ts");
 let table: typeof import("./table.ts");
+let dom: typeof import("./dom-copy.ts");
 
 beforeAll(async () => {
   // element.ts tests instances against the page's DOM classes, which happy-dom exposes only on its window.
@@ -28,6 +29,7 @@ beforeAll(async () => {
   });
   element = await import("./element.ts");
   table = await import("./table.ts");
+  dom = await import("./dom-copy.ts");
 });
 afterAll(() => window.happyDOM.close());
 
@@ -230,7 +232,7 @@ describe("cleanedHtml and contextBlock", () => {
       `<form><script>alert(1)</script><style>p{}</style><input type="password" value="pw" style="color:red" onclick="x()"><svg><path d="M0 0"/></svg></form>`,
       "form",
     );
-    const html = element.cleanedHtml(form, null);
+    const html = dom.cleanedHtml(form, null);
     expect(html).toBe(`<form><input type="password" value="${element.MASK}"><svg></svg></form>`);
   });
 
@@ -239,7 +241,7 @@ describe("cleanedHtml and contextBlock", () => {
       `<main><section><h2>Adresse</h2><label>Rue <input name="rue"></label><button type="submit">Enregistrer</button></section><p>${"x".repeat(3000)}</p></main>`,
       "button",
     );
-    const block = element.contextBlock(button);
+    const block = dom.contextBlock(button);
     expect(block.container).toBe("<section>");
     expect(block.html).toContain(
       '<button type="submit" data-stepcapture-target="">Enregistrer</button>',
@@ -253,14 +255,95 @@ describe("cleanedHtml and contextBlock", () => {
       "input",
     );
     expect(descriptionOf(input).openingTag).toBe('<input name="rue" data-testid="rue">');
-    expect(element.contextBlock(input).html).toBe(
+    expect(dom.contextBlock(input).html).toBe(
       '<p><input name="rue" data-testid="rue" data-stepcapture-target=""></p>',
     );
   });
 
   test("cuts an element that alone exceeds the limit", () => {
-    const paragraph = render(`<p>${"y".repeat(element.BLOCK_LIMIT * 2)}</p>`, "p");
-    expect(element.contextBlock(paragraph).html.length).toBe(element.BLOCK_LIMIT + 1);
+    const paragraph = render(`<p>${"y".repeat(dom.BLOCK_LIMIT * 2)}</p>`, "p");
+    expect(dom.contextBlock(paragraph).html.length).toBe(dom.BLOCK_LIMIT + 1);
+  });
+
+  test("leaves out an element's deepest levels before cutting it, and says how many elements went", () => {
+    const rows = Array.from(
+      { length: 40 },
+      (_, index) => `<tr><td>Dossier ${String(index)}</td><td><button>Voir</button></td></tr>`,
+    ).join("");
+    const dossiers = render(
+      `<table class="dossiers"><thead><tr><th>N°</th><th>Actions</th></tr></thead><tbody>${rows}</tbody></table>`,
+      "table",
+    );
+    expect(dom.cleanedHtml(dossiers, null).length).toBeGreaterThan(dom.BLOCK_LIMIT);
+    const { html } = dom.contextBlock(dossiers);
+    expect(html).toBe(
+      '<table class="dossiers" data-stepcapture-target=""><thead><tr><!-- 2 elements left out --></tr></thead><tbody><tr><!-- 3 elements left out --></tr>'.concat(
+        "<tr><!-- 3 elements left out --></tr>".repeat(39),
+        "</tbody></table>",
+      ),
+    );
+  });
+
+  test("keeps Material's classes whole and leaves out Angular's encapsulation attributes and comments", () => {
+    const classes =
+      "mat-mdc-cell mdc-data-table__cell cdk-cell cdk-column-position mat-column-position mat-mdc-table-sticky";
+    const cell = render(
+      `<table><tbody><tr _ngcontent-ng-c1627662481=""><td _ngcontent-ng-c1627662481="" class="${classes}" role="cell" aria-label="${"z".repeat(150)}"> 3 </td><!----></tr></tbody></table>`,
+      "td",
+    );
+    expect(dom.contextBlock(cell).html).toBe(
+      `<table><tbody><tr><td class="${classes}" role="cell" aria-label="${"z".repeat(150)}" data-stepcapture-target=""> 3 </td></tr></tbody></table>`,
+    );
+  });
+});
+
+describe("cardBlock", () => {
+  test("wraps the target in the elements around it up to body, each with its nearest children, the rest counted", () => {
+    const rows = Array.from(
+      { length: 200 },
+      (_, index) => `<tr><td>${String(index)}</td><td>Name ${String(index)}</td></tr>`,
+    ).join("");
+    const cell = render(
+      `<app-root _nghost-ng-c1=""><main id="content"><h1>Éléments</h1><table-basic-example><table class="mat-mdc-table"><thead><tr><th>No.</th><th>Name</th></tr></thead><tbody>${rows}</tbody></table><script>x()</script></table-basic-example><footer>Fin</footer></main></app-root>`,
+      "tbody tr:nth-child(101) td:nth-child(2)",
+    );
+    const { container, html } = dom.cardBlock(cell);
+    expect(container).toBe("<app-root _nghost-ng-c1>");
+    expect(html).toStartWith(
+      '<app-root><main id="content"><h1>Éléments</h1><table-basic-example><table class="mat-mdc-table"><thead><tr><th>No.</th><th>Name</th></tr></thead><tbody><!-- ',
+    );
+    expect(html).toContain(
+      '<tr><td>99</td><td>Name 99</td></tr><tr><td>100</td><td data-stepcapture-target="">Name 100</td></tr><tr><td>101</td><td>Name 101</td></tr>',
+    );
+    expect(html).toMatch(
+      /<!-- \d+ elements left out --><\/tbody><\/table><\/table-basic-example><footer>Fin<\/footer><\/main><\/app-root>$/u,
+    );
+    const shownRows = html.match(/<tr>/gu)?.length ?? 0;
+    const leftOut = [...html.matchAll(/<!-- (\d+) elements left out -->/gu)].map(([, count]) =>
+      Number(count),
+    );
+    expect(shownRows - 1 + leftOut.reduce((sum, count) => sum + count, 0)).toBe(200);
+    expect(html.length).toBeLessThanOrEqual(dom.CARD_HTML_LIMIT);
+    expect(html).not.toContain("script");
+  });
+
+  test("goes through the host of an open shadow root, and leaves out the outermost elements past the limit", () => {
+    const wide = `<div class="${"a".repeat(1000)}">`;
+    const host = render(
+      `${wide}${wide}${wide}<section id="outer"><x-field></x-field></section></div></div></div>`,
+      "x-field",
+    );
+    const root = host.attachShadow({ mode: "open" });
+    root.innerHTML = `<style>label{}</style><label>Nom <input name="nom"></label><span>aide</span>`;
+    const input = root.querySelector("input");
+    if (input === null) {
+      throw new Error("No input in the shadow root.");
+    }
+    const { html } = dom.cardBlock(input);
+    expect(html).toStartWith(dom.OUTER_LEFT_OUT);
+    expect(html).toEndWith(
+      '<section id="outer"><x-field><!-- shadow root (open) --><label>Nom <input name="nom" data-stepcapture-target=""></label><span>aide</span></x-field></section></div></div>',
+    );
   });
 });
 
