@@ -2,7 +2,7 @@
 // them to the browser vendor's servers. Absent, they are the defaults; stored and unreadable, they are an error.
 
 import { DEFAULT_SETTINGS } from "./defaults.ts";
-import type { Settings } from "./defaults.ts";
+import type { Settings, SettingsRead } from "./defaults.ts";
 import { checkFolder } from "./folder.ts";
 import { z } from "./zod.ts";
 
@@ -27,18 +27,21 @@ async function read(): Promise<Settings> {
 // Kept in memory so a capture never waits on a storage read: a typed field's screenshot races the page change.
 let current: Promise<Settings> | null = null;
 
-/** The settings, read once and kept; a failed read is not kept, so the next call reads again. */
+/** The settings, read once and kept until storage changes them. */
 export function loadSettings(): Promise<Settings> {
-  if (current === null) {
-    const reading: Promise<Settings> = read().catch((error: unknown) => {
-      if (current === reading) {
-        current = null;
-      }
-      throw error;
-    });
-    current = reading;
-  }
+  current ??= read();
   return current;
+}
+
+/** The settings, or why the stored ones do not read, as the pages need to tell the two apart. */
+export function readSettings(): Promise<SettingsRead> {
+  return loadSettings().then(
+    (settings) => ({ readable: true, settings }),
+    (error: unknown) => ({
+      readable: false,
+      detail: error instanceof Error ? error.message : String(error),
+    }),
+  );
 }
 
 chrome.storage.onChanged.addListener((changes, area) => {

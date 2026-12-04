@@ -5,7 +5,7 @@ import { build, exportSession } from "./export.ts";
 import { RequestSchema } from "./messages.ts";
 import type { Answer, PageMessage, Replies, Request, RequestOf, RequestType } from "./messages.ts";
 import type { NavigationDraft, Session, StepDraft } from "./session.ts";
-import { loadSettings, saveSettings } from "./settings.ts";
+import { loadSettings, readSettings, saveSettings } from "./settings.ts";
 import { captureFor, stored } from "./shots.ts";
 import { load, removeShots, save } from "./storage.ts";
 
@@ -261,7 +261,7 @@ async function handleExtensionPage(
       return done(message.type, null);
     }
     case "getSettings":
-      return done(message.type, await loadSettings());
+      return done(message.type, await readSettings());
     case "saveSettings":
       return done(message.type, await saveSettings(message.settings));
     default: {

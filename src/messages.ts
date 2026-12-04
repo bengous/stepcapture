@@ -1,7 +1,7 @@
 // Every request between the popup, the recorder in each page and the service worker, with what each one answers.
 // The service worker checks a request against `RequestSchema` before acting on it: a page's process sends them too.
 
-import type { Settings } from "./defaults.ts";
+import type { Settings, SettingsRead } from "./defaults.ts";
 import { StepDraftSchema } from "./session.ts";
 import type { Immutable, Session, ShotKey } from "./session.ts";
 import { SettingsSchema } from "./settings.ts";
@@ -47,7 +47,7 @@ export interface Replies {
   readonly build: { readonly folder: string; readonly files: readonly ExportFile[] };
   readonly export: { readonly folder: string; readonly count: number };
   readonly clear: null;
-  readonly getSettings: Settings;
+  readonly getSettings: SettingsRead;
   readonly saveSettings: Settings;
 }
 

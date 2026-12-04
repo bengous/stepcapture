@@ -1,8 +1,9 @@
 import { ask } from "./ask.ts";
 import { PICK_COMMAND } from "./commands.ts";
 import { DEFAULT_SETTINGS } from "./defaults.ts";
-import type { ImageFormat, Settings } from "./defaults.ts";
+import type { ImageFormat, Settings, SettingsRead } from "./defaults.ts";
 import { checkFolder } from "./folder.ts";
+import { askAtLoad, NO_ANSWER } from "./page-load.ts";
 import { keyElements } from "./shortcuts.ts";
 
 function find<T extends Element>(selector: string, type: new () => T): T {
@@ -19,6 +20,7 @@ const folderError = find("#folder-error", HTMLParagraphElement);
 const maskInput = find("#mask", HTMLInputElement);
 const loadError = find("#load-error", HTMLParagraphElement);
 const saved = find("#saved", HTMLParagraphElement);
+const retry = find("#retry", HTMLButtonElement);
 const shortcuts = find("#shortcuts", HTMLDivElement);
 
 const COMMAND_LABELS: ReadonlyMap<string, string> = new Map([
@@ -105,15 +107,25 @@ async function showShortcuts(): Promise<void> {
 }
 
 async function load(): Promise<void> {
+  let read: SettingsRead;
   try {
-    stored = await ask({ type: "getSettings" });
-    show(stored);
+    read = await askAtLoad({ type: "getSettings" });
   } catch (error) {
-    show(DEFAULT_SETTINGS);
-    loadError.textContent =
-      "Les réglages enregistrés ne se lisent plus. Les valeurs par défaut sont affichées : un changement les enregistre.";
+    form.hidden = true;
+    loadError.textContent = NO_ANSWER;
     loadError.title = messageOf(error);
+    retry.hidden = false;
+    return;
   }
+  if (read.readable) {
+    stored = read.settings;
+    show(stored);
+    return;
+  }
+  show(DEFAULT_SETTINGS);
+  loadError.textContent =
+    "Les réglages ne se lisent plus. Les valeurs par défaut sont affichées : changez-en une pour les enregistrer.";
+  loadError.title = read.detail;
 }
 
 form.addEventListener("submit", (event) => {
@@ -139,6 +151,9 @@ folderInput.addEventListener("input", () => {
   } else {
     folderToSave();
   }
+});
+retry.addEventListener("click", () => {
+  location.reload();
 });
 find("#open-shortcuts", HTMLButtonElement).addEventListener("click", () => {
   void chrome.tabs.create({ url: "chrome://extensions/shortcuts" });

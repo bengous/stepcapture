@@ -27,10 +27,14 @@
     </form>
     <div id="settings-problem" class="problem" role="alert" hidden>
       <p>
-        Les réglages enregistrés ne se lisent plus : l'enregistrement attend qu'ils soient
-        enregistrés de nouveau.
+        Les réglages ne se lisent plus. Ouvrez les réglages et changez une valeur pour pouvoir
+        démarrer.
       </p>
       <button id="fix-settings" type="button" class="primary">Ouvrir les réglages</button>
+    </div>
+    <div id="no-answer" class="problem" role="alert" hidden>
+      <p id="no-answer-text"></p>
+      <button id="retry" type="button" class="primary">Réessayer</button>
     </div>
     <section id="session" hidden>
       <div class="actions">

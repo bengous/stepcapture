@@ -1,6 +1,7 @@
-import { ask } from "./ask.ts";
+import { ask, NoAnswerError } from "./ask.ts";
 import { PICK_COMMAND } from "./commands.ts";
 import type { Replies, RequestOf, RequestType } from "./messages.ts";
+import { askAtLoad, NO_ANSWER } from "./page-load.ts";
 import type { Session, Step } from "./session.ts";
 import { assignedKeys, keyElements } from "./shortcuts.ts";
 import { stepLine } from "./step-line.ts";
@@ -26,6 +27,8 @@ const errorLine = find("#error", HTMLParagraphElement);
 const pickKey = find("#pick-key", HTMLSpanElement);
 const startButton = find("#start", HTMLButtonElement);
 const settingsProblem = find("#settings-problem", HTMLDivElement);
+const noAnswer = find("#no-answer", HTMLDivElement);
+const noAnswerText = find("#no-answer-text", HTMLParagraphElement);
 const buttons = {
   pick: find("#pick", HTMLButtonElement),
   export: find("#export", HTMLButtonElement),
@@ -116,6 +119,20 @@ async function refresh(): Promise<void> {
   }
 }
 
+/** The popup as it opens: the settings, then the recording, each asked again while the worker does not answer. */
+async function open(): Promise<void> {
+  try {
+    await applySettings();
+    render(await askAtLoad({ type: "get" }));
+  } catch (error) {
+    if (error instanceof NoAnswerError) {
+      renderNoAnswer(error);
+    } else {
+      renderUnreadable(error);
+    }
+  }
+}
+
 /** Sends a request, shows its error if any (after `failure`, what failed), then the session as it now stands. */
 async function run<K extends RequestType>(
   message: RequestOf<K>,
@@ -145,13 +162,23 @@ async function exportSession(): Promise<void> {
  * and the export need them: the popup says so in one sentence and leads to the settings page, which rewrites them.
  */
 async function applySettings(): Promise<void> {
-  try {
-    maskInput.checked = (await ask({ type: "getSettings" })).maskByDefault;
-  } catch (error) {
-    startButton.disabled = true;
-    settingsProblem.hidden = false;
-    settingsProblem.title = messageOf(error);
+  const read = await askAtLoad({ type: "getSettings" });
+  if (read.readable) {
+    maskInput.checked = read.settings.maskByDefault;
+    return;
   }
+  startButton.disabled = true;
+  settingsProblem.hidden = false;
+  settingsProblem.title = read.detail;
+}
+
+/** The worker did not answer as the popup opened: nothing works until it does, so only a retry is offered. */
+function renderNoAnswer(error: unknown): void {
+  startForm.hidden = true;
+  sessionView.hidden = true;
+  noAnswer.hidden = false;
+  noAnswerText.textContent = NO_ANSWER;
+  noAnswer.title = messageOf(error);
 }
 
 async function showShortcut(): Promise<void> {
@@ -193,4 +220,7 @@ chrome.storage.onChanged.addListener((changes) => {
     void refresh();
   }
 });
-await Promise.all([applySettings(), showShortcut(), refresh()]);
+find("#retry", HTMLButtonElement).addEventListener("click", () => {
+  location.reload();
+});
+await Promise.all([open(), showShortcut()]);

@@ -10,6 +10,11 @@ export interface Settings {
   readonly imageFormat: ImageFormat;
 }
 
+/** What `getSettings` answers: the settings, or why the stored ones do not read. */
+export type SettingsRead =
+  | { readonly readable: true; readonly settings: Settings }
+  | { readonly readable: false; readonly detail: string };
+
 export const DEFAULT_SETTINGS: Settings = {
   folder: "stepcapture",
   maskByDefault: false,

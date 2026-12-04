@@ -110,6 +110,34 @@ async function settingsWhere(
   return storedSettings(browser);
 }
 
+/** Pauses the service worker in the debugger, as one that does not listen yet; the returned function resumes it. */
+async function pauseWorker(browser: Launched): Promise<() => Promise<void>> {
+  const targets = z
+    .array(z.object({ type: z.string(), webSocketDebuggerUrl: z.string() }))
+    .parse(await (await fetch(`http://127.0.0.1:${String(browser.port)}/json/list`)).json());
+  const target = targets.find(({ type }) => type === "service_worker");
+  if (target === undefined) {
+    throw new Error("No service worker to pause.");
+  }
+  const socket = new WebSocket(target.webSocketDebuggerUrl);
+  await new Promise((resolve) => {
+    socket.addEventListener("open", resolve);
+  });
+  let id = 0;
+  const send = (method: string): void => {
+    id += 1;
+    socket.send(JSON.stringify({ id, method }));
+  };
+  send("Debugger.enable");
+  send("Debugger.pause");
+  await Bun.sleep(200);
+  return async () => {
+    send("Debugger.resume");
+    await Bun.sleep(200);
+    socket.close();
+  };
+}
+
 async function pageShot(page: Page, name: string): Promise<void> {
   if (shotsFolder !== null) {
     await page.screenshot({ path: join(shotsFolder, `${name}.png`), fullPage: true });
@@ -531,8 +559,7 @@ try {
     const unreadable = (await reopened.textContent("#load-error")) ?? "";
     check(
       "unreadable stored settings are said on the settings page in one French sentence",
-      unreadable.startsWith("Les réglages enregistrés ne se lisent plus") &&
-        !unreadable.includes("✖"),
+      unreadable.startsWith("Les réglages ne se lisent plus") && !unreadable.includes("✖"),
       unreadable,
     );
     await pageShot(reopened, "settings-4-unreadable");
@@ -548,13 +575,28 @@ try {
       (await again.visible("#settings-problem")) &&
         (await again.visible("#fix-settings")) &&
         (await again.run("document.querySelector('#start').disabled")) === true &&
-        problem.startsWith("Les réglages enregistrés ne se lisent plus") &&
+        problem.startsWith("Les réglages ne se lisent plus") &&
         !problem.includes("✖"),
       problem,
     );
     if (shotsFolder !== null) {
       await again.screenshot(join(shotsFolder, "popup-6-unreadable-settings.png"));
     }
+    await again.click("#fix-settings");
+    let activeUrl = "";
+    for (let attempt = 0; attempt < 25 && !activeUrl.endsWith("/options.html"); attempt += 1) {
+      await Bun.sleep(200);
+      activeUrl = await second.worker.evaluate(
+        async () => (await chrome.tabs.query({ active: true, currentWindow: true }))[0]?.url ?? "",
+      );
+    }
+    check(
+      "Ouvrir les réglages, in the blocked popup, brings the settings page to the front",
+      activeUrl.endsWith("/options.html"),
+      activeUrl,
+    );
+    await page.bringToFront();
+    await again.open();
     const forced = await again.run(
       `chrome.runtime.sendMessage({ type: "start", name: "x", maskValues: false }).then((reply) => JSON.stringify(reply))`,
     );
@@ -590,6 +632,79 @@ try {
         (await again.run("document.querySelector('#start').disabled")) === false,
       JSON.stringify(rewritten),
     );
+
+    const resumeLater = await pauseWorker(second);
+    const late = await second.context.newPage();
+    await late.goto(new URL("options.html", second.worker.url()).href);
+    await Bun.sleep(2500);
+    await resumeLater();
+    await late
+      .waitForFunction(
+        () => (document.querySelector("#folder") as HTMLInputElement | null)?.value !== "",
+        null,
+        { timeout: 8000 },
+      )
+      .catch(() => {});
+    check(
+      "a settings page that asks before the worker answers gets its answer once it does, with no error",
+      (await late.inputValue("#folder")) === "stepcapture" &&
+        ((await late.textContent("#load-error")) ?? "") === "",
+      `${await late.inputValue("#folder")} / ${(await late.textContent("#load-error")) ?? ""}`,
+    );
+    await late.close();
+
+    const resumeNever = await pauseWorker(second);
+    const deaf = await second.context.newPage();
+    await deaf.goto(new URL("options.html", second.worker.url()).href);
+    await deaf
+      .waitForFunction(() => document.querySelector("#load-error")?.textContent !== "", null, {
+        timeout: 12000,
+      })
+      .catch(() => {});
+    const deafText = (await deaf.textContent("#load-error")) ?? "";
+    const deafPopup = await second.context.newPage();
+    await deafPopup.goto(new URL("popup.html", second.worker.url()).href);
+    await deafPopup
+      .waitForFunction(() => document.querySelector("#no-answer-text")?.textContent !== "", null, {
+        timeout: 12000,
+      })
+      .catch(() => {});
+    const popupDeaf =
+      (await deafPopup.isVisible("#no-answer")) &&
+      (await deafPopup.isHidden("#settings-problem")) &&
+      (await deafPopup.isHidden("#start-form")) &&
+      ((await deafPopup.textContent("#summary")) ?? "") !== "Enregistrement illisible";
+    check(
+      "a worker that never answers is said as such, never as unreadable settings or recording, on the page and in the popup",
+      deafText.startsWith("L'extension ne répond pas") &&
+        (await deaf.isHidden("#settings-form")) &&
+        (await deaf.isVisible("#retry")) &&
+        popupDeaf,
+      deafText,
+    );
+    if (shotsFolder !== null) {
+      await deafPopup.setViewportSize({ width: 412, height: 260 });
+      await deafPopup.screenshot({ path: join(shotsFolder, "popup-8-no-answer.png") });
+      await deaf.screenshot({
+        path: join(shotsFolder, "settings-6-no-answer.png"),
+        fullPage: true,
+      });
+    }
+    await resumeNever();
+    await deaf.click("#retry");
+    await deaf
+      .waitForFunction(
+        () => (document.querySelector("#folder") as HTMLInputElement | null)?.value !== "",
+        null,
+        { timeout: 8000 },
+      )
+      .catch(() => {});
+    check(
+      "Réessayer, once the worker answers, fills the settings page",
+      (await deaf.inputValue("#folder")) === "stepcapture",
+    );
+    await deaf.close();
+    await deafPopup.close();
 
     const client = await second.context.newCDPSession(page);
     const contexts: { id: number; name: string }[] = [];

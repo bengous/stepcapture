@@ -11,7 +11,7 @@ The source is TypeScript in `src/`. `bun run build` writes the extension to `dis
 ## Load
 
 - Without building: each [release](https://github.com/bengous/stepcapture/releases) carries `dist/` as a zip. Unzip it to a folder that stays in place, since the browser reads it at each launch.
-- A new version: replace the folder's contents with the new `dist/` and relaunch the browser. The service worker's file name (`background-<hash>.js`) and the fourth part of the version (`0.4.2.<number>`, shown as `0.4.2`) follow the worker's code, since a browser keeps the worker it registered while both are unchanged.
+- A new version: replace the folder's contents with the new `dist/` and relaunch the browser. The service worker's file name (`background-<hash>.js`) and the fourth part of the version (`0.4.2.<number>`, shown as `0.4.2`) follow the worker's code, since a browser keeps the worker it registered while both are unchanged. A settings tab left open across the update gets no answer from the extension until the browser is closed and reopened; the page and the popup then say so.
 - Chrome or Edge: `chrome://extensions` or `edge://extensions`, developer mode, **Load unpacked**, the `dist/` folder. On a managed workstation the IT policy decides whether unpacked extensions may load (`ExtensionInstallAllowlist`, `ExtensionSettings`, `DeveloperToolsAvailability`).
 - Brave on this machine: `bun run install:brave` after each push to `main` builds `origin/main` and copies its `dist/` to `~/.local/share/stepcapture`, which Brave loads at launch through `--load-extension` (dotfiles `dot_config/brave-flags.conf.tmpl`). The manifest's `key` keeps the extension ID `dfbdjffmipjbpnkljiabijmhmclgmdjn` wherever the directory lives.
 
