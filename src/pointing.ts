@@ -1,6 +1,7 @@
 // Pointing at an element in the top frame, for an expected result or for an element card: a highlight follows the
 // pointer, the page receives none of the gesture that chooses the element, and Esc cancels.
 import { hideNotice, showNotice } from "./notice.ts";
+import { showOnTop, topLayerElement } from "./top-layer.ts";
 
 export type Pointing = "expect" | "copy";
 
@@ -29,9 +30,9 @@ let pointing: Pointing | null = null;
 let chosen: (pointing: Pointing, element: Element) => void = () => {};
 let gesture: { readonly x: number; readonly y: number; readonly endsAt: number } | null = null;
 
-const highlight = document.createElement("div");
-highlight.style.cssText =
-  "position:fixed;pointer-events:none;z-index:2147483647;border:2px solid #d9480f;background:rgba(217,72,15,.12);display:none";
+const highlight = topLayerElement(
+  "position:fixed;pointer-events:none;border:2px solid #d9480f;background:rgba(217,72,15,.12);display:none",
+);
 const SHIELD = `${FRAMES} { pointer-events: none !important }`;
 const shield = document.createElement("style");
 shield.textContent = SHIELD;
@@ -190,7 +191,8 @@ export function startPointing(
   pointing = next;
   chosen = onChosen;
   showNotice(PROMPTS[next], true);
-  document.documentElement.append(highlight, shield);
+  document.documentElement.append(shield);
+  showOnTop(highlight);
   shieldShadowRoots();
   globalThis.addEventListener("mousemove", onMove, true);
   globalThis.addEventListener("click", onClick, true);

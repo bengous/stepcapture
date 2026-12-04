@@ -43,6 +43,39 @@ const FRAME = `<!doctype html><html lang="fr"><head><title>Cadre</title></head><
 <script>document.querySelector('#confirm').addEventListener('click', () => { document.querySelector('#state').textContent = 'Validé'; });</script>
 </body></html>`;
 
+// The three kinds of modal that sit in the browser's top layer, above any z-index. Angular CDK's overlay as its
+// `createOverlayRef` and `GlobalPositionStrategy` build a dialog (@angular/cdk 22): a `popover="manual"` host in the
+// overlay container, shown with `showPopover()`, its backdrop inside it. A native `<dialog>` opened with `showModal()`,
+// which makes the rest of the document inert. A popover of the page.
+const MODALS = `<!doctype html><html lang="fr"><head><title>Fenêtres</title><style>
+.cdk-overlay-container { position: fixed; z-index: 1000; pointer-events: none; top: 0; left: 0; width: 100%; height: 100% }
+.cdk-overlay-popover { background: none; border: none; padding: 0; outline: 0; overflow: visible; position: fixed; pointer-events: none; width: 100%; height: 100%; inset: auto; top: 0; left: 0 }
+.cdk-overlay-popover::backdrop { display: none }
+.cdk-global-overlay-wrapper { display: flex; justify-content: center; align-items: center }
+.cdk-overlay-popover .cdk-overlay-backdrop { position: fixed; inset: 0; pointer-events: auto; background: rgba(0,0,0,.32) }
+.cdk-overlay-pane { position: relative; z-index: 1000; pointer-events: auto; display: flex }
+.mat-mdc-dialog-surface { background: #fff; padding: 20px 24px; min-width: 320px }
+dialog::backdrop { background: rgba(0,0,0,.4) }
+</style></head><body>
+<h1>Dossier 2024-118</h1>
+<button type="button" id="open-material">Supprimer…</button> <button type="button" id="open-native">Clore…</button> <button type="button" id="open-popover">Filtres</button>
+<p id="out"></p>
+<dialog id="native" aria-labelledby="native-title"><h2 id="native-title">Clore le dossier</h2><button type="button" class="act" id="in-native">Clore</button></dialog>
+<div popover id="panel" role="dialog" aria-label="Filtres"><button type="button" class="act" id="in-popover">Appliquer</button></div>
+<script>
+document.querySelector('#open-material').addEventListener('click', () => {
+  const container = document.createElement('div');
+  container.className = 'cdk-overlay-container';
+  container.innerHTML = '<div popover="manual" class="cdk-overlay-popover cdk-global-overlay-wrapper" dir="ltr"><div class="cdk-overlay-backdrop cdk-overlay-dark-backdrop cdk-overlay-backdrop-showing"></div><div id="cdk-overlay-0" class="cdk-overlay-pane mat-mdc-dialog-panel"><mat-dialog-container tabindex="-1" class="mat-mdc-dialog-container mdc-dialog cdk-dialog-container" id="mat-mdc-dialog-0" role="dialog" aria-modal="true" aria-labelledby="mat-mdc-dialog-title-0"><div class="mat-mdc-dialog-inner-container mdc-dialog__container"><div class="mat-mdc-dialog-surface mdc-dialog__surface"><h2 mat-dialog-title class="mat-mdc-dialog-title mdc-dialog__title" id="mat-mdc-dialog-title-0">Supprimer le dossier</h2><mat-dialog-actions class="mat-mdc-dialog-actions mdc-dialog__actions"><button type="button" mat-button class="act mdc-button" id="in-material">Supprimer</button></mat-dialog-actions></div></div></mat-dialog-container></div></div>';
+  document.body.append(container);
+  container.querySelector('[popover]').showPopover();
+});
+document.querySelector('#open-native').addEventListener('click', () => document.querySelector('#native').showModal());
+document.querySelector('#open-popover').addEventListener('click', () => document.querySelector('#panel').showPopover());
+document.addEventListener('click', (event) => { if (event.target.matches('.act')) document.querySelector('#out').textContent += event.target.textContent; });
+</script>
+</body></html>`;
+
 const server = Bun.serve({
   port: 0,
   fetch(request) {
@@ -51,7 +84,8 @@ const server = Bun.serve({
     if (pathname === "/refused") {
       headers["permissions-policy"] = "clipboard-write=()";
     }
-    return new Response(pathname === "/frame" ? FRAME : PAGE, { headers });
+    const pages: Readonly<Record<string, string>> = { "/frame": FRAME, "/modals": MODALS };
+    return new Response(pages[pathname] ?? PAGE, { headers });
   },
 });
 const port = server.port ?? 0;
@@ -218,6 +252,42 @@ function pixelsOf(dataUrl: string | null): Promise<Pixels | null> {
       highlight: [...HIGHLIGHT_RGB],
     },
   );
+}
+
+/** What the page shows in `box`, as pixels of the notice's, the outline's and the highlight's colours. */
+async function shownIn(box: {
+  readonly x: number;
+  readonly y: number;
+  readonly width: number;
+  readonly height: number;
+}): Promise<Pixels | null> {
+  const png = await page.screenshot({ clip: box });
+  return pixelsOf(`data:image/png;base64,${png.toString("base64")}`);
+}
+
+/** How many pixels of the highlight's colour show over the element once the pointer is on it. */
+async function highlightOver(selector: string): Promise<number> {
+  const { x, y } = await centreOf(selector);
+  await page.mouse.move(x, y);
+  await Bun.sleep(100);
+  const box = await page.locator(selector).boundingBox();
+  // The highlight's border lies outside the element's box.
+  const around =
+    box === null
+      ? null
+      : { x: box.x - 4, y: box.y - 4, width: box.width + 8, height: box.height + 8 };
+  return around === null ? 0 : ((await shownIn(around))?.highlight ?? 0);
+}
+
+/** How many pixels of the notice's colour show where the notice is. */
+async function noticeShown(): Promise<number> {
+  const box = await page.evaluate(() => {
+    const shown = document.querySelector("[data-stepcapture-notice]")?.getBoundingClientRect();
+    return shown === undefined
+      ? null
+      : { x: shown.x, y: shown.y, width: shown.width, height: shown.height };
+  });
+  return box === null ? 0 : ((await shownIn(box))?.notice ?? 0);
 }
 
 const notice = (): Promise<string> =>
@@ -553,6 +623,76 @@ try {
     stepPixels !== null && stepPixels.notice === 0,
     `${JSON.stringify(stepPixels)} ${JSON.stringify((await session())?.steps.slice(-2).map(({ kind, shot, shotError }) => ({ kind, shot, shotError })))}`,
   );
+
+  const modals = [
+    {
+      kind: "an Angular Material dialog, a popover of the CDK overlay",
+      opener: "#open-material",
+      inside: "#in-material",
+      name: "Supprimer",
+      dialog: '- in dialog "Supprimer le dossier"',
+    },
+    {
+      kind: "a native modal dialog",
+      opener: "#open-native",
+      inside: "#in-native",
+      name: "Clore",
+      dialog: '- in dialog "Clore le dossier"',
+    },
+    {
+      kind: "a popover",
+      opener: "#open-popover",
+      inside: "#in-popover",
+      name: "Appliquer",
+      dialog: '- in dialog "Filtres"',
+    },
+  ] as const;
+  for (const modal of modals) {
+    await page.goto(`${origin}/modals`);
+    await page.click(modal.opener);
+    await page.locator(modal.inside).waitFor();
+    await clickOn(modal.inside);
+    const recorded = await poll(async () => {
+      const last = (await session())?.steps.at(-1);
+      return last?.kind === "click" && last.target.description.name === modal.name ? last : null;
+    });
+    check(
+      `a click inside ${modal.kind} is recorded as a step in its dialog`,
+      recorded?.target.context[0]?.kind === "dialog",
+      JSON.stringify(recorded?.target.context),
+    );
+    const clicked = await page.textContent("#out");
+    await page.evaluate(() => navigator.clipboard.writeText("modal"));
+    await pointToCopy();
+    const copyLit = await highlightOver(modal.inside);
+    const prompted = await noticeShown();
+    await clickOn(modal.inside);
+    const modalCard = await clipboardOnce(({ text: card }) =>
+      card.startsWith(`## Element: button "${modal.name}"`),
+    );
+    check(
+      `the highlight and the prompt show above ${modal.kind}`,
+      copyLit > 200 && prompted > 1000,
+      `highlight ${String(copyLit)} px, notice ${String(prompted)} px`,
+    );
+    check(
+      `the copy pointing chooses an element inside ${modal.kind}, which gets no click`,
+      modalCard?.text.includes(`\n${modal.dialog}\n`) === true &&
+        (await page.textContent("#out")) === clicked,
+      `${String(modalCard?.text)}\n#out: ${String(await page.textContent("#out"))}`,
+    );
+    await Bun.sleep(800);
+    await tellTop({ type: "pick" });
+    const expectLit = await highlightOver(modal.inside);
+    await clickOn(modal.inside);
+    const asked = `Résultat attendu pour ${modal.name} :`;
+    await poll(() => Promise.resolve(dialogs.at(-1) === asked ? true : null), 30);
+    check(
+      `the expected-result pointing shows its highlight above ${modal.kind} and asks about the element in it`,
+      expectLit > 200 && dialogs.at(-1) === asked,
+      `highlight ${String(expectLit)} px; ${JSON.stringify(dialogs.at(-1))}`,
+    );
+  }
 
   const other = await context.newPage();
   await other.goto(`${origin}/page`);
