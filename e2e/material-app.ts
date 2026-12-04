@@ -202,6 +202,48 @@ wireSelect(document.querySelector('#mat-select-1'), ${JSON.stringify(`<div role=
 document.querySelectorAll('.people mat-select').forEach((one) => wireSelect(one, ${JSON.stringify(`<div role="listbox" tabindex="-1" id="PANEL" class="mat-mdc-select-panel mdc-menu-surface mdc-menu-surface--open" aria-multiselectable="false" aria-label="Rôle">${options(["Gestionnaire", "Lecteur", "Juriste"], 6)}</div>`)}.replace('PANEL', one.id + '-panel'), () => { const box = connectedBox(); container().append(box); return box; }));
 </script>`;
 
+// A sign-in form as Angular renders it in a development build (Angular 19 and earlier by default, later ones with
+// `provideNgReflectAttributes()`): each directive input bound on an element mirrored as `ng-reflect-<input>`, `ngModel`
+// as `ng-reflect-model`, its value cut to 30 characters, on the field and on the host of a component that wraps a field,
+// as a development build of an Angular Material form writes them. A button shows the password and another the PIN, as
+// a Material sign-in form does by binding the field's type; radio buttons state their values; a remark is typed in an
+// editable element.
+export const SIGN_IN = `<!doctype html><html lang="fr"><head><title>Connexion</title>${STYLE}</head><body>
+<header>Gestion des dossiers · Connexion</header>
+<main><div class="card"><h6>Connexion</h6><form novalidate class="ng-untouched ng-pristine ng-valid">
+  ${formField("mat-mdc-form-field-label-0", "Nom d'utilisateur", `<input matinput id="mat-input-0" name="username" ng-reflect-name="username" ng-reflect-model="" class="mat-mdc-input-element mat-mdc-form-field-input-control mdc-text-field__input">`, "mat-input-0")}
+  ${formField("mat-mdc-form-field-label-1", "Mot de passe", `<input matinput id="mat-input-1" type="password" name="password" ng-reflect-name="password" ng-reflect-type="password" ng-reflect-model="" class="mat-mdc-input-element mat-mdc-form-field-input-control mdc-text-field__input">`, "mat-input-1")}
+  <button type="button" mat-icon-button data-shows="#mat-input-1" aria-label="Afficher le mot de passe" aria-pressed="false">👁</button>
+  <app-pin-field ng-reflect-name="pin" ng-reflect-model=""><input type="password" aria-label="Code PIN" class="pin"></app-pin-field>
+  <button type="button" mat-icon-button data-shows=".pin" aria-label="Afficher le code PIN" aria-pressed="false">👁</button>
+  <fieldset><legend>Profil</legend><label><input type="radio" name="profil" value="gestionnaire"> Gestionnaire</label> <label><input type="radio" name="profil" value="lecteur"> Lecteur</label></fieldset>
+  <div class="actions"><div contenteditable="true" role="textbox" aria-label="Remarque" class="remark"></div>
+  <button type="submit" mat-flat-button>Se connecter</button> <span id="state" role="status"></span></div>
+</form></div></main>
+<script>
+const reflected = (value) => value.slice(0, 30);
+for (const input of document.querySelectorAll('[ng-reflect-model] > input, input[ng-reflect-model]')) {
+  const host = input.hasAttribute('ng-reflect-model') ? input : input.parentElement;
+  input.addEventListener('input', () => host.setAttribute('ng-reflect-model', reflected(input.value)));
+}
+for (const button of document.querySelectorAll('[data-shows]')) {
+  button.addEventListener('click', () => {
+    const field = document.querySelector(button.dataset.shows);
+    const type = field.type === 'password' ? 'text' : 'password';
+    field.type = type;
+    if (field.hasAttribute('ng-reflect-type')) {
+      field.setAttribute('ng-reflect-type', type);
+    }
+    button.setAttribute('aria-pressed', String(type === 'text'));
+  });
+}
+document.querySelector('form').addEventListener('submit', (event) => {
+  event.preventDefault();
+  document.querySelector('#state').textContent = 'Connecté';
+});
+</script>
+</body></html>`;
+
 export const DOSSIER = `<!doctype html><html lang="fr"><head><title>Dossier</title>${STYLE}</head><body>
 <header>Gestion des dossiers · Dossier 2024-118</header>
 <main>

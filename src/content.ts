@@ -5,6 +5,7 @@ import { cardSavedNotice } from "./card-saved.ts";
 import { copyCard, failed } from "./copy-card.ts";
 import { descriptionOf } from "./describe.ts";
 import { targetOf } from "./element.ts";
+import { isPasswordField, rememberPassword } from "./mask.ts";
 import type { PageMessage } from "./messages.ts";
 import { hideNotice, showNotice } from "./notice.ts";
 import { currentPointing, pointingNow, startPointing, stopPointing } from "./pointing.ts";
@@ -116,6 +117,11 @@ function elementOf(node: EventTarget | null): Element | null {
 }
 
 function onInput(event: Event): void {
+  // A field in a shadow root, which `passwordsShown` does not watch, is remembered as it is typed in.
+  const typed = elementOf(event.composedPath()[0] ?? null);
+  if (typed !== null && isPasswordField(typed)) {
+    rememberPassword(typed);
+  }
   const element = elementOf(event.target);
   if (recording && element !== null && isTyped(element)) {
     typing = element;
@@ -181,13 +187,28 @@ function onChosen(pointing: Pointing, element: Element): void {
     copyCard(element, count, copyMasks ?? true).catch(failed);
     return;
   }
-  const { name, text, tag } = descriptionOf(element);
+  const { name, text, tag } = descriptionOf(element, maskValues);
   // oxlint-disable-next-line no-alert -- the page's own prompt is the one input that works on any site without injecting UI
   const note = globalThis.prompt(`Résultat attendu pour ${name || text.slice(0, 60) || tag} :`);
   if (note !== null && note.trim() !== "") {
     send("expect", element, note.trim());
   }
 }
+
+// A "show password" button turns the field into one of type `text`: what was a password field stays one, in a step
+// or a card, recording or not.
+const passwordsShown = new MutationObserver((changes) => {
+  for (const { target, oldValue } of changes) {
+    if (target instanceof HTMLInputElement && oldValue?.toLowerCase() === "password") {
+      rememberPassword(target);
+    }
+  }
+});
+passwordsShown.observe(document, {
+  subtree: true,
+  attributeFilter: ["type"],
+  attributeOldValue: true,
+});
 
 globalThis.addEventListener("click", onClick, true);
 globalThis.addEventListener("change", onChange, true);

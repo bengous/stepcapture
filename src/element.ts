@@ -1,17 +1,20 @@
 import { aroundOf } from "./around.ts";
 import { contextOf } from "./context.ts";
 import type { Context } from "./context.ts";
-import {
-  attributesOf,
-  descriptionOf,
-  isInjected,
-  isPasswordInput,
-  MASK,
-  quoted,
-} from "./describe.ts";
+import { descriptionOf, isInjected, quoted, shownAttributesOf } from "./describe.ts";
 import type { Description } from "./describe.ts";
 import { rankXPaths, xpathCandidates } from "./locators.ts";
 import type { CountXPath, LabelMode, LocatorFacts, RankedXPath, Scope } from "./locators.ts";
+import {
+  isEditable,
+  isPasswordField,
+  MASK,
+  maskTypedText,
+  passwordHolders,
+  shownContentOf,
+  shownEchoes,
+  typedTextAround,
+} from "./mask.ts";
 
 export interface Block {
   readonly container: string;
@@ -35,15 +38,11 @@ export interface Target {
 }
 
 export const BLOCK_LIMIT = 2000;
-export { MASK } from "./describe.ts";
+export { MASK } from "./mask.ts";
 const ATTRIBUTE_LIMIT = 80;
 const SCOPE_DEPTH = 6;
 const DROPPED = "script, style, noscript, template, link, meta";
 const SCOPE_HEADINGS: ReadonlySet<string> = new Set(["h1", "h2", "h3", "h4", "h5", "h6", "legend"]);
-
-function isPassword(element: Element): boolean {
-  return element instanceof HTMLInputElement && element.type === "password";
-}
 
 /** The element's value as the tester left it: a password is masked, a select gives its chosen options' text. */
 export function valueOf(element: Element, maskValues: boolean): string | null {
@@ -58,14 +57,23 @@ export function valueOf(element: Element, maskValues: boolean): string | null {
     return null;
   }
   if (element instanceof HTMLInputElement || element instanceof HTMLTextAreaElement) {
-    return isPassword(element) || maskValues ? MASK : element.value;
+    return isPasswordField(element) || maskValues ? MASK : element.value;
   }
   return null;
 }
 
+/**
+ * What a structure around the target shows of a field in it: its value as the step keeps it; of an editable element,
+ * its text masked with the mask, else `null`, for it reads as the text it is.
+ */
+function keptValueOf(field: Element, maskValues: boolean): string | null {
+  const value = valueOf(field, maskValues);
+  return value === null && maskValues && isEditable(field) ? shownContentOf(field, true) : value;
+}
+
 export function stateOf(element: Element, maskValues: boolean): ElementState {
   return {
-    text: quoted(element.textContent).slice(0, 200),
+    text: quoted(shownContentOf(element, maskValues)).slice(0, 200),
     value: valueOf(element, maskValues),
     checked:
       element instanceof HTMLInputElement &&
@@ -136,15 +144,19 @@ function labelledByOf(element: Element): LocatorFacts["labelledBy"] {
   return null;
 }
 
-export function locatorFacts(element: Element, description: Description): LocatorFacts {
+export function locatorFacts(
+  element: Element,
+  description: Description,
+  maskValues: boolean,
+): LocatorFacts {
   return {
     tag: element.localName,
-    attributes: attributesOf(element),
+    attributes: shownAttributesOf(element, maskValues),
     role: description.role,
     label: description.label,
     labelMode: labelModeOf(element),
     labelledBy: labelledByOf(element),
-    text: quoted(element.textContent),
+    text: quoted(shownContentOf(element, maskValues)),
     leaf: element.childElementCount === 0,
     scope: scopeOf(element),
     around: aroundOf(element),
@@ -169,11 +181,12 @@ function sameNodeIn(copy: Element, element: Element, marked: Element): Element {
   return target;
 }
 
-function cleanAttributes(node: Element): void {
+function cleanAttributes(node: Element, maskValues: boolean, secret: boolean): void {
+  const shown = shownEchoes(node, maskValues, secret);
   for (const { name, value } of Array.from(node.attributes)) {
     if (name === "style" || name.startsWith("on") || isInjected(name)) {
       node.removeAttribute(name);
-    } else if (name === "value" && isPasswordInput(node.localName, attributesOf(node))) {
+    } else if (shown([name, value]) !== value) {
       node.setAttribute(name, MASK);
     } else if (value.length > ATTRIBUTE_LIMIT) {
       node.setAttribute(name, `${value.slice(0, ATTRIBUTE_LIMIT)}…`);
@@ -182,14 +195,24 @@ function cleanAttributes(node: Element): void {
 }
 
 /**
- * A copy of `element` an agent can read: no scripts, styles, SVG drawing or handlers, long values cut, passwords out.
- * The node `marked` inside it, when given, carries `data-stepcapture-target`.
+ * A copy of `element` an agent can read: no scripts, styles, SVG drawing or handlers, long values cut, what repeats a
+ * password masked, and with `maskValues` what repeats any typed value and the text typed in a text area or an editable
+ * element. The node `marked` inside it, when given, carries `data-stepcapture-target`.
  */
-export function cleanedHtml(element: Element, marked: Element | null): string {
+export function cleanedHtml(element: Element, marked: Element | null, maskValues: boolean): string {
   const copy = element.cloneNode(true);
   if (!(copy instanceof Element)) {
     throw new TypeError("An element cloned to something else.");
   }
+  // What the page knows of a node and its copy does not: a password field the page now shows, a shadow root.
+  const holders = passwordHolders(element);
+  const copies = [copy, ...copy.querySelectorAll("*")];
+  const secrets = new Set(
+    [element, ...element.querySelectorAll("*")].flatMap((node, index) => {
+      const twin = copies[index];
+      return holders.has(node) && twin !== undefined ? [twin] : [];
+    }),
+  );
   if (marked !== null) {
     sameNodeIn(copy, element, marked).setAttribute("data-stepcapture-target", "");
   }
@@ -202,15 +225,18 @@ export function cleanedHtml(element: Element, marked: Element | null): string {
     svg.replaceChildren();
   }
   for (const node of [copy, ...copy.querySelectorAll("*")]) {
-    cleanAttributes(node);
+    cleanAttributes(node, maskValues, secrets.has(node));
+  }
+  if (maskValues) {
+    maskTypedText(copy, typedTextAround(element) !== null);
   }
   return copy.outerHTML.replaceAll(/>\s+</gu, "><").replaceAll(/\s{2,}/gu, " ");
 }
 
 /** The largest ancestor of `element` whose cleaned HTML fits the limit, with `element` marked inside it. */
-export function contextBlock(element: Element): Block {
+export function contextBlock(element: Element, maskValues: boolean): Block {
   let container = element;
-  let html = cleanedHtml(element, element);
+  let html = cleanedHtml(element, element, maskValues);
   for (
     let parent = element.parentElement;
     parent !== null && parent.localName !== "body" && parent.localName !== "html";
@@ -219,7 +245,7 @@ export function contextBlock(element: Element): Block {
     if (parent.outerHTML.length > BLOCK_LIMIT * 10) {
       break;
     }
-    const wider = cleanedHtml(parent, element);
+    const wider = cleanedHtml(parent, element, maskValues);
     if (wider.length > BLOCK_LIMIT) {
       break;
     }
@@ -229,16 +255,16 @@ export function contextBlock(element: Element): Block {
   if (html.length > BLOCK_LIMIT) {
     html = `${html.slice(0, BLOCK_LIMIT)}…`;
   }
-  return { container: descriptionOf(container).openingTag, html };
+  return { container: descriptionOf(container, maskValues).openingTag, html };
 }
 
 export function targetOf(element: Element, count: CountXPath, maskValues: boolean): Target {
-  const description = descriptionOf(element);
+  const description = descriptionOf(element, maskValues);
   return {
     description,
-    xpaths: rankXPaths(xpathCandidates(locatorFacts(element, description)), count),
-    block: contextBlock(element),
-    context: contextOf(element, (field) => valueOf(field, maskValues)),
+    xpaths: rankXPaths(xpathCandidates(locatorFacts(element, description, maskValues)), count),
+    block: contextBlock(element, maskValues),
+    context: contextOf(element, (field) => keptValueOf(field, maskValues)),
     state: stateOf(element, maskValues),
   };
 }

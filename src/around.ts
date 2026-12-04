@@ -3,6 +3,7 @@
 import { quoted, textOf } from "./describe.ts";
 import { isItem, roleAt } from "./list.ts";
 import type { Around } from "./locators.ts";
+import { typedTextAround } from "./mask.ts";
 
 const AROUND_DEPTH = 64;
 const TEXT_LIMIT = 80;
@@ -21,6 +22,10 @@ const fits = (text: string): boolean => text !== "" && Array.from(text).length <
 
 /** The longest text of the item outside `element`, in one text node, so that it is a part of the item's own text. */
 function itemAround(item: Element, element: Element): Around | null {
+  // An item of an editable element, a bullet in a rich text editor, is typed text as a field's value is.
+  if (typedTextAround(item) !== null) {
+    return null;
+  }
   const walker = item.ownerDocument.createTreeWalker(item, NodeFilter.SHOW_TEXT);
   let best = "";
   for (let seen = 0; walker.nextNode() !== null && seen < TEXT_NODES; seen += 1) {

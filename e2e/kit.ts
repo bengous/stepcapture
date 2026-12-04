@@ -9,7 +9,7 @@ import type { BrowserContext, Worker } from "playwright";
 import { z } from "zod";
 
 import { readZip } from "../scripts/read-zip.ts";
-import { DOSSIER } from "./material-app.ts";
+import { DOSSIER, SIGN_IN } from "./material-app.ts";
 
 const BrowserVersion = z.object({ webSocketDebuggerUrl: z.string() });
 const Targets = z.array(z.object({ url: z.string(), webSocketDebuggerUrl: z.string().optional() }));
@@ -125,6 +125,7 @@ const PAGES: ReadonlyMap<string, string> = new Map([
   ["/controls", CONTROLS],
   ["/dossier", DOSSIER],
   ["/shadow", SHADOW],
+  ["/sign-in", SIGN_IN],
 ]);
 
 const EXTENSION = join(import.meta.dir, "../dist");

@@ -1,6 +1,10 @@
 import { cut, quoted } from "./describe.ts";
+import { isEditable, typedTextAround } from "./mask.ts";
 
-/** A field's value as the step keeps it, masked or not; `null` for a field without one. */
+/**
+ * A field's value as the step keeps it, masked or not; `null` for a field without one. An editable element is asked
+ * too: its text when masked, else `null`, and it reads as the text it is.
+ */
 export type FieldValue = (field: Element) => string | null;
 
 export type LeftOut = (element: Element) => boolean;
@@ -63,9 +67,12 @@ function shownText(node: Node, fieldValue: FieldValue | null, leftOut: LeftOut |
   if (node.localName === "br") {
     return " ";
   }
-  const own = node.matches(FIELDS)
-    ? fieldText(node, fieldValue)
-    : [...node.childNodes].map((child) => shownText(child, fieldValue, leftOut)).join("");
+  const typed = fieldValue !== null && isEditable(node) ? fieldValue(node) : null;
+  const own =
+    typed ??
+    (node.matches(FIELDS)
+      ? fieldText(node, fieldValue)
+      : [...node.childNodes].map((child) => shownText(child, fieldValue, leftOut)).join(""));
   const inline = style === null || style.display === "inline" || style.display === "contents";
   return inline ? own : ` ${own} `;
 }
@@ -75,7 +82,10 @@ export function shownTextOf(
   fieldValue: FieldValue | null,
   leftOut: LeftOut | null = null,
 ): string {
-  return cut(quoted(shownText(element, fieldValue, leftOut)), SHOWN_TEXT_LIMIT);
+  // A part of an editable element, a paragraph or a list item of it, is typed text as the whole is.
+  const around = fieldValue === null ? null : typedTextAround(element);
+  const typed = around === null || around === element ? null : fieldValue?.(around);
+  return typed ?? cut(quoted(shownText(element, fieldValue, leftOut)), SHOWN_TEXT_LIMIT);
 }
 
 export function captionOf(table: Element): string {
