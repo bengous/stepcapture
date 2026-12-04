@@ -1,6 +1,6 @@
-import { PICK_COMMAND } from "./commands.ts";
+import { COPY_COMMAND, PICK_COMMAND } from "./commands.ts";
 
-const VERSION = "0.6.0";
+const VERSION = "0.7.0";
 
 /** What the build derives from the service worker's code (`scripts/worker-file.ts`). */
 export interface WorkerBuild {
@@ -40,6 +40,10 @@ export function manifestFor(worker: WorkerBuild): chrome.runtime.ManifestV3 {
       [PICK_COMMAND]: {
         suggested_key: { default: "Alt+Shift+E" },
         description: "Point at an element and write the expected result",
+      },
+      [COPY_COMMAND]: {
+        suggested_key: { default: "Alt+Shift+F" },
+        description: "Point at an element and copy its card for a conversation",
       },
     },
     content_security_policy: {

@@ -1,9 +1,12 @@
 import { prettifyError } from "zod";
 
-import { PICK_COMMAND } from "./commands.ts";
+import { cardMasks, renderCard, saveCard } from "./element-card.ts";
 import { build, exportSession } from "./export.ts";
 import { RequestSchema } from "./messages.ts";
-import type { Answer, PageMessage, Replies, Request, RequestOf, RequestType } from "./messages.ts";
+import type { Answer, Replies, Request, RequestType } from "./messages.ts";
+import { copyInActiveTab, runShortcut, tellPage } from "./run-command.ts";
+import { fromExtensionPage, isPageRequest } from "./senders.ts";
+import type { PageRequest } from "./senders.ts";
 import type { NavigationDraft, Session, StepDraft } from "./session.ts";
 import { loadSettings, readSettings, saveSettings } from "./settings.ts";
 import { captureFor, stored } from "./shots.ts";
@@ -20,12 +23,6 @@ function serial<T>(task: () => Promise<T>): Promise<T> {
 
 const messageOf = (error: unknown): string =>
   error instanceof Error ? error.message : String(error);
-
-async function tellPage(tabId: number, message: PageMessage, frameId?: number): Promise<void> {
-  await (frameId === undefined
-    ? chrome.tabs.sendMessage<PageMessage>(tabId, message)
-    : chrome.tabs.sendMessage<PageMessage>(tabId, message, { frameId }));
-}
 
 async function broadcast(session: Session, recording: boolean): Promise<void> {
   await tellPage(session.tabId, {
@@ -190,9 +187,9 @@ function done<K extends RequestType>(_type: K, result: Replies[K]): Answer<K> {
   return { ok: true, result };
 }
 
-/** What the recorder of a page asks: only the frames of the recorded tab are heard. */
+/** What the recorder of a page asks: only the frames of the recorded tab are heard; a card, only a top frame. */
 async function handlePage(
-  message: RequestOf<"status" | "step">,
+  message: PageRequest,
   sender: chrome.runtime.MessageSender,
 ): Promise<Answer<RequestType>> {
   const { tab } = sender;
@@ -205,8 +202,12 @@ async function handlePage(
   switch (message.type) {
     case "status": {
       const recording = heard && session.recording;
-      return done(message.type, { recording, maskValues: session?.maskValues === true });
+      return done(message.type, { recording, maskValues: await cardMasks(session) });
     }
+    case "card":
+      return done(message.type, await renderCard(message.card, message.box, sender));
+    case "save-card":
+      return done(message.type, await saveCard(message, sender));
     case "step": {
       if (heard && session.recording && capturing !== null) {
         await addStep(message.step, capturing);
@@ -220,14 +221,9 @@ async function handlePage(
   }
 }
 
-/** The popup or the settings page: a content script shares the extension's id but sends from the page's URL. */
-function fromExtensionPage(sender: chrome.runtime.MessageSender): boolean {
-  return sender.url?.startsWith(chrome.runtime.getURL("")) === true;
-}
-
 /** What the popup and the settings page ask. */
 async function handleExtensionPage(
-  message: Exclude<Request, RequestOf<"status" | "step">>,
+  message: Exclude<Request, PageRequest>,
 ): Promise<Answer<RequestType>> {
   switch (message.type) {
     case "start": {
@@ -246,6 +242,8 @@ async function handleExtensionPage(
       await pick();
       return done(message.type, null);
     }
+    case "copy":
+      return done(message.type, await copyInActiveTab());
     case "delete": {
       await deleteStep(message.index);
       return done(message.type, null);
@@ -275,7 +273,7 @@ async function handle(
   message: Request,
   sender: chrome.runtime.MessageSender,
 ): Promise<Answer<RequestType>> {
-  if (message.type === "status" || message.type === "step") {
+  if (isPageRequest(message)) {
     return handlePage(message, sender);
   }
   if (!fromExtensionPage(sender)) {
@@ -323,11 +321,9 @@ chrome.tabs.onRemoved.addListener(endWhenTabGone);
 chrome.runtime.onStartup.addListener(endWhenTabGone);
 
 chrome.commands.onCommand.addListener((command) => {
-  if (command === PICK_COMMAND) {
-    pick().catch((error: unknown) => {
-      console.warn("stepcapture:", error);
-    });
-  }
+  runShortcut(command, { recording: endIfTabGone, pick }).catch((error: unknown) => {
+    console.warn("stepcapture:", error);
+  });
 });
 
 // The CSP refuses an evaluated string without stopping the caller, which may catch the error and go on (zod does,

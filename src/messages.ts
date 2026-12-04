@@ -2,10 +2,24 @@
 // The service worker checks a request against `RequestSchema` before acting on it: a page's process sends them too.
 
 import type { Settings, SettingsRead } from "./defaults.ts";
-import { StepDraftSchema } from "./session.ts";
+import { StepDraftSchema, TargetSchema } from "./session.ts";
 import type { Immutable, Session, ShotKey } from "./session.ts";
 import { SettingsSchema } from "./settings.ts";
 import { z } from "./zod.ts";
+
+/** One element described for a conversation, outside any recording: the element card. */
+const CardSchema = z.object({ url: z.string(), title: z.string(), target: TargetSchema });
+export type Card = Immutable<z.infer<typeof CardSchema>>;
+
+/** Where the element sits in the viewport, in CSS pixels, to crop the screenshot on it. */
+const BoxSchema = z.object({
+  left: z.number(),
+  top: z.number(),
+  width: z.number(),
+  height: z.number(),
+  viewportWidth: z.number().positive(),
+});
+export type Box = z.infer<typeof BoxSchema>;
 
 export const RequestSchema = z.discriminatedUnion("type", [
   z.object({ type: z.literal("status") }),
@@ -19,6 +33,14 @@ export const RequestSchema = z.discriminatedUnion("type", [
   z.object({ type: z.literal("build") }),
   z.object({ type: z.literal("export") }),
   z.object({ type: z.literal("clear") }),
+  z.object({ type: z.literal("copy") }),
+  z.object({ type: z.literal("card"), card: CardSchema, box: BoxSchema }),
+  z.object({
+    type: z.literal("save-card"),
+    card: CardSchema,
+    image: z.templateLiteral(["data:image/png;base64,", z.string()]).nullable(),
+    imageError: z.string().nullable(),
+  }),
   z.object({ type: z.literal("getSettings") }),
   z.object({
     type: z.literal("saveSettings"),
@@ -47,9 +69,18 @@ export interface Replies {
   readonly build: { readonly folder: string; readonly files: readonly ExportFile[] };
   readonly export: { readonly folder: string; readonly count: number };
   readonly clear: null;
+  /** The card as text, and the screenshot around the element as a PNG data URL, or why there is none. */
+  readonly card: { readonly text: string } & CardImage;
+  readonly copy: null;
+  readonly "save-card": { readonly folder: string };
   readonly getSettings: SettingsRead;
   readonly saveSettings: Settings;
 }
+
+export type PngDataUrl = `data:image/png;base64,${string}`;
+export type CardImage =
+  | { readonly image: PngDataUrl; readonly imageError: null }
+  | { readonly image: null; readonly imageError: string };
 
 export type Answer<K extends RequestType> =
   | { readonly ok: true; readonly result: Replies[K] }
@@ -58,7 +89,8 @@ export type Answer<K extends RequestType> =
 /** What the service worker tells the recorder of a page. */
 export type PageMessage =
   | { readonly type: "state"; readonly recording: boolean; readonly maskValues: boolean }
-  | { readonly type: "pick" };
+  | { readonly type: "pick" }
+  | { readonly type: "copy" };
 
 /** What `chrome.storage.local` holds: the recording, and one data URL per screenshot. */
 export type StoredShots = Record<ShotKey, string>;

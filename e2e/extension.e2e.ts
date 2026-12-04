@@ -337,6 +337,7 @@ try {
   );
 
   await popup.open();
+  await popup.waitText("#summary", (text) => text.includes("étape"));
   const listed = Number(await popup.run(`document.querySelectorAll('#steps li').length`));
   check(
     "the popup lists every step",
@@ -615,6 +616,7 @@ try {
 
   await app.bringToFront();
   await popup.open();
+  await popup.waitText("#summary", (text) => text.includes("étape"));
   await popup.run(`document.querySelector('#steps li:last-child button').click(), 1`);
   await popup.waitText("#summary", (text) => text.includes(`${String(total)} étapes`));
   await popup.click("#export");

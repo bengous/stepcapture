@@ -1,5 +1,5 @@
 import { ask } from "./ask.ts";
-import { PICK_COMMAND } from "./commands.ts";
+import { COPY_COMMAND, PICK_COMMAND } from "./commands.ts";
 import { DEFAULT_SETTINGS } from "./defaults.ts";
 import type { ImageFormat, Settings, SettingsRead } from "./defaults.ts";
 import { checkFolder } from "./folder.ts";
@@ -26,6 +26,7 @@ const shortcuts = find("#shortcuts", HTMLDivElement);
 const COMMAND_LABELS: ReadonlyMap<string, string> = new Map([
   ["_execute_action", "Ouvrir Stepcapture"],
   [PICK_COMMAND, "Pointer un résultat attendu"],
+  [COPY_COMMAND, "Capturer un élément"],
 ]);
 
 const messageOf = (error: unknown): string =>

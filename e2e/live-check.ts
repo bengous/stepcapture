@@ -265,6 +265,80 @@ try {
     `${String(images.length)} images`,
   );
 
+  await page.goto(`${origin}/done`);
+  await sleep(1500);
+  let copyPresses = 0;
+  while (copyPresses < 3 && !(await picking())) {
+    await shortcut("f");
+    copyPresses += 1;
+    await sleep(800);
+  }
+  check(
+    "Alt+Shift+F starts pointing",
+    await picking(),
+    `${String(copyPresses)} press(es), ${JSON.stringify(await worker.evaluate(() => chrome.commands.getAll()))}`,
+  );
+  await clickOn(corner, page.getByRole("button", { name: "Archiver" }).nth(1));
+  let types = "";
+  for (let attempt = 0; attempt < 30 && !types.includes("image/png"); attempt += 1) {
+    await sleep(200);
+    types = await $`bash -c ${'eval "$(agentws env)"; wl-paste -l'}`.nothrow().text();
+  }
+  const pasted = await $`bash -c ${'eval "$(agentws env)"; wl-paste -t text/plain'}`
+    .nothrow()
+    .text();
+  check(
+    "the system clipboard holds the card as text and as an image",
+    types.includes("image/png") && types.includes("text/plain"),
+    types.split("\n").join(" "),
+  );
+  check(
+    "the pasted text is the card of the clicked cell's button, in its table row",
+    pasted.startsWith('## Element: button "Archiver"') &&
+      pasted.includes('- in table "Dossiers en cours", row 2 of 3, column "Actions"'),
+    pasted.split("\n").slice(0, 6).join(" | "),
+  );
+
+  const icon = () =>
+    worker.evaluate(async () => {
+      const [tab] = await chrome.tabs.query({ active: true, lastFocusedWindow: true });
+      return {
+        badge: await chrome.action.getBadgeText({ tabId: tab?.id }),
+        title: await chrome.action.getTitle({ tabId: tab?.id }),
+      };
+    });
+  const warnedAfter = async (letter: string): Promise<{ badge: string; title: string }> => {
+    await worker.evaluate(async () => {
+      const [tab] = await chrome.tabs.query({ active: true, lastFocusedWindow: true });
+      await chrome.action.setBadgeText({ tabId: tab?.id, text: "" });
+    });
+    let shown = await icon();
+    for (let press = 0; press < 3 && shown.badge !== "!"; press += 1) {
+      await shortcut(letter);
+      for (let read = 0; read < 10 && shown.badge !== "!"; read += 1) {
+        await sleep(200);
+        shown = await icon();
+      }
+    }
+    return shown;
+  };
+
+  const noRecording = await warnedAfter("e");
+  check(
+    "Alt+Shift+E with no recording says so on the icon",
+    noRecording.badge === "!" && noRecording.title.includes("aucun enregistrement"),
+    noRecording.title,
+  );
+
+  await page.goto("about:blank");
+  await sleep(500);
+  const unreachable = await warnedAfter("f");
+  check(
+    "Alt+Shift+F on a page without the recorder says so on the icon",
+    unreachable.badge === "!" && unreachable.title.includes("n'accepte pas"),
+    unreachable.title,
+  );
+
   const kept = await mkdtemp(join(tmpdir(), "stepcapture-live-export-"));
   await mkdir(kept, { recursive: true });
   await rename(folder, join(kept, "export"));

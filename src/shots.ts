@@ -1,4 +1,5 @@
 // The screenshot of each step, taken of the recorded tab by the service worker.
+import { redrawn } from "./canvas.ts";
 import type { StoredShots } from "./messages.ts";
 import type { Shot, ShotKey, StepDraft } from "./session.ts";
 import { loadSettings } from "./settings.ts";
@@ -25,7 +26,7 @@ async function slot(): Promise<void> {
 type Tab = Pick<chrome.tabs.Tab, "windowId" | "active">;
 
 /** A capture during a repaint can fail with "image readback failed": it is tried once more. */
-function capture(tab: Tab): Promise<string> {
+export function capture(tab: Tab): Promise<string> {
   const once = async (): Promise<string> => {
     if (!tab.active) {
       throw new Error("the recorded tab was not the visible one");
@@ -36,28 +37,9 @@ function capture(tab: Tab): Promise<string> {
   return once().catch(once);
 }
 
-function base64Of(bytes: Uint8Array): string {
-  const chunks: string[] = [];
-  for (let at = 0; at < bytes.length; at += 0x80_00) {
-    chunks.push(String.fromCodePoint(...bytes.subarray(at, at + 0x80_00)));
-  }
-  return btoa(chunks.join(""));
-}
-
 /** A PNG capture as a JPEG data URL. */
-async function jpegOf(png: string): Promise<string> {
-  const binary = atob(png.slice(png.indexOf(",") + 1));
-  const bytes = Uint8Array.from(binary, (char) => char.codePointAt(0) ?? 0);
-  const bitmap = await createImageBitmap(new Blob([bytes], { type: "image/png" }));
-  const canvas = new OffscreenCanvas(bitmap.width, bitmap.height);
-  const context = canvas.getContext("2d");
-  if (context === null) {
-    throw new Error("no 2D canvas to encode the JPEG");
-  }
-  context.drawImage(bitmap, 0, 0);
-  bitmap.close();
-  const jpeg = await canvas.convertToBlob({ type: "image/jpeg", quality: JPEG_QUALITY });
-  return `data:image/jpeg;base64,${base64Of(new Uint8Array(await jpeg.arrayBuffer()))}`;
+function jpegOf(png: string): Promise<string> {
+  return redrawn(png, () => ({ type: "image/jpeg", quality: JPEG_QUALITY }));
 }
 
 /**

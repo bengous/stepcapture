@@ -39,6 +39,10 @@ body {
   color: var(--ink);
   background: var(--surface);
 }
+/* An author rule that sets display, such as the button's below, would otherwise show a hidden element. */
+[hidden] {
+  display: none !important;
+}
 button {
   display: inline-flex;
   align-items: center;

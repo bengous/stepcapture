@@ -1,12 +1,16 @@
 import type { ImageFormat } from "./defaults.ts";
-import type { Session, Step } from "./session.ts";
+import { cut } from "./describe.ts";
+import type { Card } from "./messages.ts";
+import type { ElementDraft, ElementStepKind, Session, Step } from "./session.ts";
+
+type StepTarget = ElementDraft["target"];
 
 export function shotFile(index: number, format: ImageFormat): string {
   return `step-${String(index + 1).padStart(2, "0")}.${format === "png" ? "png" : "jpg"}`;
 }
 
 /** A folder name for the export: the start time and the scenario's name, safe on Windows. */
-export function folderName(session: Session): string {
+export function folderName(session: Pick<Session, "startedAt" | "name">): string {
   const stamp = session.startedAt.slice(0, 19).replaceAll(":", "-").replace("T", "_");
   const slug = session.name
     .normalize("NFD")
@@ -27,29 +31,26 @@ export function pathOf(url: string): string {
   }
 }
 
+function whatOf({ role, tag, name }: StepTarget["description"]): string {
+  return [role || tag, name === "" ? "" : `"${name}"`].filter((part) => part !== "").join(" ");
+}
+
 function headline(step: Step): string {
   if (step.kind === "navigate") {
     return `navigate to ${pathOf(step.url)}`;
   }
-  const { role, tag, name } = step.target.description;
-  const what = [role || tag, name === "" ? "" : `"${name}"`]
-    .filter((part) => part !== "")
-    .join(" ");
+  const what = whatOf(step.target.description);
   return what === "" ? step.kind : `${step.kind} ${what}`;
 }
 
-function valueLines(step: Step): string[] {
-  if (step.kind === "navigate") {
-    return [];
-  }
-  const { state } = step.target;
-  if (step.kind === "check") {
+function valueLines(kind: ElementStepKind, { state }: StepTarget): string[] {
+  if (kind === "check") {
     return [`- checked: ${String(state.checked)}`];
   }
-  if ((step.kind === "fill" || step.kind === "select") && state.value !== null) {
+  if ((kind === "fill" || kind === "select") && state.value !== null) {
     return [`- value: \`${state.value}\``];
   }
-  if (step.kind === "expect") {
+  if (kind === "expect") {
     const facts = [`visible ${String(state.visible)}`, `disabled ${String(state.disabled)}`];
     if (state.value !== null) {
       facts.push(`value \`${state.value}\``);
@@ -62,11 +63,11 @@ function valueLines(step: Step): string[] {
   return [];
 }
 
-function contextLines(step: Step): string[] {
-  if (step.kind === "navigate" || step.target.context === null) {
+function contextLines({ context }: StepTarget): string[] {
+  if (context === null) {
     return [];
   }
-  const { caption, column, row } = step.target.context;
+  const { caption, column, row } = context;
   const table = caption === "" ? "in table" : `in table "${caption}"`;
   const columnText =
     column.header === "" ? `column ${String(column.index)}` : `column "${column.header}"`;
@@ -82,11 +83,8 @@ function contextLines(step: Step): string[] {
   ];
 }
 
-function targetLines(step: Step): string[] {
-  if (step.kind === "navigate") {
-    return [];
-  }
-  const { description, xpaths } = step.target;
+function targetLines(kind: ElementStepKind, target: StepTarget): string[] {
+  const { description, xpaths } = target;
   const facts = [
     description.role === "" ? `tag ${description.tag}` : `role ${description.role}`,
     description.name === "" ? "" : `name "${description.name}"`,
@@ -96,18 +94,14 @@ function targetLines(step: Step): string[] {
   return [
     `- target: ${facts.join(" · ")}`,
     `- tag: \`${description.openingTag}\``,
-    ...contextLines(step),
-    ...valueLines(step),
+    ...contextLines(target),
+    ...valueLines(kind, target),
     "- xpath candidates (matches on the page at capture time):",
     ...xpaths.map(({ xpath, matches, basis }) => `  - \`${xpath}\` (${String(matches)}, ${basis})`),
   ];
 }
 
-function blockLines(step: Step): string[] {
-  if (step.kind === "navigate") {
-    return [];
-  }
-  const { block } = step.target;
+function blockLines({ block }: StepTarget): string[] {
   return [
     "",
     `DOM around the target, inside \`${block.container}\`; the target carries \`data-stepcapture-target\`:`,
@@ -134,12 +128,54 @@ function stepMarkdown(step: Step, index: number, file: string | null): string {
     `- page: ${pathOf(step.url)}${step.title === "" ? "" : ` · "${step.title}"`}`,
     ...(step.frameUrl === null ? [] : [`- frame: ${step.frameUrl}`]),
     ...(step.note === "" ? [] : [`- ${noteLabel} (tester): ${step.note}`]),
-    ...targetLines(step),
+    ...(step.kind === "navigate" ? [] : targetLines(step.kind, step.target)),
     step.shot === null
       ? `- screenshot: none (${step.shotError})`
       : `- screenshot: ![step ${number}](${imageOf(file, number)})`,
-    ...blockLines(step),
+    ...(step.kind === "navigate" ? [] : blockLines(step.target)),
   ].join("\n");
+}
+
+export type CardShot =
+  | { readonly kind: "pasted" }
+  | { readonly kind: "file"; readonly file: string }
+  | { readonly kind: "none"; readonly error: string };
+
+const CARD_TEXT_LIMIT = 60;
+
+function shotLines(shot: CardShot): string[] {
+  switch (shot.kind) {
+    case "pasted":
+      return [];
+    case "file":
+      return [`- screenshot: ![element](${shot.file})`];
+    case "none":
+      return [`- screenshot: none (${shot.error})`];
+    default: {
+      const unknown: never = shot;
+      throw new Error(`Unknown screenshot: ${JSON.stringify(unknown)}`);
+    }
+  }
+}
+
+/**
+ * One element as a step section describes it, for a conversation: its state now in place of an action, and its
+ * visible text as its name when it has none.
+ */
+export function cardMarkdown(card: Card, shot: CardShot): string {
+  const { description } = card.target;
+  const named =
+    description.name === "" && description.text !== ""
+      ? { ...description, name: cut(description.text, CARD_TEXT_LIMIT) }
+      : description;
+  return `${[
+    `## Element: ${whatOf(named) || "element"}`,
+    "",
+    `- page: ${card.url}${card.title === "" ? "" : ` · "${card.title}"`}`,
+    ...targetLines("expect", card.target),
+    ...shotLines(shot),
+    ...blockLines(card.target),
+  ].join("\n")}\n`;
 }
 
 /**
