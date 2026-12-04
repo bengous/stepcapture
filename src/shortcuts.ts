@@ -1,33 +1,18 @@
-// The extension's keyboard commands. No popup is open when one is pressed: one that can do nothing says why on the
-// toolbar icon of the tab.
-import { warnOnIcon } from "./element-card.ts";
-import { COPY_COMMAND, PICK_COMMAND } from "./messages.ts";
-import type { PageMessage } from "./messages.ts";
-import type { Session } from "./session.ts";
+// The keys the browser really assigned to the extension's commands, as the popup and the settings page show them.
 
-const NO_RECORDING = "aucun enregistrement en cours : démarrez-en un d'abord.";
-const UNREACHABLE =
-  "cette page n'accepte pas l'extension (page du navigateur, ou onglet ouvert avant son installation : rechargez-le).";
-
-export interface ShortcutWork {
-  readonly recording: () => Promise<Session | null>;
-  readonly pick: () => Promise<void>;
-  readonly tellPage: (tabId: number, message: PageMessage, frameId: number) => Promise<void>;
+/** Every command with its key, `""` when the browser left it unassigned (another extension held it). */
+export async function assignedKeys(): Promise<ReadonlyMap<string, string>> {
+  const commands = await chrome.commands.getAll();
+  return new Map(
+    commands.flatMap(({ name, shortcut }) => (name === undefined ? [] : [[name, shortcut ?? ""]])),
+  );
 }
 
-export async function runShortcut(command: string, work: ShortcutWork): Promise<void> {
-  const [tab] = await chrome.tabs.query({ active: true, currentWindow: true });
-  const tabId = tab?.id;
-  if (tabId === undefined) {
-    throw new Error("No active tab.");
-  }
-  await warnOnIcon(tabId, null);
-  if (command === COPY_COMMAND) {
-    await work.tellPage(tabId, { type: "copy" }, 0).catch(() => warnOnIcon(tabId, UNREACHABLE));
-  } else if (command === PICK_COMMAND) {
-    const session = await work.recording();
-    await (session?.recording === true
-      ? work.pick().catch(() => warnOnIcon(session.tabId, UNREACHABLE))
-      : warnOnIcon(tabId, NO_RECORDING));
-  }
+/** A key as `<kbd>` elements, one per key of the combination. */
+export function keyElements(shortcut: string): HTMLElement[] {
+  return shortcut.split("+").map((part) => {
+    const kbd = document.createElement("kbd");
+    kbd.textContent = part;
+    return kbd;
+  });
 }

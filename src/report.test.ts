@@ -108,12 +108,28 @@ describe("folderName", () => {
 });
 
 describe("sessionMarkdown", () => {
-  const markdown = sessionMarkdown(SESSION);
+  const files = SESSION.steps.map((step, index) =>
+    step.shot === null ? null : shotFile(index, "png"),
+  );
+  const markdown = sessionMarkdown(SESSION, files);
 
-  test("numbers screenshots after their step", () => {
-    expect(shotFile(0)).toBe("step-01.png");
+  test("numbers screenshots after their step, with their format's extension", () => {
+    expect(shotFile(0, "png")).toBe("step-01.png");
+    expect(shotFile(11, "jpeg")).toBe("step-12.jpg");
     expect(markdown).toContain("- screenshot: ![step 1](step-01.png)");
     expect(markdown).toContain("- screenshot: none (the recorded tab was not the visible one)");
+  });
+
+  test("names each image as the export writes it", () => {
+    expect(sessionMarkdown(SESSION, ["step-01.jpg", null, "step-03.jpg"])).toContain(
+      "- screenshot: ![step 1](step-01.jpg)",
+    );
+  });
+
+  test("refuses a screenshot the export gave no file", () => {
+    expect(() => sessionMarkdown(SESSION, [])).toThrow(
+      "Step 1 has a screenshot but no image file.",
+    );
   });
 
   test("writes a step with its target, value, candidates and DOM", () => {
@@ -144,36 +160,42 @@ describe("sessionMarkdown", () => {
     if (fill === undefined || fill.kind === "navigate") {
       throw new Error("The fixture lost its fill step.");
     }
-    const headerOnly = sessionMarkdown({
-      ...SESSION,
-      steps: [
-        {
-          ...fill,
-          target: {
-            ...fill.target,
-            context: { kind: "table", caption: "", column: { index: 2, header: "" }, row: null },
-          },
-        },
-      ],
-    });
-    expect(headerOnly).toContain("- in table, header of column 2\n");
-    const unknownCount = sessionMarkdown({
-      ...SESSION,
-      steps: [
-        {
-          ...fill,
-          target: {
-            ...fill.target,
-            context: {
-              kind: "table",
-              caption: "",
-              column: { index: 1, header: "N°" },
-              row: { index: 41, of: null, cells: [{ header: "N°", text: "2024-140" }] },
+    const headerOnly = sessionMarkdown(
+      {
+        ...SESSION,
+        steps: [
+          {
+            ...fill,
+            target: {
+              ...fill.target,
+              context: { kind: "table", caption: "", column: { index: 2, header: "" }, row: null },
             },
           },
-        },
-      ],
-    });
+        ],
+      },
+      [],
+    );
+    expect(headerOnly).toContain("- in table, header of column 2\n");
+    const unknownCount = sessionMarkdown(
+      {
+        ...SESSION,
+        steps: [
+          {
+            ...fill,
+            target: {
+              ...fill.target,
+              context: {
+                kind: "table",
+                caption: "",
+                column: { index: 1, header: "N°" },
+                row: { index: 41, of: null, cells: [{ header: "N°", text: "2024-140" }] },
+              },
+            },
+          },
+        ],
+      },
+      [],
+    );
     expect(unknownCount).toContain('- in table, row 41, column "N°"\n  - N°: 2024-140\n');
   });
 

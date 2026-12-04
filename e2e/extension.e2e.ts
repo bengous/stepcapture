@@ -156,13 +156,12 @@ try {
     (await popup.visible("#start-form")) && !(await popup.visible("#session")),
   );
   await popup.start("Créer un employé");
-  const started = await popup.waitText("#summary", (text) =>
-    text.includes("Enregistrement en cours"),
-  );
+  const started = await popup.waitText("#summary", (text) => text.startsWith("Enregistre ·"));
+  const heading = await popup.text("#title");
   check(
-    "starting from the popup records the active tab",
-    started.startsWith("Créer un employé"),
-    started,
+    "starting from the popup records the active tab, under the scenario's name",
+    heading === "Créer un employé",
+    `${heading} · ${started}`,
   );
   await settled();
 
@@ -344,8 +343,18 @@ try {
     listed === recorded?.steps.length,
     `${String(listed)} listed`,
   );
+  const details = String(
+    await popup.run(
+      `[...document.querySelectorAll('#steps .detail')].map((line) => line.textContent).join('\\n')`,
+    ),
+  );
+  check(
+    "the popup's detail lines give a table click its row and column, and a password masked",
+    details.includes("ligne 2, colonne Statut") && details.includes("« •••• »"),
+    details,
+  );
   await popup.click("#stop");
-  await popup.waitText("#summary", (text) => text.includes("Enregistrement terminé"));
+  await popup.waitText("#summary", (text) => text.startsWith("Terminé ·"));
   check(
     "stopping offers resume and export, not pointing",
     (await popup.visible("#resume")) &&
@@ -364,7 +373,7 @@ try {
   await app.getByLabel("Canton").selectOption("Genève");
   check("nothing is recorded while stopped", (await settled())?.steps.length === total);
   await popup.click("#resume");
-  await popup.waitText("#summary", (text) => text.includes("Enregistrement en cours"));
+  await popup.waitText("#summary", (text) => text.startsWith("Enregistre ·"));
   await app.getByLabel("Canton").selectOption("Fribourg");
   const resumed = await settled();
   check(
@@ -373,10 +382,10 @@ try {
     kindsOf(resumed),
   );
   await popup.click("#stop");
-  await popup.waitText("#summary", (text) => text.includes("Enregistrement terminé"));
+  await popup.waitText("#summary", (text) => text.startsWith("Terminé ·"));
 
   await popup.click("#export");
-  const exported = await popup.waitText("#summary", (text) => text.startsWith("Exporté"));
+  const exported = await popup.waitText("#notice", (text) => text.startsWith("Exporté"));
   const files = await downloadsDone();
   check(
     "the export lands in the test profile, never in the user Downloads",
@@ -609,7 +618,7 @@ try {
   await popup.run(`document.querySelector('#steps li:last-child button').click(), 1`);
   await popup.waitText("#summary", (text) => text.includes(`${String(total)} étapes`));
   await popup.click("#export");
-  await popup.waitText("#summary", (text) => text.startsWith("Exporté"));
+  await popup.waitText("#notice", (text) => text.startsWith("Exporté"));
   await downloadsDone(files.length + total + 2);
   const exportedAgain = await readdir(dirname(markdownFile));
   const markdownAgain = await readFile(markdownFile, "utf8");
@@ -635,7 +644,7 @@ try {
     keys = await worker.evaluate(async () => Object.keys(await chrome.storage.local.get(null)));
   }
   check(
-    "clearing removes the recording and its images",
+    "clearing removes the recording and its images; no setting was saved, so nothing remains",
     keys.length === 0 && (await popup.visible("#start-form")),
     keys.join(", "),
   );
@@ -648,7 +657,7 @@ try {
   await closing.bringToFront();
   await popup.open();
   await popup.start("Onglet fermé");
-  await popup.waitText("#summary", (text) => text.includes("Enregistrement en cours"));
+  await popup.waitText("#summary", (text) => text.startsWith("Enregistre ·"));
   await settled();
   await closing.close();
   await app.bringToFront();
@@ -662,13 +671,13 @@ try {
   check(
     "a recording whose tab is closed ends, and the popup offers to resume, not to point",
     ended?.recording === false &&
-      endedSummary.includes("Enregistrement terminé") &&
+      endedSummary.startsWith("Terminé ·") &&
       (await popup.visible("#resume")) &&
       !(await popup.visible("#pick")),
     endedSummary,
   );
   await popup.click("#resume");
-  await popup.waitText("#summary", (text) => text.includes("Enregistrement en cours"));
+  await popup.waitText("#summary", (text) => text.startsWith("Enregistre ·"));
   await app.getByLabel("Canton").selectOption("Fribourg");
   const moved = await settled();
   const activeTab = await worker.evaluate(

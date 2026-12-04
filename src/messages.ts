@@ -1,12 +1,11 @@
 // Every request between the popup, the recorder in each page and the service worker, with what each one answers.
 // The service worker checks a request against `RequestSchema` before acting on it: a page's process sends them too.
-import { z } from "zod";
 
+import type { Settings, SettingsRead } from "./defaults.ts";
 import { StepDraftSchema, TargetSchema } from "./session.ts";
 import type { Immutable, Session, ShotKey } from "./session.ts";
-
-export const PICK_COMMAND = "pick-expectation";
-export const COPY_COMMAND = "copy-element";
+import { SettingsSchema } from "./settings.ts";
+import { z } from "./zod.ts";
 
 /** One element described for a conversation, outside any recording: the element card. */
 const CardSchema = z.object({ url: z.string(), title: z.string(), target: TargetSchema });
@@ -34,12 +33,18 @@ export const RequestSchema = z.discriminatedUnion("type", [
   z.object({ type: z.literal("build") }),
   z.object({ type: z.literal("export") }),
   z.object({ type: z.literal("clear") }),
+  z.object({ type: z.literal("copy") }),
   z.object({ type: z.literal("card"), card: CardSchema, box: BoxSchema }),
   z.object({
     type: z.literal("save-card"),
     card: CardSchema,
     image: z.templateLiteral(["data:image/png;base64,", z.string()]).nullable(),
     imageError: z.string().nullable(),
+  }),
+  z.object({ type: z.literal("getSettings") }),
+  z.object({
+    type: z.literal("saveSettings"),
+    settings: SettingsSchema.extend({ folder: z.string() }),
   }),
 ]);
 
@@ -66,7 +71,10 @@ export interface Replies {
   readonly clear: null;
   /** The card as text, and the screenshot around the element as a PNG data URL, or why there is none. */
   readonly card: { readonly text: string } & CardImage;
+  readonly copy: null;
   readonly "save-card": { readonly folder: string };
+  readonly getSettings: SettingsRead;
+  readonly saveSettings: Settings;
 }
 
 export type PngDataUrl = `data:image/png;base64,${string}`;

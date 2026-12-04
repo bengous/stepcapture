@@ -14,7 +14,8 @@ const DevtoolsReply = z.object({
   error: z.object({ message: z.string() }).optional(),
   result: z
     .object({
-      result: z.object({ value: z.unknown() }).optional(),
+      result: z.object({ value: z.unknown().optional() }).optional(),
+      data: z.string().optional(),
       exceptionDetails: z.object({ text: z.string() }).optional(),
     })
     .optional(),
@@ -145,11 +146,13 @@ function send(
     });
     socket.addEventListener("message", (event) => {
       socket.close();
-      const reply = DevtoolsReply.parse(JSON.parse(String(event.data)));
-      if (reply.error === undefined) {
-        resolve(reply);
+      const reply = DevtoolsReply.safeParse(JSON.parse(String(event.data)));
+      if (!reply.success) {
+        reject(new Error(`${method} answered what the kit cannot read: ${reply.error.message}`));
+      } else if (reply.data.error === undefined) {
+        resolve(reply.data);
       } else {
-        reject(new Error(`${method} failed: ${reply.error.message}`));
+        reject(new Error(`${method} failed: ${reply.data.error.message}`));
       }
     });
     socket.addEventListener("error", () => {
@@ -262,6 +265,8 @@ export interface PopupDriver {
   readonly visible: (selector: string) => Promise<boolean>;
   readonly waitText: (selector: string, accept: (value: string) => boolean) => Promise<string>;
   readonly start: (name: string) => Promise<unknown>;
+  /** Writes what the popup shows to a PNG file. */
+  readonly screenshot: (file: string) => Promise<void>;
 }
 
 /** Tries `attempt` every `everyMs` until it gives a value, `times` at most. */
@@ -343,5 +348,17 @@ export function popupDriver(worker: Worker, port: number): PopupDriver {
       `document.querySelector('#name').value = ${JSON.stringify(name)}, document.querySelector('#start-form').requestSubmit(), 1`,
     );
 
-  return { open, attach, run, click, text, visible, waitText, start };
+  async function screenshot(file: string): Promise<void> {
+    if (socketUrl === null) {
+      throw new Error("Open the popup first.");
+    }
+    const reply = await send(socketUrl, "Page.captureScreenshot", { format: "png" });
+    const data = reply.result?.data;
+    if (data === undefined) {
+      throw new Error("The popup gave no screenshot.");
+    }
+    await writeFile(file, Buffer.from(data, "base64"));
+  }
+
+  return { open, attach, run, click, text, visible, waitText, start, screenshot };
 }
