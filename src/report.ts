@@ -1,3 +1,4 @@
+import { cut } from "./describe.ts";
 import type { Card } from "./messages.ts";
 import type { ElementDraft, ElementStepKind, Session, Step } from "./session.ts";
 
@@ -29,7 +30,6 @@ function pathOf(url: string): string {
   }
 }
 
-/** The element as a reader names it: its role or tag, then its name in quotes. */
 function whatOf({ role, tag, name }: StepTarget["description"]): string {
   return [role || tag, name === "" ? "" : `"${name}"`].filter((part) => part !== "").join(" ");
 }
@@ -128,17 +128,44 @@ function stepMarkdown(step: Step, index: number): string {
   ].join("\n");
 }
 
+export type CardShot =
+  | { readonly kind: "pasted" }
+  | { readonly kind: "file"; readonly file: string }
+  | { readonly kind: "none"; readonly error: string };
+
+const CARD_TEXT_LIMIT = 60;
+
+function shotLines(shot: CardShot): string[] {
+  switch (shot.kind) {
+    case "pasted":
+      return [];
+    case "file":
+      return [`- screenshot: ![element](${shot.file})`];
+    case "none":
+      return [`- screenshot: none (${shot.error})`];
+    default: {
+      const unknown: never = shot;
+      throw new Error(`Unknown screenshot: ${JSON.stringify(unknown)}`);
+    }
+  }
+}
+
 /**
- * One element as a step section describes it, for a conversation: its state now in place of an action, and the
- * screenshot line only when the image is a file beside the text.
+ * One element as a step section describes it, for a conversation: its state now in place of an action, and its
+ * visible text as its name when it has none.
  */
-export function cardMarkdown(card: Card, shot: string | null): string {
+export function cardMarkdown(card: Card, shot: CardShot): string {
+  const { description } = card.target;
+  const named =
+    description.name === "" && description.text !== ""
+      ? { ...description, name: cut(description.text, CARD_TEXT_LIMIT) }
+      : description;
   return `${[
-    `## Element: ${whatOf(card.target.description) || "element"}`,
+    `## Element: ${whatOf(named) || "element"}`,
     "",
     `- page: ${card.url}${card.title === "" ? "" : ` · "${card.title}"`}`,
     ...targetLines("expect", card.target),
-    ...(shot === null ? [] : [`- screenshot: ![element](${shot})`]),
+    ...shotLines(shot),
     ...blockLines(card.target),
   ].join("\n")}\n`;
 }

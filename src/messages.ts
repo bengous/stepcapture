@@ -39,6 +39,7 @@ export const RequestSchema = z.discriminatedUnion("type", [
     type: z.literal("save-card"),
     card: CardSchema,
     image: z.templateLiteral(["data:image/png;base64,", z.string()]).nullable(),
+    imageError: z.string().nullable(),
   }),
 ]);
 
@@ -63,12 +64,15 @@ export interface Replies {
   readonly build: { readonly folder: string; readonly files: readonly ExportFile[] };
   readonly export: { readonly folder: string; readonly count: number };
   readonly clear: null;
-  /** The card as text, and the screenshot cropped on the element as a PNG data URL when one was taken. */
-  readonly card: { readonly text: string; readonly image: PngDataUrl | null };
+  /** The card as text, and the screenshot around the element as a PNG data URL, or why there is none. */
+  readonly card: { readonly text: string } & CardImage;
   readonly "save-card": { readonly folder: string };
 }
 
 export type PngDataUrl = `data:image/png;base64,${string}`;
+export type CardImage =
+  | { readonly image: PngDataUrl; readonly imageError: null }
+  | { readonly image: null; readonly imageError: string };
 
 export type Answer<K extends RequestType> =
   | { readonly ok: true; readonly result: Replies[K] }

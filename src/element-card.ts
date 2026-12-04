@@ -1,13 +1,54 @@
-// The element card on the service worker's side: the screenshot cropped on the element, the card's text, and the
-// files a page that refuses the clipboard gets instead.
-import type { Box, Card, PngDataUrl, Replies } from "./messages.ts";
+// The element card on the service worker's side: the screenshot around the element with the element outlined, the
+// card's text, and the files a page that refuses the clipboard gets instead.
+import type { Box, Card, CardImage, PngDataUrl, Replies, RequestOf } from "./messages.ts";
 import { cardMarkdown, folderName } from "./report.ts";
 import { capture } from "./shots.ts";
 
 const PNG_PREFIX = "data:image/png;base64,";
-const MARGIN_PX = 16;
+// Enough of the page around the element to recognise its row or section, capped so the image stays light.
+const CONTEXT_X_PX = 320;
+const CONTEXT_Y_PX = 120;
+const MAX_WIDTH_PX = 960;
+const MAX_HEIGHT_PX = 540;
+const OUTLINE_PX = 3;
+const OUTLINE = "#e03131";
 const CHUNK = 0x80_00;
 const IMAGE_FILE = "element.png";
+
+export interface Region {
+  readonly left: number;
+  readonly top: number;
+  readonly width: number;
+  readonly height: number;
+}
+
+/** One side of the region: centred on the element with its margin, its start shown when it is too long. */
+function span(
+  start: number,
+  size: number,
+  margin: number,
+  max: number,
+  limit: number,
+): readonly [number, number] {
+  const length = Math.min(size + 2 * margin, max, limit);
+  const from = size >= max ? start : start + size / 2 - length / 2;
+  return [Math.min(Math.max(0, from), limit - length), length];
+}
+
+/** The part of the visible page, in CSS pixels, that the card's image shows around the element. */
+export function contextRegion(box: Box, viewportHeight: number): Region {
+  if (
+    box.left + box.width <= 0 ||
+    box.top + box.height <= 0 ||
+    box.left >= box.viewportWidth ||
+    box.top >= viewportHeight
+  ) {
+    throw new Error("the element is outside the visible page");
+  }
+  const [left, width] = span(box.left, box.width, CONTEXT_X_PX, MAX_WIDTH_PX, box.viewportWidth);
+  const [top, height] = span(box.top, box.height, CONTEXT_Y_PX, MAX_HEIGHT_PX, viewportHeight);
+  return { left, top, width, height };
+}
 
 function bytesOf(dataUrl: string): Uint8Array<ArrayBuffer> {
   const binary = atob(dataUrl.slice(dataUrl.indexOf(",") + 1));
@@ -22,66 +63,81 @@ function base64Of(bytes: Uint8Array): string {
   return btoa(binary);
 }
 
-/** The screenshot cut to the element and a margin around it, within the visible page. */
+/** The screenshot cut to the element's surroundings, the element outlined on the image, never on the page. */
 export async function crop(screenshot: string, box: Box): Promise<PngDataUrl> {
   const bitmap = await createImageBitmap(new Blob([bytesOf(screenshot)], { type: "image/png" }));
   const scale = bitmap.width / box.viewportWidth;
-  const left = Math.max(0, Math.floor((box.left - MARGIN_PX) * scale));
-  const top = Math.max(0, Math.floor((box.top - MARGIN_PX) * scale));
-  const right = Math.min(bitmap.width, Math.ceil((box.left + box.width + MARGIN_PX) * scale));
-  const bottom = Math.min(bitmap.height, Math.ceil((box.top + box.height + MARGIN_PX) * scale));
-  if (right <= left || bottom <= top) {
-    throw new Error("the element is outside the visible page");
-  }
-  const canvas = new OffscreenCanvas(right - left, bottom - top);
+  const region = contextRegion(box, bitmap.height / scale);
+  const [left, top, width, height] = [region.left, region.top, region.width, region.height].map(
+    (value) => Math.round(value * scale),
+  ) as [number, number, number, number];
+  const canvas = new OffscreenCanvas(width, height);
   const context = canvas.getContext("2d");
   if (context === null) {
     throw new Error("no canvas to crop the screenshot");
   }
-  context.drawImage(
-    bitmap,
-    left,
-    top,
-    right - left,
-    bottom - top,
-    0,
-    0,
-    right - left,
-    bottom - top,
+  context.drawImage(bitmap, left, top, width, height, 0, 0, width, height);
+  context.strokeStyle = OUTLINE;
+  context.lineWidth = OUTLINE_PX * scale;
+  context.strokeRect(
+    (box.left - region.left) * scale,
+    (box.top - region.top) * scale,
+    box.width * scale,
+    box.height * scale,
   );
   const png = await canvas.convertToBlob({ type: "image/png" });
   return `${PNG_PREFIX}${base64Of(new Uint8Array(await png.arrayBuffer()))}`;
 }
 
-/** The card's text and its cropped screenshot; without a screenshot the text still goes, and says why. */
+/**
+ * The tab of a request that only the top frame's pointing sends: the card's capture shows the whole tab, which a
+ * frame of another site must not obtain.
+ */
+export function topFrameTab(sender: chrome.runtime.MessageSender): chrome.tabs.Tab {
+  if (sender.tab === undefined || sender.frameId !== 0) {
+    throw new Error("Only the top frame of a tab asks for an element card.");
+  }
+  return sender.tab;
+}
+
 export async function renderCard(
   card: Card,
   box: Box,
-  tab: chrome.tabs.Tab | undefined,
+  sender: chrome.runtime.MessageSender,
 ): Promise<Replies["card"]> {
-  const text = cardMarkdown(card, null);
-  if (tab === undefined) {
-    return { text, image: null };
-  }
+  const tab = topFrameTab(sender);
+  let image: CardImage;
   try {
-    return { text, image: await crop(await capture(tab), box) };
+    image = { image: await crop(await capture(tab), box), imageError: null };
   } catch (error) {
-    console.warn("stepcapture: no screenshot for the element card:", error);
-    return { text, image: null };
+    image = { image: null, imageError: error instanceof Error ? error.message : String(error) };
   }
+  return {
+    text: cardMarkdown(
+      card,
+      image.image === null ? { kind: "none", error: image.imageError } : { kind: "pasted" },
+    ),
+    ...image,
+  };
 }
 
-/** Downloads the card under `stepcapture/`, in a folder of its own named by the time and the element. */
+/** Downloads the card under `stepcapture/`; the same element saved within the same second is the same card. */
 export async function saveCard(
-  card: Card,
-  image: PngDataUrl | null,
+  { card, image, imageError }: RequestOf<"save-card">,
+  sender: chrome.runtime.MessageSender,
 ): Promise<Replies["save-card"]> {
+  topFrameTab(sender);
   const { role, tag, name } = card.target.description;
   const folder = `stepcapture/${folderName({
     startedAt: new Date().toISOString(),
     name: `element ${role || tag} ${name}`,
   })}`;
-  const text = cardMarkdown(card, image === null ? null : IMAGE_FILE);
+  const text = cardMarkdown(
+    card,
+    image === null
+      ? { kind: "none", error: imageError ?? "no screenshot" }
+      : { kind: "file", file: IMAGE_FILE },
+  );
   const files = [
     {
       filename: `${folder}/element.md`,
@@ -90,7 +146,7 @@ export async function saveCard(
     ...(image === null ? [] : [{ filename: `${folder}/${IMAGE_FILE}`, url: image }]),
   ];
   for (const file of files) {
-    await chrome.downloads.download({ ...file, saveAs: false, conflictAction: "uniquify" });
+    await chrome.downloads.download({ ...file, saveAs: false, conflictAction: "overwrite" });
   }
   return { folder };
 }

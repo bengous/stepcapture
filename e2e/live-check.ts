@@ -299,14 +299,45 @@ try {
     pasted.split("\n").slice(0, 6).join(" | "),
   );
 
+  const icon = () =>
+    worker.evaluate(async () => {
+      const [tab] = await chrome.tabs.query({ active: true, lastFocusedWindow: true });
+      return {
+        badge: await chrome.action.getBadgeText({ tabId: tab?.id }),
+        title: await chrome.action.getTitle({ tabId: tab?.id }),
+      };
+    });
+  const warnedAfter = async (letter: string): Promise<{ badge: string; title: string }> => {
+    await worker.evaluate(async () => {
+      const [tab] = await chrome.tabs.query({ active: true, lastFocusedWindow: true });
+      await chrome.action.setBadgeText({ tabId: tab?.id, text: "" });
+    });
+    let shown = await icon();
+    for (let press = 0; press < 3 && shown.badge !== "!"; press += 1) {
+      await shortcut(letter);
+      for (let read = 0; read < 10 && shown.badge !== "!"; read += 1) {
+        await sleep(200);
+        shown = await icon();
+      }
+    }
+    return shown;
+  };
+
+  const noRecording = await warnedAfter("e");
+  check(
+    "Alt+Shift+E with no recording says so on the icon",
+    noRecording.badge === "!" && noRecording.title.includes("aucun enregistrement"),
+    noRecording.title,
+  );
+
   await page.goto("about:blank");
   await sleep(500);
-  await shortcut("f");
-  const badge = await worker.evaluate(async () => {
-    const [tab] = await chrome.tabs.query({ active: true, lastFocusedWindow: true });
-    return chrome.action.getBadgeText({ tabId: tab?.id });
-  });
-  check("Alt+Shift+F on a page without the recorder says so on the icon", badge === "!", badge);
+  const unreachable = await warnedAfter("f");
+  check(
+    "Alt+Shift+F on a page without the recorder says so on the icon",
+    unreachable.badge === "!" && unreachable.title.includes("n'accepte pas"),
+    unreachable.title,
+  );
 
   const kept = await mkdtemp(join(tmpdir(), "stepcapture-live-export-"));
   await mkdir(kept, { recursive: true });

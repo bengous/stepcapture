@@ -4,30 +4,14 @@ import { ask } from "./ask.ts";
 import { targetOf } from "./element.ts";
 import type { CountXPath } from "./locators.ts";
 import type { Box, Card, PngDataUrl } from "./messages.ts";
+import { showNotice } from "./notice.ts";
 
-export const COPIED = "Élément copié. Colle-le dans ta conversation.";
+export const COPIED = "Élément copié. Collez-le dans votre conversation.";
 export const SAVED =
-  "Cette page refuse la copie. Fiche enregistrée dans Téléchargements/stepcapture.";
-const NOTICE_MS = 4000;
+  "Copie impossible sur cette page. Fiche enregistrée dans Téléchargements/stepcapture.";
 
-const notice = document.createElement("div");
-notice.setAttribute("role", "status");
-notice.style.cssText =
-  "all:initial;position:fixed;right:16px;bottom:16px;z-index:2147483647;pointer-events:none;max-width:420px;padding:10px 14px;border-radius:6px;background:#1d2733;color:#fff;font:14px/1.4 system-ui,sans-serif;box-shadow:0 2px 8px rgba(0,0,0,.3)";
-let noticeTimer: ReturnType<typeof setTimeout> | undefined;
-
-/** Takes the message off the page, before a new element is chosen: it must not show in its DOM or screenshot. */
-export function hideNotice(): void {
-  clearTimeout(noticeTimer);
-  notice.remove();
-}
-
-function show(text: string): void {
-  notice.textContent = text;
-  document.documentElement.append(notice);
-  clearTimeout(noticeTimer);
-  noticeTimer = setTimeout(hideNotice, NOTICE_MS);
-}
+const withoutImage = (why: string): string =>
+  `Élément copié, sans image (${why}). Collez-le dans votre conversation.`;
 
 /** Resolves once the page has painted what changed, so the screenshot no longer holds the highlight. */
 function afterPaint(): Promise<void> {
@@ -49,23 +33,22 @@ function pngOf(image: PngDataUrl): Blob {
 
 function boxOf(element: Element): Box {
   const { left, top, width, height } = element.getBoundingClientRect();
-  return {
-    left,
-    top,
-    width,
-    height,
-    viewportWidth: innerWidth,
-  };
+  return { left, top, width, height, viewportWidth: innerWidth };
 }
 
-async function write(items: Record<string, Promise<Blob>>): Promise<void> {
+function write(items: Record<string, Promise<Blob>>): Promise<void> {
   if (!isSecureContext) {
-    throw new Error("not a secure context");
+    return Promise.reject(new Error("not a secure context"));
   }
-  await navigator.clipboard.write([new ClipboardItem(items)]);
+  return navigator.clipboard.write([new ClipboardItem(items)]);
 }
 
-/** Describes `element`, puts its card on the clipboard, or downloads it when the page refuses, and says which. */
+const copied = (items: Record<string, Promise<Blob>>): Promise<boolean> =>
+  write(items).then(
+    () => true,
+    () => false,
+  );
+
 export async function copyCard(
   element: Element,
   count: CountXPath,
@@ -78,32 +61,28 @@ export async function copyCard(
   };
   const box = boxOf(element);
   const rendering = afterPaint().then(() => ask({ type: "card", card, box }));
-  rendering.catch(() => {});
   const text = rendering.then(({ text: markdown }) => new Blob([markdown], { type: "text/plain" }));
-  try {
-    try {
-      await write({
-        "text/plain": text,
-        "image/png": rendering.then(({ image }) =>
-          image === null ? Promise.reject(new Error("no screenshot")) : pngOf(image),
-        ),
-      });
-    } catch (error) {
-      if ((await rendering).image !== null) {
-        throw error;
-      }
-      await write({ "text/plain": text });
-    }
-    show(COPIED);
-  } catch {
-    const { image } = await rendering;
-    await ask({ type: "save-card", card, image });
-    show(SAVED);
+  const image = rendering.then((reply) =>
+    reply.image === null ? Promise.reject(new Error(reply.imageError)) : pngOf(reply.image),
+  );
+  for (const pending of [rendering, text, image]) {
+    pending.catch(() => {});
   }
+  if (await copied({ "text/plain": text, "image/png": image })) {
+    showNotice(COPIED);
+    return;
+  }
+  const reply = await rendering;
+  if (reply.image === null && (await copied({ "text/plain": text }))) {
+    showNotice(withoutImage(reply.imageError));
+    return;
+  }
+  await ask({ type: "save-card", card, image: reply.image, imageError: reply.imageError });
+  showNotice(SAVED);
 }
 
 export function failed(error: unknown): void {
-  show(
+  showNotice(
     `Stepcapture : fiche impossible (${error instanceof Error ? error.message : String(error)}).`,
   );
 }

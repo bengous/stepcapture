@@ -190,9 +190,9 @@ describe("cardMarkdown", () => {
   const card = { url: expectation.url, title: "PIM", target: expectation.target };
 
   test("reads as one step section, headed by the element instead of a step number", () => {
-    const markdown = cardMarkdown(card, null);
+    const markdown = cardMarkdown(card, { kind: "pasted" });
     expect(markdown).toStartWith(
-      '## Element: div\n\n- page: https://app.test/pim/1 · "PIM"\n- target: tag div\n',
+      '## Element: div "Successfully Saved"\n\n- page: https://app.test/pim/1 · "PIM"\n- target: tag div\n',
     );
     expect(markdown).toContain(
       '- in table "Dossiers en cours", row 5 of 42, column "Statut"\n  - N°: 2024-118 · Demandeur: Martin · Statut: En attente',
@@ -205,6 +205,26 @@ describe("cardMarkdown", () => {
   });
 
   test("names its image only when the image is a file beside it", () => {
-    expect(cardMarkdown(card, "element.png")).toContain("- screenshot: ![element](element.png)");
+    expect(cardMarkdown(card, { kind: "file", file: "element.png" })).toContain(
+      "- screenshot: ![element](element.png)",
+    );
+  });
+
+  test("says why it has no image", () => {
+    expect(cardMarkdown(card, { kind: "none", error: "the tab was not visible" })).toContain(
+      "- screenshot: none (the tab was not visible)",
+    );
+  });
+
+  test("heads an element without a name by its visible text, cut", () => {
+    const long = "Un texte visible assez long pour dépasser la limite de soixante caractères";
+    const markdown = cardMarkdown(
+      {
+        ...card,
+        target: { ...card.target, description: { ...card.target.description, text: long } },
+      },
+      { kind: "pasted" },
+    );
+    expect(markdown).toStartWith(`## Element: div "${Array.from(long).slice(0, 60).join("")}…"\n`);
   });
 });
