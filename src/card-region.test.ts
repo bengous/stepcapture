@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test";
 
-import { contextRegion, topFrameTab } from "./element-card.ts";
+import { contextRegion, topFrameTab } from "./card-region.ts";
 
 const TAB = { id: 7 } as chrome.tabs.Tab;
 

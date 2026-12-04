@@ -1,10 +1,12 @@
 import { prettifyError } from "zod";
 
-import { renderCard, saveCard } from "./element-card.ts";
+import { cardMasks, renderCard, saveCard } from "./element-card.ts";
 import { build, exportSession } from "./export.ts";
 import { RequestSchema } from "./messages.ts";
-import type { Answer, PageMessage, Replies, Request, RequestOf, RequestType } from "./messages.ts";
-import { activeTabId, pointToCopy, runShortcut } from "./run-command.ts";
+import type { Answer, Replies, Request, RequestType } from "./messages.ts";
+import { copyInActiveTab, runShortcut, tellPage } from "./run-command.ts";
+import { fromExtensionPage, isPageRequest } from "./senders.ts";
+import type { PageRequest } from "./senders.ts";
 import type { NavigationDraft, Session, StepDraft } from "./session.ts";
 import { loadSettings, readSettings, saveSettings } from "./settings.ts";
 import { captureFor, stored } from "./shots.ts";
@@ -21,12 +23,6 @@ function serial<T>(task: () => Promise<T>): Promise<T> {
 
 const messageOf = (error: unknown): string =>
   error instanceof Error ? error.message : String(error);
-
-async function tellPage(tabId: number, message: PageMessage, frameId?: number): Promise<void> {
-  await (frameId === undefined
-    ? chrome.tabs.sendMessage<PageMessage>(tabId, message)
-    : chrome.tabs.sendMessage<PageMessage>(tabId, message, { frameId }));
-}
 
 async function broadcast(session: Session, recording: boolean): Promise<void> {
   await tellPage(session.tabId, {
@@ -191,23 +187,6 @@ function done<K extends RequestType>(_type: K, result: Replies[K]): Answer<K> {
   return { ok: true, result };
 }
 
-type PageRequest = RequestOf<"status" | "step" | "card" | "save-card">;
-
-function isPageRequest(message: Request): message is PageRequest {
-  return ["status", "step", "card", "save-card"].includes(message.type);
-}
-
-/** A card masks typed values as the recording does, in any tab; with no recording, as the settings say. */
-async function masks(session: Session | null): Promise<boolean> {
-  if (session !== null) {
-    return session.maskValues;
-  }
-  return loadSettings().then(
-    (settings) => settings.maskByDefault,
-    () => true,
-  );
-}
-
 /** What the recorder of a page asks: only the frames of the recorded tab are heard; a card, only a top frame. */
 async function handlePage(
   message: PageRequest,
@@ -223,7 +202,7 @@ async function handlePage(
   switch (message.type) {
     case "status": {
       const recording = heard && session.recording;
-      return done(message.type, { recording, maskValues: await masks(session) });
+      return done(message.type, { recording, maskValues: await cardMasks(session) });
     }
     case "card":
       return done(message.type, await renderCard(message.card, message.box, sender));
@@ -240,11 +219,6 @@ async function handlePage(
       throw new Error(`Unknown request: ${JSON.stringify(unknown)}`);
     }
   }
-}
-
-/** The popup or the settings page: a content script shares the extension's id but sends from the page's URL. */
-function fromExtensionPage(sender: chrome.runtime.MessageSender): boolean {
-  return sender.url?.startsWith(chrome.runtime.getURL("")) === true;
 }
 
 /** What the popup and the settings page ask. */
@@ -268,10 +242,8 @@ async function handleExtensionPage(
       await pick();
       return done(message.type, null);
     }
-    case "copy": {
-      await pointToCopy(await activeTabId(), tellPage);
-      return done(message.type, null);
-    }
+    case "copy":
+      return done(message.type, await copyInActiveTab());
     case "delete": {
       await deleteStep(message.index);
       return done(message.type, null);
@@ -349,7 +321,7 @@ chrome.tabs.onRemoved.addListener(endWhenTabGone);
 chrome.runtime.onStartup.addListener(endWhenTabGone);
 
 chrome.commands.onCommand.addListener((command) => {
-  runShortcut(command, { recording: endIfTabGone, pick, tellPage }).catch((error: unknown) => {
+  runShortcut(command, { recording: endIfTabGone, pick }).catch((error: unknown) => {
     console.warn("stepcapture:", error);
   });
 });

@@ -7,8 +7,8 @@ import type { Box, Card, PngDataUrl } from "./messages.ts";
 import { showNotice } from "./notice.ts";
 
 export const COPIED = "Élément copié. Collez-le dans votre conversation.";
-export const SAVED =
-  "Copie impossible sur cette page. Fiche enregistrée dans Téléchargements/stepcapture.";
+const saved = (folder: string): string =>
+  `Copie impossible sur cette page. Fiche enregistrée dans Téléchargements/${folder}.`;
 
 const withoutImage = (why: string): string =>
   `Élément copié, sans image (${why}). Collez-le dans votre conversation.`;
@@ -77,8 +77,13 @@ export async function copyCard(
     showNotice(withoutImage(reply.imageError));
     return;
   }
-  await ask({ type: "save-card", card, image: reply.image, imageError: reply.imageError });
-  showNotice(SAVED);
+  const { folder } = await ask({
+    type: "save-card",
+    card,
+    image: reply.image,
+    imageError: reply.imageError,
+  });
+  showNotice(saved(folder));
 }
 
 export function failed(error: unknown): void {

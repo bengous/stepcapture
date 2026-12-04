@@ -12,8 +12,8 @@ import type { Session } from "../src/session.ts";
 import { launch, popupDriver } from "./kit.ts";
 
 const COPIED = "Élément copié. Collez-le dans votre conversation.";
-const SAVED =
-  "Copie impossible sur cette page. Fiche enregistrée dans Téléchargements/stepcapture.";
+const CARD_FOLDER = "recette/cartes";
+const SAVED = `Copie impossible sur cette page. Fiche enregistrée dans Téléchargements/${CARD_FOLDER}.`;
 const COPY_PROMPT = "Stepcapture : cliquez sur l'élément à copier (Échap pour annuler).";
 const NOTICE_RGB = [0x1d, 0x27, 0x33] as const;
 const OUTLINE_RGB = [0xe0, 0x31, 0x31] as const;
@@ -241,6 +241,15 @@ const frameState = (): Promise<string> =>
     .textContent()
     .then((text) => text ?? "");
 
+async function setSettings(settings: {
+  readonly folder: string;
+  readonly maskByDefault: boolean;
+}): Promise<void> {
+  await worker.evaluate(async (kept) => {
+    await chrome.storage.local.set({ settings: { ...kept, imageFormat: "png" } });
+  }, settings);
+}
+
 async function session(): Promise<Session | null> {
   return SessionSchema.nullable().parse(
     await worker.evaluate(
@@ -253,7 +262,7 @@ const stepCount = async (): Promise<number> => (await session())?.steps.length ?
 
 function savedCard(): Promise<string | null> {
   return poll(async () => {
-    const root = join(downloads, "stepcapture");
+    const root = join(downloads, ...CARD_FOLDER.split("/"));
     for (const folder of await readdir(root).catch((): string[] => [])) {
       const files = await readdir(join(root, folder)).catch((): string[] => []);
       if (folder.includes("element") && files.includes("element.md")) {
@@ -312,6 +321,39 @@ try {
     "the injected UI stays out of the card",
     !text.includes(COPIED) && !text.includes("217, 72, 15") && !text.includes("Échap"),
     text,
+  );
+
+  await setSettings({ folder: "stepcapture", maskByDefault: false });
+  await pointToCopy();
+  await clickOn("#who");
+  const shownValue = await clipboardOnce(({ text: card }) => card.includes('label "Nom"'));
+  // Past the choosing click's gesture, which swallows a second click on the same spot.
+  await Bun.sleep(800);
+  await setSettings({ folder: "stepcapture", maskByDefault: true });
+  await page.evaluate(() => navigator.clipboard.writeText("mask default"));
+  await pointToCopy();
+  await clickOn("#who");
+  const maskedValue = await clipboardOnce(({ text: card }) => card.includes('label "Nom"'));
+  check(
+    "with no recording a card masks typed values as the settings' mask default says",
+    shownValue?.text.includes("Dupont") === true &&
+      maskedValue !== null &&
+      maskedValue.text.includes("value `••••`") &&
+      !maskedValue.text.includes("Dupont"),
+    `${String(shownValue?.text)}\n${String(maskedValue?.text)}`,
+  );
+  await setSettings({ folder: "stepcapture", maskByDefault: false });
+
+  await page.evaluate(() => navigator.clipboard.writeText("popup"));
+  await popup.open();
+  await popup.click("#copy");
+  const fromPopup = await poll(async () => ((await picking()) ? true : null), 30);
+  await clickOn("#target");
+  const popupCard = await clipboardOnce(({ text: card }) => card.includes('button "Archiver"'));
+  check(
+    "the popup's button starts the copy pointing in the tab, with no recording",
+    fromPopup === true && popupCard !== null,
+    await notice(),
   );
 
   await pointToCopy();
@@ -421,7 +463,7 @@ try {
   await popup.open();
   await popup.run("document.querySelector('#mask').checked = true, 1");
   await popup.start("Carte pendant un enregistrement");
-  await popup.waitText("#summary", (summary) => summary.includes("en cours"));
+  await popup.waitText("#summary", (summary) => summary.startsWith("Enregistre ·"));
   await page.bringToFront();
   const before = await poll(async () => ((await stepCount()) >= 1 ? stepCount() : null));
   await page.evaluate(() => navigator.clipboard.writeText("recording"));
@@ -531,12 +573,13 @@ try {
   await other.close();
   await page.bringToFront();
 
+  await setSettings({ folder: CARD_FOLDER, maskByDefault: false });
   await page.goto(`${origin}/refused`);
   await pointToCopy();
   await clickOn("#target");
   const refusedFolder = await savedCard();
   check(
-    "a page that refuses the copy gets the card as files in the downloads",
+    "a page that refuses the copy gets the card as files in the settings' export folder",
     refusedFolder !== null,
     "no folder",
   );

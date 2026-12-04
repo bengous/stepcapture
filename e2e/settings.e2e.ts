@@ -219,6 +219,14 @@ try {
       assigned.some(({ shortcut }) => shortcut !== ""),
     `${JSON.stringify(assigned)}\n${JSON.stringify(shown)}`,
   );
+  const copyRow = await options
+    .locator('#shortcuts .row[data-command="copy-element"]')
+    .textContent();
+  check(
+    "the settings page names the copy shortcut",
+    copyRow?.startsWith("Capturer un élément") === true,
+    String(copyRow),
+  );
   check(
     "the settings page starts on the defaults",
     (await options.inputValue("#folder")) === "stepcapture" &&
@@ -321,6 +329,19 @@ try {
     "the point button shows its assigned shortcut",
     pickKeys === pickCommand && pickKeys !== "",
     pickKeys,
+  );
+  const copyCommand = assigned.find(({ name }) => name === "copy-element")?.shortcut ?? "";
+  const copyKeys = String(
+    await popup.run(
+      `[...document.querySelectorAll('#copy-key kbd')].map((kbd) => kbd.textContent).join('+')`,
+    ),
+  );
+  check(
+    "the copy button shows its assigned shortcut, during a recording too",
+    copyKeys === copyCommand &&
+      copyKeys !== "" &&
+      (await popup.run("document.querySelector('#copy').checkVisibility()")) === true,
+    copyKeys,
   );
   await Bun.sleep(1200);
   // Two writes empty the service worker's settings cache, so the next capture meets it cold.
@@ -737,7 +758,7 @@ try {
     await second.context.close();
   }
 
-  // Another extension installed first holds both keys: the browser then leaves Stepcapture's unassigned.
+  // Another extension installed first holds every key: the browser then leaves Stepcapture's unassigned.
   const blocker = await mkdtemp(join(tmpdir(), "stepcapture-blocker-"));
   await writeFile(
     join(blocker, "manifest.json"),
@@ -748,6 +769,7 @@ try {
       commands: {
         a: { suggested_key: { default: "Alt+Shift+S" }, description: "a" },
         b: { suggested_key: { default: "Alt+Shift+E" }, description: "b" },
+        c: { suggested_key: { default: "Alt+Shift+F" }, description: "c" },
       },
     }),
   );
@@ -767,12 +789,15 @@ try {
     const heldPopup = popupDriver(held.worker, held.port);
     await heldPopup.open();
     check(
-      "keys another extension holds read as not assigned, on the settings page and on the point button",
+      "keys another extension holds read as not assigned, on the settings page and on the popup's buttons",
       unassigned &&
-        rows.length === 2 &&
+        rows.length === 3 &&
         rows.every((row) => row.includes("Aucun raccourci attribué")) &&
         (await heldPopup.run("document.querySelectorAll('#pick-key kbd').length")) === 0 &&
         (await heldPopup.run("document.querySelector('#pick').title")) ===
+          "Aucun raccourci attribué" &&
+        (await heldPopup.run("document.querySelectorAll('#copy-key kbd').length")) === 0 &&
+        (await heldPopup.run("document.querySelector('#copy').title")) ===
           "Aucun raccourci attribué",
       rows.join(" | "),
     );

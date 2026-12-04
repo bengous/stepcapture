@@ -1,5 +1,5 @@
 import { ask, NoAnswerError } from "./ask.ts";
-import { PICK_COMMAND } from "./commands.ts";
+import { COPY_COMMAND, PICK_COMMAND } from "./commands.ts";
 import type { Replies, RequestOf, RequestType } from "./messages.ts";
 import { askAtLoad, NO_ANSWER } from "./page-load.ts";
 import type { Session, Step } from "./session.ts";
@@ -24,9 +24,10 @@ const steps = find("#steps", HTMLOListElement);
 const empty = find("#empty", HTMLParagraphElement);
 const notice = find("#notice", HTMLParagraphElement);
 const errorLine = find("#error", HTMLParagraphElement);
-const pickKey = find("#pick-key", HTMLSpanElement);
+const tools = find("#tools", HTMLDivElement);
 const startButton = find("#start", HTMLButtonElement);
 const settingsProblem = find("#settings-problem", HTMLDivElement);
+const copyButton = find("#copy", HTMLButtonElement);
 const noAnswer = find("#no-answer", HTMLDivElement);
 const noAnswerText = find("#no-answer-text", HTMLParagraphElement);
 const buttons = {
@@ -177,14 +178,20 @@ function renderNoAnswer(error: unknown): void {
   startForm.hidden = true;
   sessionView.hidden = true;
   noAnswer.hidden = false;
+  tools.hidden = true;
   noAnswerText.textContent = NO_ANSWER;
   noAnswer.title = messageOf(error);
 }
 
-async function showShortcut(): Promise<void> {
-  const key = (await assignedKeys()).get(PICK_COMMAND) ?? "";
-  pickKey.replaceChildren(...(key === "" ? [] : keyElements(key)));
-  buttons.pick.title = key === "" ? "Aucun raccourci attribué" : key;
+function showKey(button: HTMLButtonElement, keys: HTMLSpanElement, key: string): void {
+  keys.replaceChildren(...(key === "" ? [] : keyElements(key)));
+  button.title = key === "" ? "Aucun raccourci attribué" : key;
+}
+
+async function showShortcuts(): Promise<void> {
+  const keys = await assignedKeys();
+  showKey(buttons.pick, find("#pick-key", HTMLSpanElement), keys.get(PICK_COMMAND) ?? "");
+  showKey(copyButton, find("#copy-key", HTMLSpanElement), keys.get(COPY_COMMAND) ?? "");
 }
 
 startForm.addEventListener("submit", (event) => {
@@ -196,6 +203,13 @@ startForm.addEventListener("submit", (event) => {
 });
 buttons.pick.addEventListener("click", () => {
   void run({ type: "pick" }).then((started) => {
+    if (started !== undefined) {
+      globalThis.close();
+    }
+  });
+});
+copyButton.addEventListener("click", () => {
+  void run({ type: "copy" }).then((started) => {
     if (started !== undefined) {
       globalThis.close();
     }
@@ -223,4 +237,4 @@ chrome.storage.onChanged.addListener((changes) => {
 find("#retry", HTMLButtonElement).addEventListener("click", () => {
   location.reload();
 });
-await Promise.all([open(), showShortcut()]);
+await Promise.all([open(), showShortcuts()]);
