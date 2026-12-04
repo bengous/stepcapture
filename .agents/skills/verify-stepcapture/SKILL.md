@@ -14,6 +14,17 @@ What counts is what a tester gets: steps recorded once and in order, an expected
 5. **Shipped to Brave**, once the change is on `main`: `version` bumped in `src/manifest.ts`, `bun run install:brave`, then `brave-restart` when the manifest changed (the restart closes unsent forms; the user authorizes it). Done when `extensions.settings` in Brave's `Preferences` lists the ID `dfbdjffmipjbpnkljiabijmhmclgmdjn` with the installed path.
 6. **The user's Brave**, when the change touches the export, the shortcuts or the popup: only the user can run it, since their browser and seat are theirs. Run `bun run demo-app` in the background, give them its address and the four moves (open the page, `Alt+Shift+S` and a name then Enter, type and tick, `Alt+Shift+S` then Terminer then Valider et exporter), stop the server when they answer. Done when you have read what reached `~/Downloads/stepcapture/` and told them; the folder stays theirs.
 
+## What a check must survive
+
+- Break the line the check guards and see it red once. A check that waits on a delay instead of the state it needs passes with the change removed: `e2e/worker-update.e2e.ts` stays green without its fix when the browser closes before it stored the worker's registration.
+- What the extension reads from a page's structure (a table, a grid) is tried headless on a real third-party page too, against facts read from that page by other means. The demo pages of `e2e/kit.ts` come from the same hands as the code and agree with it: the table context passed them all and was wrong on AG Grid and on virtualised grids.
+- Every case where the tester's gesture cannot work says why where they are looking, the popup or the page, and has a check. A shortcut that does nothing and says nothing is the defect a tester cannot report.
+- What leaves the browser is read outside the browser: the export on disk, and the clipboard of the agentws session with `(eval "$(agentws env)"; wl-paste -l)`.
+
+## Checking another agent's change
+
+Its report is not the proof. Run `bun run check` on its branch, break its code to see its checks red, then use the build as a tester would in the agentws Brave: `agentws brave --extension dist URL`, the native shortcut with `agentws key`, native clicks, `agentws shot`, on a real page as well as the demo application. Tell the agent what the earlier changes taught before it starts, and what its change will be judged on.
+
 A video, when the user wants to see the flow: `bun run verify:live -- --record FILE.mp4` under the scratchpad, then send it with `SendUserFile`. The run's page prompt is answered by the script: say so with the video.
 
 Known limits of these checks (agentws Brave downloads, Playwright and downloads, prompts under Wayland): `AGENTS.md`.
