@@ -2,7 +2,7 @@
 // would: start, act on a local application (typed fields, Enter, select, checkbox, password, a frame, a submit),
 // point at expected results (kept, cancelled with Esc, dismissed), stop, review, delete a step, resume, export to
 // disk, replay the export with scripts/replay.ts, and clear. Usage: bun run test:e2e
-import { readFile, readdir, rm, stat, writeFile } from "node:fs/promises";
+import { readdir, rm, stat, writeFile } from "node:fs/promises";
 import { homedir } from "node:os";
 import { dirname, join } from "node:path";
 
@@ -10,7 +10,7 @@ import { z } from "zod";
 
 import { SessionSchema } from "../src/session.ts";
 import type { Session, Step } from "../src/session.ts";
-import { launch, popupDriver, startApp } from "./kit.ts";
+import { exportMismatch, launch, popupDriver, readExport, startApp, unzipProblem } from "./kit.ts";
 import { inkIn } from "./pixels.ts";
 
 const EditableTarget = z
@@ -31,6 +31,11 @@ type EditableStep = z.infer<typeof EditableStepSchema>;
 /** An exported steps.json as far as the replay checks change it; every other field is kept as is. */
 const EditableExport = z.object({ steps: z.array(EditableStepSchema) }).loose();
 const ExportedJson = z.object({ steps: z.array(z.object({ shot: z.string().nullable() })) });
+/** What an export popup line ends on: the file written, or why there is none. */
+const exportEnded = (text: string): boolean =>
+  text.startsWith("Exporté") ||
+  text.startsWith("Export annulé") ||
+  text.startsWith("L'export a échoué");
 
 /** When the user's real Downloads folder last gained or lost an entry; `null` on a machine without one. */
 const realDownloadsChangedAt = (): Promise<number | null> =>
@@ -132,17 +137,21 @@ async function pickExpectation(): Promise<void> {
   await Bun.sleep(300);
 }
 
+/** Every download of the profile, once none is in progress, oldest first. */
 async function downloadsDone(atLeast = 1) {
   for (let attempt = 0; attempt < 50; attempt += 1) {
     const items = await worker.evaluate(async () =>
-      (await chrome.downloads.search({})).map(({ filename, state }) => ({ filename, state })),
+      (await chrome.downloads.search({ orderBy: ["startTime"] })).map(({ filename, state }) => ({
+        filename,
+        state,
+      })),
     );
-    if (items.length >= atLeast && items.every(({ state }) => state === "complete")) {
+    if (items.length >= atLeast && items.every(({ state }) => state !== "in_progress")) {
       return items;
     }
     await Bun.sleep(200);
   }
-  throw new Error("The export downloads did not complete.");
+  throw new Error("The export downloads did not end.");
 }
 
 try {
@@ -398,28 +407,48 @@ try {
   await popup.waitText("#summary", (text) => text.startsWith("Terminé ·"));
 
   await popup.click("#export");
-  const exported = await popup.waitText("#notice", (text) => text.startsWith("Exporté"));
+  const exported = await popup.waitText("#exported", exportEnded);
   const files = await downloadsDone();
+  const zipPath = files[0]?.filename ?? "";
+  check(
+    "the export makes exactly one download, a zip that completes",
+    files.length === 1 && files[0]?.state === "complete" && zipPath.endsWith(".zip"),
+    JSON.stringify(files),
+  );
+  check(
+    "the popup says the export is written, with the path the browser wrote it to",
+    exported === `Exporté : ${zipPath}`,
+    exported,
+  );
   check(
     "the export lands in the test profile, never in the user Downloads",
-    files.every(({ filename }) => filename.startsWith(`${downloads}/stepcapture/`)),
-    files[0]?.filename,
+    zipPath.startsWith(`${downloads}/stepcapture/`),
+    zipPath,
   );
   check(
     "no file passes through the user Downloads, even a temporary one",
     (await realDownloadsChangedAt()) === realDownloadsBefore,
     "The user's Downloads folder changed during the run: Chromium staged a download there, or a download of theirs landed meanwhile.",
   );
-  const shots = files.filter(({ filename }) => filename.endsWith(".png"));
+  const zip = await readExport(zipPath);
+  const shots = [...zip.entries.keys()].filter((name) => name.endsWith(".png"));
   check(
-    "the export writes steps.md, steps.json and one image per step to disk",
-    files.length === total + 3 && shots.length === total + 1,
-    `${exported}\n${files.map(({ filename }) => filename).join("\n")}`,
+    "the zip holds steps.md, steps.json and one image per step at its root",
+    zip.entries.size === total + 3 && shots.length === total + 1,
+    [...zip.entries.keys()].join("\n"),
   );
-  const markdownFile = files.find(({ filename }) => filename.endsWith("steps.md"))?.filename ?? "";
-  const jsonFile = files.find(({ filename }) => filename.endsWith("steps.json"))?.filename ?? "";
-  const markdown = await readFile(markdownFile, "utf8");
-  const jsonText = await readFile(jsonFile, "utf8");
+  check(
+    "the zip's images are exactly those steps.md cites and steps.json names",
+    exportMismatch(zip) === "",
+    exportMismatch(zip),
+  );
+  check(
+    "the zip passes unzip's integrity test",
+    unzipProblem(zipPath) === "",
+    unzipProblem(zipPath),
+  );
+  const { markdown } = zip;
+  const jsonText = zip.json;
   const json = ExportedJson.parse(JSON.parse(jsonText));
   check(
     "steps.md on disk reads as a scenario",
@@ -441,16 +470,16 @@ try {
     "steps.json on disk names the images",
     json.steps.length === total + 1 && json.steps[0]?.shot === "step-01.png",
   );
-  const replay = await replayExport(jsonFile, origin);
+  const replay = await replayExport(zipPath, origin);
   check(
-    "the export replays: every step is found again by its first xpath",
+    "the export zip replays: every step is found again by its first xpath",
     replay.exitCode === 0 &&
       summaryHas(replay.output, `${String(total + 1)} of ${String(total + 1)} steps replayed`) &&
       summaryHas(replay.output, "0 fragile locators") &&
       summaryHas(replay.output, "0 lost steps"),
     replay.output,
   );
-  const exportText = await readFile(jsonFile, "utf8");
+  const exportText = jsonText;
   const replayVariant = async (
     name: string,
     edit: (steps: EditableStep[]) => void,
@@ -615,16 +644,12 @@ try {
     pages.exitCode === 0 && summaryHas(pages.output, "0 lost steps"),
     pages.output,
   );
-  const png = await readFile(shots[0]?.filename ?? "");
+  const png = Buffer.from(zip.entries.get(shots[0] ?? "") ?? new Uint8Array(0));
   check("an exported image is a PNG", png.subarray(1, 4).toString() === "PNG");
-  const exportedText = (
-    await Promise.all(
-      files
-        .filter(({ filename }) => !filename.endsWith(".png"))
-        .map(({ filename }) => readFile(filename, "utf8")),
-    )
-  ).join("\n");
-  check("no typed password anywhere in the export", !exportedText.includes("secret-value"));
+  check(
+    "no typed password anywhere in the export",
+    !`${markdown}\n${jsonText}`.includes("secret-value"),
+  );
 
   await app.bringToFront();
   await popup.open();
@@ -632,16 +657,18 @@ try {
   await popup.run(`document.querySelector('#steps li:last-child button').click(), 1`);
   await popup.waitText("#summary", (text) => text.includes(`${String(total)} étapes`));
   await popup.click("#export");
-  await popup.waitText("#notice", (text) => text.startsWith("Exporté"));
-  await downloadsDone(files.length + total + 2);
-  const exportedAgain = await readdir(dirname(markdownFile));
-  const markdownAgain = await readFile(markdownFile, "utf8");
+  await popup.waitText("#exported", exportEnded);
+  const again = await downloadsDone(2);
+  const exportedAgain = await readdir(dirname(zipPath));
+  const markdownAgain = (await readExport(zipPath)).markdown;
   check(
-    "exporting the recording again replaces its files, with no renamed copy beside them",
-    exportedAgain.every((name) => !name.includes("(")) &&
+    "exporting the recording again replaces its zip, with no renamed copy beside it",
+    again.length === 2 &&
+      again[1]?.filename === zipPath &&
+      exportedAgain.length === 1 &&
       markdownAgain.includes(`## Step ${String(total)}:`) &&
       !markdownAgain.includes(`## Step ${String(total + 1)}:`),
-    exportedAgain.join("\n"),
+    `${JSON.stringify(again)}\n${exportedAgain.join("\n")}`,
   );
 
   check(

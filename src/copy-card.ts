@@ -1,14 +1,13 @@
 // The element card on the page's side: described where the element lives, then put on the clipboard from the page,
 // in the user activation of the click that chose it; a page that refuses the copy gets the card as files instead.
 import { ask } from "./ask.ts";
+import { SAVING_CARD } from "./card-saved.ts";
 import { targetOf } from "./element.ts";
 import type { CountXPath } from "./locators.ts";
 import type { Box, Card, PngDataUrl } from "./messages.ts";
 import { showNotice } from "./notice.ts";
 
 export const COPIED = "Élément copié. Collez-le dans votre conversation.";
-const saved = (folder: string): string =>
-  `Copie impossible sur cette page. Fiche enregistrée dans Téléchargements/${folder}.`;
 
 const withoutImage = (why: string): string =>
   `Élément copié, sans image (${why}). Collez-le dans votre conversation.`;
@@ -77,13 +76,9 @@ export async function copyCard(
     showNotice(withoutImage(reply.imageError));
     return;
   }
-  const { folder } = await ask({
-    type: "save-card",
-    card,
-    image: reply.image,
-    imageError: reply.imageError,
-  });
-  showNotice(saved(folder));
+  // The worker tells the page what became of the files, maybe before it answers: the notice comes first.
+  showNotice(SAVING_CARD);
+  await ask({ type: "save-card", card, image: reply.image, imageError: reply.imageError });
 }
 
 export function failed(error: unknown): void {

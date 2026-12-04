@@ -1,16 +1,16 @@
-import { mkdir, mkdtemp, readdir, readFile, rename, rm, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, readdir, rename, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
 // The tester's flow with native keyboard and mouse in the agentws session, in a shown Chromium: what the headless
 // check cannot press (the extension's shortcuts) and what only a real input path exercises. Prints one line per
-// behavior, the export folder to look at, and with --record a video of the run.
+// behavior, the export to look at (its zip, and the files extracted beside it), and with --record a video of the run.
 // Usage: bun run verify:live [-- --record FILE.mp4]
 import { $ } from "bun";
 import type { Locator } from "playwright";
 import { z } from "zod";
 
-import { definedEnv, launch, popupDriver, startApp } from "./kit.ts";
+import { definedEnv, exportMismatch, launch, popupDriver, readExport, startApp } from "./kit.ts";
 
 const Exported = z.object({
   steps: z.array(
@@ -163,14 +163,15 @@ const picking = () =>
     ),
   );
 
-async function exportedFolder() {
+async function exportedZip() {
   const root = join(downloads, "stepcapture");
   for (let attempt = 0; attempt < 50; attempt += 1) {
-    const [folder] = await readdir(root).catch(() => []);
-    const files = folder === undefined ? [] : await readdir(join(root, folder));
-    if (folder !== undefined && files.includes("steps.json") && files.includes("steps.md")) {
-      await sleep(500);
-      return join(root, folder);
+    const zips = (await readdir(root).catch((): string[] => [])).filter((name) =>
+      name.endsWith(".zip"),
+    );
+    const [zip] = zips;
+    if (zip !== undefined) {
+      return { path: join(root, zip), count: zips.length };
     }
     await sleep(200);
   }
@@ -235,13 +236,18 @@ try {
   await popup.waitText("#summary", (text) => text.startsWith("Terminé ·"));
   await pressInPopup("export");
   const exported = await popup
-    .waitText("#notice", (text) => text.startsWith("Exporté"))
+    .waitText("#exported", (text) => text.startsWith("Exporté"))
     .catch(() => "");
-  check("the popup reports the export", exported !== "", exported);
   await key("-k", "Escape");
 
-  const folder = await exportedFolder();
-  const { steps } = Exported.parse(JSON.parse(await readFile(join(folder, "steps.json"), "utf8")));
+  const written = await exportedZip();
+  check(
+    "the popup reports the export as the one zip written, by its path",
+    exported === `Exporté : ${written.path}` && written.count === 1,
+    exported,
+  );
+  const zip = await readExport(written.path);
+  const { steps } = Exported.parse(JSON.parse(zip.json));
   const kinds = steps.map(({ kind }) => kind).join(" ");
   check("native input records each action once, in order", kinds === EXPECTED_KINDS, kinds);
   const [, fill, select, tick, frameClick] = steps;
@@ -258,11 +264,13 @@ try {
     fill?.target?.xpaths[0]?.matches === 1,
     fill?.target?.xpaths[0]?.xpath,
   );
-  const images = (await readdir(folder)).filter((name) => name.endsWith(".png"));
+  const images = [...zip.entries.keys()].filter((name) => name.endsWith(".png"));
   check(
-    "every step has its screenshot on disk",
-    images.length === steps.length && steps.every(({ shot }) => shot !== null),
-    `${String(images.length)} images`,
+    "every step has its screenshot in the zip, as steps.md cites it",
+    images.length === steps.length &&
+      steps.every(({ shot }) => shot !== null) &&
+      exportMismatch(zip) === "",
+    `${String(images.length)} images ${exportMismatch(zip)}`,
   );
 
   await page.goto(`${origin}/done`);
@@ -340,9 +348,14 @@ try {
   );
 
   const kept = await mkdtemp(join(tmpdir(), "stepcapture-live-export-"));
-  await mkdir(kept, { recursive: true });
-  await rename(folder, join(kept, "export"));
-  console.log(`\nExport to look at: ${join(kept, "export")}`);
+  await mkdir(join(kept, "export"), { recursive: true });
+  await rename(written.path, join(kept, "export.zip"));
+  for (const [name, data] of zip.entries) {
+    await writeFile(join(kept, "export", name), data);
+  }
+  console.log(
+    `\nExport to look at: ${join(kept, "export.zip")}, extracted in ${join(kept, "export")}`,
+  );
 } finally {
   await context.close();
   await server.stop(true);

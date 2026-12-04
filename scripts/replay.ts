@@ -1,7 +1,7 @@
-// Replays an exported steps.json in Playwright's Chromium and says, step by step, whether each recorded target is
-// found again by its XPath candidates. Exits 1 when a step is lost or fails, 2 on a wrong command line.
-// Usage: bun run replay <steps.json> [--base-url <origin>] [--timeout <ms>] [--headed]
-import { readFile } from "node:fs/promises";
+// Replays an export, its zip or the steps.json extracted from it, in Playwright's Chromium and says, step by step,
+// whether each recorded target is found again by its XPath candidates. Exits 1 when a step is lost or fails, 2 on a
+// wrong command line.
+// Usage: bun run replay <export.zip | steps.json> [--base-url <origin>] [--timeout <ms>] [--headed]
 import { parseArgs } from "node:util";
 
 import { chromium } from "playwright";
@@ -9,6 +9,7 @@ import { z } from "zod";
 
 import { StepDraftSchema } from "../src/session.ts";
 import type { StepDraft } from "../src/session.ts";
+import { exportedJson } from "./read-zip.ts";
 import { errorText, navigate, replayElement } from "./replay-step.ts";
 import type { Line, Outcome, Replay, Skip } from "./replay-step.ts";
 
@@ -18,7 +19,7 @@ const ExportSchema = z.object({ name: z.string(), steps: z.array(StepDraftSchema
 
 const DEFAULT_TIMEOUT_MS = 5000;
 const USAGE =
-  "Usage: bun run replay <steps.json> [--base-url <origin>] [--timeout <ms>] [--headed]";
+  "Usage: bun run replay <export.zip | steps.json> [--base-url <origin>] [--timeout <ms>] [--headed]";
 
 const MARK: Readonly<Record<Outcome, string>> = {
   replayed: "✓",
@@ -68,7 +69,10 @@ const { values, positionals } = parseArgs({
 });
 const [file] = positionals;
 if (file === undefined || positionals.length > 1) {
-  fail("Give one steps.json.");
+  fail("Give one export: its .zip, or its steps.json.");
+}
+if (!file.endsWith(".zip") && !file.endsWith(".json")) {
+  fail(`Give the export's .zip or its steps.json, not "${file}".`);
 }
 const timeoutMs = Number(values.timeout);
 if (!Number.isInteger(timeoutMs) || timeoutMs < 0) {
@@ -78,7 +82,7 @@ const base = values["base-url"];
 if (base !== undefined && !(URL.canParse(base) && /^https?:$/u.test(new URL(base).protocol))) {
   fail(`--base-url takes an origin such as https://test.example.ch, not "${base}".`);
 }
-const exported = ExportSchema.parse(JSON.parse(await readFile(file, "utf8")));
+const exported = ExportSchema.parse(JSON.parse(await exportedJson(file)));
 const firstNavigation = exported.steps.find((step) => step.target === null);
 const appOrigin = firstNavigation === undefined ? null : new URL(firstNavigation.url).origin;
 

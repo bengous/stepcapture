@@ -1,19 +1,23 @@
-// What reaches the disk when a browser profile asks where to save each file (`download.prompt_for_download`, the
-// preference Chrome's `PromptForDownloadLocation` policy sets) and the extension downloads an export.
+// What reaches the disk, and what the tester is told, when a browser profile asks where to save each file
+// (`download.prompt_for_download`, the preference Chrome's `PromptForDownloadLocation` policy sets) and the extension
+// downloads an export or an element card.
 //
-//   bun e2e/download-prompt.ts [--browser=playwright|chromium|brave|<path>] [--prompt=false] [--shape=folder|zip|card]
-//                              [--headed] [--recording=FILE] [--timeout=SECONDS]
+//   bun e2e/download-prompt.ts [--browser=playwright|chromium|brave|<path>] [--prompt=false] [--shape=export|card]
+//                              [--popup=tab|toolbar] [--steps=N] [--heavy] [--headed] [--recording=FILE]
+//                              [--timeout=SECONDS]
 //
-// A recording is first made in Playwright's Chromium on the demo application and its storage kept (`--recording`
-// reuses or writes one). The measured browser then starts with no Playwright client, since one takes over the
-// download behavior: its own throwaway profile and Downloads folder, the preference set, the built extension loaded,
-// the recording put back in its storage. Shapes:
-// - `folder`: the real export, the popup's button in a tab of popup.html, one download per file.
-// - `zip`: one `chrome.downloads.download` of the same files as one zip, as a single-file export would make.
+// A recording of `--steps` steps (20 by default) is first made in Playwright's Chromium on the demo application and
+// its storage kept (`--recording` reuses or writes one); `--heavy` records at 1920 × 1080 with a photo-like area, for
+// full-size screenshots of a megabyte or more. The measured browser then starts with no Playwright client, since one
+// takes over the download behavior: its own throwaway profile and Downloads folder, the preference set, the built
+// extension loaded, the recording put back in its storage. Shapes:
+// - `export`: the real export, one zip, from the popup's button: in a tab of popup.html (`--popup=tab`), or in the
+//   toolbar popup (`--popup=toolbar`), which the probe opens again once the download has ended if it closed meanwhile.
 // - `card`: the real element card on a page whose policy refuses the clipboard, two downloads.
 // A file dialog exists only in a shown browser: `--headed` under the agentws session (`eval "$(agentws env)"`), its
 // dialogs answered by hand while the probe waits. Headless, the browser cancels each download it would ask about. The
-// probe prints each download's progress, then what is on disk and a verdict.
+// probe prints each download's progress, whether the service worker runs, what the popup or the page says, then what
+// is on disk, the zip checked against its steps.md, and a verdict.
 import { mkdir, mkdtemp, readdir, rm, stat, writeFile } from "node:fs/promises";
 import { homedir, tmpdir } from "node:os";
 import { join, relative, resolve } from "node:path";
@@ -21,15 +25,15 @@ import { join, relative, resolve } from "node:path";
 import { chromium } from "playwright";
 import { z } from "zod";
 
-import { folderName, sessionMarkdown, shotFile } from "../src/report.ts";
+import { folderName } from "../src/report.ts";
 import { SessionSchema } from "../src/session.ts";
-import type { Session } from "../src/session.ts";
-import { launch, popupDriver, startApp } from "./kit.ts";
+import { exportMismatch, launch, popupDriver, readExport, startApp } from "./kit.ts";
 
 const EXTENSION = resolve(import.meta.dir, "..", "dist");
 const EXTENSION_ID = "dfbdjffmipjbpnkljiabijmhmclgmdjn";
 const EXPORT_FOLDER = "stepcapture";
-const STEPS = 20;
+const HEAVY_VIEWPORT = { width: 1920, height: 1080 };
+const NOISE = { width: 960, height: 540 };
 
 const Targets = z.array(
   z.object({ type: z.string(), url: z.string(), webSocketDebuggerUrl: z.string().optional() }),
@@ -71,8 +75,11 @@ const BROWSERS: Readonly<Record<string, string>> = {
 const browserName = option("browser") ?? "playwright";
 const executable = BROWSERS[browserName] ?? browserName;
 const headed = process.argv.includes("--headed");
+const heavy = process.argv.includes("--heavy");
 const prompt = option("prompt") !== "false";
-const shape = z.enum(["folder", "zip", "card"]).parse(option("shape") ?? "folder");
+const shape = z.enum(["export", "card"]).parse(option("shape") ?? "export");
+const popupKind = z.enum(["tab", "toolbar"]).parse(option("popup") ?? "tab");
+const stepCount = Number(option("steps") ?? "20");
 const recordingFile = option("recording");
 const timeoutMs = Number(option("timeout") ?? (headed ? "180" : "30")) * 1000;
 const started = Date.now();
@@ -84,11 +91,26 @@ function say(line: string): void {
 /** A recording made through the real popup on the demo application, as the extension stores it. */
 async function record(): Promise<Record<string, z.infer<typeof z.json>>> {
   const { server, origin } = startApp();
-  const launched = await launch({ headless: true });
+  const launched = await launch(
+    heavy ? { headless: true, viewport: HEAVY_VIEWPORT } : { headless: true },
+  );
   const { context, worker, port } = launched;
   try {
     const app = context.pages()[0] ?? (await context.newPage());
     await app.goto(`${origin}/form`);
+    if (heavy) {
+      await app.evaluate(({ width, height }) => {
+        const canvas = document.createElement("canvas");
+        Object.assign(canvas, { width, height });
+        canvas.style.cssText = "position:fixed;right:0;bottom:0;pointer-events:none";
+        const pixels = new ImageData(width, height);
+        for (let at = 0; at < pixels.data.length; at += 1) {
+          pixels.data[at] = at % 4 === 3 ? 255 : Math.floor(Math.random() * 256);
+        }
+        canvas.getContext("2d")?.putImageData(pixels, 0, 0);
+        document.body.append(canvas);
+      }, NOISE);
+    }
     const popup = popupDriver(worker, port);
     await popup.open();
     await popup.start("Export complet");
@@ -99,11 +121,12 @@ async function record(): Promise<Record<string, z.infer<typeof z.json>>> {
       )?.steps.length ?? 0;
     await app.getByLabel("Nom").fill("Dupont");
     await app.getByLabel("Canton").selectOption("Vaud");
-    while ((await count()) < STEPS) {
+    while ((await count()) < stepCount) {
       await app.getByLabel("Actif").click();
       await Bun.sleep(700);
     }
     await Bun.sleep(1500);
+    await app.bringToFront();
     await popup.open();
     await popup.click("#stop");
     await popup.waitText("#summary", (text) => text.startsWith("Terminé ·"));
@@ -129,73 +152,6 @@ async function recording(): Promise<Record<string, z.infer<typeof z.json>>> {
     await Bun.write(recordingFile, JSON.stringify(stored));
   }
   return stored;
-}
-
-/** A zip that stores its files uncompressed: enough for a browser to download, and for any unzip to read. */
-function storedZip(
-  files: readonly { readonly name: string; readonly data: Uint8Array }[],
-): Uint8Array {
-  const parts: Uint8Array[] = [];
-  const central: Uint8Array[] = [];
-  let offset = 0;
-  for (const { name, data } of files) {
-    const encoded = new TextEncoder().encode(name);
-    const crc = Bun.hash.crc32(data);
-    const local = new DataView(new ArrayBuffer(30));
-    local.setUint32(0, 0x04034b50, true);
-    local.setUint16(4, 20, true);
-    local.setUint32(14, crc, true);
-    local.setUint32(18, data.length, true);
-    local.setUint32(22, data.length, true);
-    local.setUint16(26, encoded.length, true);
-    const entry = new DataView(new ArrayBuffer(46));
-    entry.setUint32(0, 0x02014b50, true);
-    entry.setUint16(4, 20, true);
-    entry.setUint16(6, 20, true);
-    entry.setUint32(16, crc, true);
-    entry.setUint32(20, data.length, true);
-    entry.setUint32(24, data.length, true);
-    entry.setUint16(28, encoded.length, true);
-    entry.setUint32(42, offset, true);
-    parts.push(new Uint8Array(local.buffer), encoded, data);
-    central.push(new Uint8Array(entry.buffer), encoded);
-    offset += 30 + encoded.length + data.length;
-  }
-  const size = central.reduce((total, part) => total + part.length, 0);
-  const end = new DataView(new ArrayBuffer(22));
-  end.setUint32(0, 0x06054b50, true);
-  end.setUint16(8, files.length, true);
-  end.setUint16(10, files.length, true);
-  end.setUint32(12, size, true);
-  end.setUint32(16, offset, true);
-  return Buffer.concat([...parts, ...central, new Uint8Array(end.buffer)]);
-}
-
-/** The files the export writes for this recording, under the export folder. */
-function exportFiles(
-  session: Session,
-  stored: Record<string, z.infer<typeof z.json>>,
-): { name: string; data: Uint8Array }[] {
-  const names = session.steps.map((step, index) =>
-    step.shot === null
-      ? null
-      : shotFile(index, String(stored[step.shot]).startsWith("data:image/png") ? "png" : "jpeg"),
-  );
-  const steps = session.steps.map((step, index) => ({ ...step, shot: names[index] ?? null }));
-  const images = session.steps.flatMap((step, index) => {
-    const name = names[index];
-    return step.shot === null || name === null || name === undefined
-      ? []
-      : [{ name, data: Buffer.from(String(stored[step.shot]).split(",")[1] ?? "", "base64") }];
-  });
-  return [
-    { name: "steps.md", data: new TextEncoder().encode(sessionMarkdown(session, names)) },
-    {
-      name: "steps.json",
-      data: new TextEncoder().encode(JSON.stringify({ ...session, steps }, null, 2)),
-    },
-    ...images,
-  ];
 }
 
 function evaluate(socketUrl: string, expression: string): Promise<unknown> {
@@ -239,15 +195,20 @@ function command(
   });
 }
 
+function listed(port: number): Promise<z.infer<typeof Targets>> {
+  return fetch(`http://127.0.0.1:${String(port)}/json/list`)
+    .then(async (response) => Targets.parse(await response.json()))
+    .catch(() => []);
+}
+
 async function target(
   port: number,
   accept: (url: string, type: string) => boolean,
 ): Promise<string> {
   for (let attempt = 0; attempt < 150; attempt += 1) {
-    const listed = await fetch(`http://127.0.0.1:${String(port)}/json/list`)
-      .then(async (response) => Targets.parse(await response.json()))
-      .catch(() => []);
-    const found = listed.find(({ url, type }) => accept(url, type))?.webSocketDebuggerUrl;
+    const found = (await listed(port)).find(({ url, type }) =>
+      accept(url, type),
+    )?.webSocketDebuggerUrl;
     if (found !== undefined) {
       return found;
     }
@@ -255,6 +216,10 @@ async function target(
   }
   throw new Error("A DevTools target never appeared.");
 }
+
+const isWorker = (url: string, type: string): boolean =>
+  type === "service_worker" && url.startsWith(`chrome-extension://${EXTENSION_ID}/`);
+const isPopup = (url: string): boolean => url.endsWith("/popup.html");
 
 async function onDisk(folder: string): Promise<string[]> {
   const names = await readdir(folder, { recursive: true }).catch((): string[] => []);
@@ -267,10 +232,21 @@ async function onDisk(folder: string): Promise<string[]> {
   return sized.flatMap((line) => (line === null ? [] : [line])).toSorted();
 }
 
+const pageReady = `new Promise((ready) => document.readyState === "complete" ? ready(1) : addEventListener("load", () => ready(1)))`;
+const popupSays = `[...document.querySelectorAll("#exported, #notice, #error")].map((line) => line.textContent).filter(Boolean).join(" | ")`;
+const pageSays = `document.querySelector("[data-stepcapture-notice]")?.textContent ?? ""`;
+
 const stored = await recording();
 const session = SessionSchema.parse(stored["session"]);
-const exportFolder = `${EXPORT_FOLDER}/${folderName(session)}`;
-say(`recording: ${String(session.steps.length)} steps, export folder ${exportFolder}`);
+const exportName = `${EXPORT_FOLDER}/${folderName(session)}.zip`;
+const shotBytes = session.steps.reduce(
+  (total, step) =>
+    total + (step.shot === null ? 0 : Math.round((String(stored[step.shot]).length * 3) / 4)),
+  0,
+);
+say(
+  `recording: ${String(session.steps.length)} steps, ${String(Math.round(shotBytes / 1024 / 1024))} MiB of screenshots, export ${exportName}`,
+);
 
 const profile = await mkdtemp(join(tmpdir(), "stepcapture-prompt-"));
 const downloads = join(profile, "Downloads");
@@ -327,57 +303,55 @@ const browser = Bun.spawn(
   },
 );
 say(
-  `${browserName} (${executable}) pid ${String(browser.pid)}, profile ${profile}, prompt ${String(prompt)}, shape ${shape}, ${headed ? "shown" : "headless"}`,
+  `${browserName} (${executable}) pid ${String(browser.pid)}, profile ${profile}, prompt ${String(prompt)}, shape ${shape}, popup ${popupKind}, ${headed ? "shown" : "headless"}`,
 );
 
 try {
-  const worker = await target(
-    port,
-    (url, type) =>
-      type === "service_worker" && url.startsWith(`chrome-extension://${EXTENSION_ID}/`),
-  );
+  const worker = await target(port, isWorker);
   say(`browser: ${String(await evaluate(worker, "navigator.userAgent"))}`);
-  await evaluate(worker, `chrome.storage.local.set(${JSON.stringify(stored)}).then(() => 1)`);
-  await evaluate(
-    worker,
-    `chrome.tabs.create({ url: chrome.runtime.getURL("popup.html") }).then(() => 1)`,
-  );
-  const popup = await target(port, (url) => url.endsWith("/popup.html"));
-  await evaluate(
-    popup,
-    `new Promise((ready) => document.readyState === "complete" ? ready(1) : addEventListener("load", () => ready(1)))`,
-  );
+  // One key per command: a DevTools message holding a whole large recording never arrives.
+  for (const [key, value] of Object.entries(stored)) {
+    await evaluate(
+      worker,
+      `chrome.storage.local.set(${JSON.stringify({ [key]: value })}).then(() => 1)`,
+    );
+  }
+  const openPopup = async (): Promise<string> => {
+    const running = await target(port, isWorker);
+    await evaluate(
+      running,
+      popupKind === "toolbar"
+        ? `chrome.action.openPopup().then(() => 1)`
+        : `chrome.tabs.create({ url: chrome.runtime.getURL("popup.html") }).then(() => 1)`,
+    );
+    const opened = await target(port, isPopup);
+    // A new tab is listed under its URL while it still holds its first, blank document, without `chrome`.
+    for (let attempt = 0; attempt < 50; attempt += 1) {
+      await evaluate(opened, pageReady);
+      if ((await evaluate(opened, `typeof chrome.downloads`).catch(() => "")) === "object") {
+        return opened;
+      }
+      await Bun.sleep(100);
+    }
+    throw new Error("The popup never loaded.");
+  };
+  let popup = await openPopup();
+  let tab: string | null = null;
   let expected: string[];
-  if (shape === "folder") {
-    expected = exportFiles(session, stored).map(({ name }) => `${exportFolder}/${name}`);
+  if (shape === "export") {
+    expected = [exportName];
     await Bun.sleep(500);
     await evaluate(popup, `document.querySelector("#export").click(), 1`);
     say("export pressed in the popup");
-  } else if (shape === "zip") {
-    const zip = storedZip(exportFiles(session, stored));
-    expected = [`${exportFolder}.zip`];
-    await evaluate(
-      worker,
-      `chrome.downloads.download(${JSON.stringify({
-        url: `data:application/zip;base64,${Buffer.from(zip).toString("base64")}`,
-        filename: `${exportFolder}.zip`,
-        saveAs: false,
-        conflictAction: "overwrite",
-      })}).then(() => 1)`,
-    );
-    say(`one zip of ${String(zip.length)} B asked for`);
   } else {
     expected = ["element.md", "element.png"];
     const url = `http://127.0.0.1:${String(page.port)}/`;
-    await evaluate(worker, `chrome.tabs.create({ url: ${JSON.stringify(url)} }).then(() => 1)`);
-    const tab = await target(port, (found, type) => type === "page" && found === url);
+    await evaluate(popup, `chrome.tabs.create({ url: ${JSON.stringify(url)} }).then(() => 1)`);
+    tab = await target(port, (found, type) => type === "page" && found === url);
+    await evaluate(tab, pageReady);
     await evaluate(
-      tab,
-      `new Promise((ready) => document.readyState === "complete" ? ready(1) : addEventListener("load", () => ready(1)))`,
-    );
-    await evaluate(
-      worker,
-      `chrome.tabs.query({ url: ${JSON.stringify(url)} }).then(([tab]) => chrome.tabs.sendMessage(tab.id, { type: "copy" }, { frameId: 0 })).then(() => 1)`,
+      popup,
+      `chrome.tabs.query({ url: ${JSON.stringify(url)} }).then(([found]) => chrome.tabs.sendMessage(found.id, { type: "copy" }, { frameId: 0 })).then(() => 1)`,
     );
     await Bun.sleep(300);
     const { x, y } = Rect.parse(
@@ -392,37 +366,68 @@ try {
     say("element card pointed at and clicked on a page that refuses the clipboard");
   }
 
-  const seen = new Map<number, string>();
+  const seen = new Map<string, string>();
+  const note = (key: string, line: string): void => {
+    if (seen.get(key) !== line) {
+      seen.set(key, line);
+      say(`${key}: ${line}`);
+    }
+  };
   let settledAt = Date.now();
   let items: Item[] = [];
+  let told = "";
+  let popupClosed = false;
   while (Date.now() - started < timeoutMs) {
-    items = Items.parse(
-      await evaluate(
-        popup,
-        `chrome.downloads.search({}).then((found) => found.map(({ id, filename, state, error, exists, bytesReceived }) => ({ id, filename, state, error, exists, bytesReceived })))`,
-      ),
+    const targets = await listed(port);
+    note(
+      "service worker",
+      targets.some(({ url, type }) => isWorker(url, type)) ? "running" : "stopped",
     );
+    const popupOpen = targets.some(({ url }) => isPopup(url));
+    note("popup", popupOpen ? "open" : "closed");
+    popupClosed ||= !popupOpen;
+    // Listing downloads from a page leaves the service worker to its own lifetime.
+    const lister = popupOpen ? popup : tab;
+    const before = items;
+    if (lister !== null) {
+      items = Items.parse(
+        await evaluate(
+          lister,
+          `chrome.downloads.search({}).then((found) => found.map(({ id, filename, state, error, exists, bytesReceived }) => ({ id, filename, state, error, exists, bytesReceived })))`,
+        ).catch(() => before),
+      );
+    }
     for (const item of items) {
       const line = `${item.state}${item.error === undefined ? "" : ` ${item.error}`} ${item.filename === "" ? "(no file name)" : relative(downloads, item.filename)}`;
-      if (seen.get(item.id) !== line) {
-        seen.set(item.id, line);
+      if (seen.get(`download ${String(item.id)}`) !== line) {
         settledAt = Date.now();
-        say(`download ${String(item.id)}: ${line}`);
       }
+      note(`download ${String(item.id)}`, line);
     }
-    const notice = String(
-      await evaluate(
-        popup,
-        `document.querySelector("#notice").textContent + document.querySelector("#error").textContent`,
-      ),
-    );
-    if (notice !== "" && !seen.has(-1)) {
-      seen.set(-1, notice);
-      say(`popup: ${notice}`);
-    }
-    const done =
+    const ended =
       items.length >= expected.length && items.every(({ state }) => state !== "in_progress");
-    if (done && Date.now() - settledAt > 3000) {
+    if (shape === "export" && popupKind === "toolbar" && !popupOpen) {
+      await Bun.sleep(2000);
+      say("the toolbar popup closed: opening it again, as a tester would");
+      popup = await openPopup();
+      continue;
+    }
+    const toldBefore = told;
+    const says =
+      shape === "export"
+        ? popupOpen
+          ? String(await evaluate(popup, popupSays).catch(() => toldBefore))
+          : told
+        : String(await evaluate(tab ?? popup, pageSays).catch(() => toldBefore));
+    if (says !== "") {
+      told = says;
+      note(shape === "export" ? "popup says" : "page says", says);
+    }
+    const final =
+      shape === "export"
+        ? !told.startsWith("Préparation") && !told.startsWith("Export en cours")
+        : told.includes("Fiche") || told.includes("fiche n'est pas");
+    if (ended && final && Date.now() - settledAt > 3000) {
       break;
     }
     await Bun.sleep(250);
@@ -433,6 +438,9 @@ try {
     shape === "card"
       ? expected.filter((name) => ![...written].some((path) => path.endsWith(`/${name}`)))
       : expected.filter((name) => !written.has(name));
+  const zipItem = items.find(({ filename }) => filename.endsWith(".zip"));
+  const zip =
+    shape === "export" && zipItem?.state === "complete" ? await readExport(zipItem.filename) : null;
   const realAfter = await stat(realDownloads).then(
     ({ mtimeMs }) => mtimeMs,
     () => null,
@@ -443,7 +451,9 @@ try {
         browser: browserName,
         prompt,
         shape,
+        popup: popupKind,
         headed,
+        steps: session.steps.length,
         downloads: Object.entries(
           Object.groupBy(
             items,
@@ -451,8 +461,17 @@ try {
           ),
         ).map(([state, group]) => `${String(group?.length ?? 0)} ${state}`),
         onDisk: files,
-        expected: expected.length,
-        missing: missing.length,
+        zip:
+          zip === null
+            ? null
+            : {
+                path: zip.path,
+                bytes: (await stat(zip.path)).size,
+                entries: zip.entries.size,
+                matchesStepsMd: exportMismatch(zip) === "" || exportMismatch(zip),
+              },
+        told,
+        popupClosedDuringRun: popupClosed,
         verdict: missing.length === 0 ? "complete" : files.length === 0 ? "nothing" : "incomplete",
         realDownloadsUntouched: realBefore === realAfter,
       },

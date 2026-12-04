@@ -23,6 +23,7 @@ const summary = find("#summary", HTMLSpanElement);
 const steps = find("#steps", HTMLOListElement);
 const empty = find("#empty", HTMLParagraphElement);
 const notice = find("#notice", HTMLParagraphElement);
+const exported = find("#exported", HTMLParagraphElement);
 const errorLine = find("#error", HTMLParagraphElement);
 const tools = find("#tools", HTMLDivElement);
 const startButton = find("#start", HTMLButtonElement);
@@ -125,6 +126,7 @@ async function open(): Promise<void> {
   try {
     await applySettings();
     render(await askAtLoad({ type: "get" }));
+    await showExportState();
   } catch (error) {
     if (error instanceof NoAnswerError) {
       renderNoAnswer(error);
@@ -151,11 +153,60 @@ async function run<K extends RequestType>(
   }
 }
 
-async function exportSession(): Promise<void> {
-  const result = await run({ type: "export" }, "L'export a échoué : ");
-  if (result !== undefined) {
-    notice.textContent = `Exporté : ${String(result.count)} fichiers dans Téléchargements/${result.folder}`;
+const AGAIN = "L'enregistrement est conservé : « Valider et exporter » le relance.";
+
+function showExport(text: string, failed: boolean): void {
+  exported.hidden = text === "";
+  exported.className = failed ? "error" : "notice";
+  exported.textContent = text;
+}
+
+/** What became of the last export, as the browser says: a dialog may hold it, and the tester may cancel it. */
+function exportLine(followed: Replies["export-state"]): string {
+  if (followed === null) {
+    return "";
   }
+  const { file, arrival } = followed;
+  switch (arrival.state) {
+    case "saving":
+      return `Export en cours vers Téléchargements/${file} : le navigateur peut demander où l'enregistrer.`;
+    case "complete":
+      return `Exporté : ${arrival.path}`;
+    case "interrupted":
+      return arrival.error === "USER_CANCELED"
+        ? `Export annulé : le fichier n'a pas été enregistré. ${AGAIN}`
+        : `L'export a échoué (${arrival.error}) : le fichier n'a pas été enregistré. ${AGAIN}`;
+    default: {
+      const unknown: never = arrival;
+      throw new Error(`Unknown download state: ${JSON.stringify(unknown)}`);
+    }
+  }
+}
+
+let exportAsked = 0;
+
+/** Shows the last export's state; of answers that cross, only the one to the latest question. */
+async function showExportState(): Promise<void> {
+  exportAsked += 1;
+  const asked = exportAsked;
+  try {
+    const followed = await ask({ type: "export-state" });
+    if (asked === exportAsked) {
+      showExport(exportLine(followed), followed?.arrival.state === "interrupted");
+    }
+  } catch (error) {
+    showExport(`L'état de l'export ne se lit pas : ${messageOf(error)}`, true);
+  }
+}
+
+async function exportSession(): Promise<void> {
+  showExport("Préparation de l'export…", false);
+  const started = await run({ type: "export" }, "L'export a échoué : ");
+  if (started === undefined) {
+    showExport("", false);
+    return;
+  }
+  await showExportState();
 }
 
 /**
@@ -232,6 +283,9 @@ for (const opener of [
 chrome.storage.onChanged.addListener((changes) => {
   if ("session" in changes) {
     void refresh();
+  }
+  if ("export" in changes) {
+    void showExportState();
   }
 });
 find("#retry", HTMLButtonElement).addEventListener("click", () => {

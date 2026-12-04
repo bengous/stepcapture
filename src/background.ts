@@ -1,7 +1,8 @@
 import { prettifyError } from "zod";
 
-import { cardMasks, renderCard, saveCard } from "./element-card.ts";
-import { build, exportSession } from "./export.ts";
+import { saveCard } from "./card-files.ts";
+import { cardMasks, renderCard } from "./element-card.ts";
+import { exportSession, exportState, forgetExport } from "./export.ts";
 import { RequestSchema } from "./messages.ts";
 import type { Answer, Replies, Request, RequestType } from "./messages.ts";
 import { copyInActiveTab, runShortcut, tellPage } from "./run-command.ts";
@@ -9,17 +10,9 @@ import { fromExtensionPage, isPageRequest } from "./senders.ts";
 import type { PageRequest } from "./senders.ts";
 import type { NavigationDraft, Session, StepDraft } from "./session.ts";
 import { loadSettings, readSettings, saveSettings } from "./settings.ts";
+import "./settle-downloads.ts";
 import { captureFor, stored } from "./shots.ts";
-import { load, removeShots, save } from "./storage.ts";
-
-let chain: Promise<unknown> = Promise.resolve();
-
-/** Runs tasks one after another: steps arrive faster than a screenshot and a storage write complete. */
-function serial<T>(task: () => Promise<T>): Promise<T> {
-  const run = chain.then(task);
-  chain = run.catch(() => {});
-  return run;
-}
+import { load, removeShots, save, serial } from "./storage.ts";
 
 const messageOf = (error: unknown): string =>
   error instanceof Error ? error.message : String(error);
@@ -81,6 +74,7 @@ async function start(name: string, maskValues: boolean): Promise<void> {
   };
   await serial(async () => {
     await removeShots();
+    await forgetExport();
     await save(session);
   });
   await broadcast(session, true);
@@ -138,6 +132,7 @@ async function resume(): Promise<void> {
       endedAt: null,
       tabId: kept ? current.tabId : (active?.id ?? current.tabId),
     };
+    await forgetExport();
     await save(next);
     return { session: next, moved: !kept };
   });
@@ -167,6 +162,7 @@ async function clear(): Promise<void> {
     const session = await load().catch(() => null);
     await chrome.storage.local.remove("session");
     await removeShots();
+    await forgetExport();
     if (session !== null) {
       await broadcast(session, false);
     }
@@ -250,10 +246,10 @@ async function handleExtensionPage(
     }
     case "get":
       return done(message.type, await endIfTabGone());
-    case "build":
-      return done(message.type, await build());
     case "export":
       return done(message.type, await exportSession());
+    case "export-state":
+      return done(message.type, await exportState());
     case "clear": {
       await clear();
       return done(message.type, null);

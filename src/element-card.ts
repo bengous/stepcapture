@@ -1,16 +1,15 @@
-// The element card on the service worker's side: the screenshot around the element with the element outlined, the
-// card's text, and the files a page that refuses the clipboard gets instead.
+// The element card on the service worker's side: the screenshot around the element with the element outlined, and
+// the card's text; the files a page that refuses the clipboard gets instead are `card-files.ts`.
 import { redrawn } from "./canvas.ts";
 import { contextRegion, topFrameTab } from "./card-region.ts";
-import type { Box, Card, CardImage, PngDataUrl, Replies, RequestOf } from "./messages.ts";
-import { cardMarkdown, folderName } from "./report.ts";
+import type { Box, Card, CardImage, PngDataUrl, Replies } from "./messages.ts";
+import { cardMarkdown } from "./report.ts";
 import type { Session } from "./session.ts";
 import { loadSettings } from "./settings.ts";
 import { capture } from "./shots.ts";
 
 const OUTLINE_PX = 3;
 const OUTLINE = "#e03131";
-const IMAGE_FILE = "element.png";
 
 /** The screenshot cut to the element's surroundings, the element outlined on the image, never on the page. */
 export function crop(screenshot: string, box: Box): Promise<PngDataUrl> {
@@ -69,37 +68,6 @@ export async function renderCard(
     ),
     ...image,
   };
-}
-
-/** Downloads the card under the export folder, which it answers; the same element saved within the same second is the same card. */
-export async function saveCard(
-  { card, image, imageError }: RequestOf<"save-card">,
-  sender: chrome.runtime.MessageSender,
-): Promise<Replies["save-card"]> {
-  topFrameTab(sender);
-  const { role, tag, name } = card.target.description;
-  const { folder } = await loadSettings();
-  const cardFolder = `${folder}/${folderName({
-    startedAt: new Date().toISOString(),
-    name: `element ${role || tag} ${name}`,
-  })}`;
-  const text = cardMarkdown(
-    card,
-    image === null
-      ? { kind: "none", error: imageError ?? "no screenshot" }
-      : { kind: "file", file: IMAGE_FILE },
-  );
-  const files = [
-    {
-      filename: `${cardFolder}/element.md`,
-      url: `data:text/markdown;charset=utf-8,${encodeURIComponent(text)}`,
-    },
-    ...(image === null ? [] : [{ filename: `${cardFolder}/${IMAGE_FILE}`, url: image }]),
-  ];
-  for (const file of files) {
-    await chrome.downloads.download({ ...file, saveAs: false, conflictAction: "overwrite" });
-  }
-  return { folder };
 }
 
 /** Says on the tab's toolbar icon why a shortcut did nothing there, where no popup is open to say it; `null` clears it. */

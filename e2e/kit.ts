@@ -8,6 +8,7 @@ import { chromium } from "playwright";
 import type { BrowserContext, Worker } from "playwright";
 import { z } from "zod";
 
+import { readZip } from "../scripts/read-zip.ts";
 import { DOSSIER } from "./material-app.ts";
 
 const BrowserVersion = z.object({ webSocketDebuggerUrl: z.string() });
@@ -218,6 +219,8 @@ export interface LaunchOptions {
   readonly extension?: string;
   /** A profile an earlier launch left, for what a browser keeps from one launch to the next. */
   readonly profile?: string;
+  /** The browser asks where to save each download, as Chrome's `PromptForDownloadLocation` policy makes it. */
+  readonly promptForDownload?: boolean;
 }
 
 export interface Launched {
@@ -237,6 +240,7 @@ export async function launch({
   env = definedEnv(),
   extension = EXTENSION,
   profile: kept,
+  promptForDownload = false,
 }: LaunchOptions): Promise<Launched> {
   const profile = kept ?? (await mkdtemp(join(tmpdir(), "stepcapture-")));
   const downloads = join(profile, "Downloads");
@@ -245,7 +249,9 @@ export async function launch({
     await mkdir(join(profile, "Default"), { recursive: true });
     await writeFile(
       join(profile, "Default", "Preferences"),
-      JSON.stringify({ download: { default_directory: downloads, prompt_for_download: false } }),
+      JSON.stringify({
+        download: { default_directory: downloads, prompt_for_download: promptForDownload },
+      }),
     );
   }
   // Chromium also stages each download as a temporary file in the XDG download folder, which it reads from
@@ -384,4 +390,47 @@ export function popupDriver(worker: Worker, port: number): PopupDriver {
   }
 
   return { open, attach, run, click, text, visible, waitText, start, screenshot };
+}
+
+/** An export zip as read from disk: its entries in order, and its `steps.md` and `steps.json`. */
+export interface ExportZip {
+  readonly path: string;
+  readonly entries: ReadonlyMap<string, Uint8Array>;
+  readonly markdown: string;
+  readonly json: string;
+}
+
+export async function readExport(path: string): Promise<ExportZip> {
+  const entries = readZip(await Bun.file(path).bytes());
+  const text = (name: string): string => new TextDecoder().decode(entries.get(name));
+  return { path, entries, markdown: text("steps.md"), json: text("steps.json") };
+}
+
+const ExportShots = z.object({ steps: z.array(z.object({ shot: z.string().nullable() })) });
+
+/**
+ * What the zip holds beyond what it should, or lacks: `steps.md` and `steps.json` at its root, then exactly the
+ * images `steps.md` cites, which `steps.json` names too. Empty when they match.
+ */
+export function exportMismatch({ entries, markdown, json }: ExportZip): string {
+  const cited = [...markdown.matchAll(/!\[step \d+\]\(([^)]+)\)/gu)].map((match) => match[1]);
+  const named = ExportShots.parse(JSON.parse(json)).steps.flatMap(({ shot }) =>
+    shot === null ? [] : [shot],
+  );
+  const expected = ["steps.md", "steps.json", ...cited];
+  const held = [...entries.keys()];
+  return [
+    ...(JSON.stringify(held) === JSON.stringify(expected)
+      ? []
+      : [`the zip holds ${held.join(",")}, not ${expected.join(",")}`]),
+    ...(JSON.stringify(named) === JSON.stringify(cited)
+      ? []
+      : [`steps.json names ${named.join(",")}, steps.md cites ${cited.join(",")}`]),
+  ].join("; ");
+}
+
+/** `unzip -t` on the file, the zip as an unzip tool reads it: empty when it passes. */
+export function unzipProblem(path: string): string {
+  const run = Bun.spawnSync(["unzip", "-tq", path], { stdout: "pipe", stderr: "pipe" });
+  return run.exitCode === 0 ? "" : `${run.stdout.toString()}${run.stderr.toString()}`;
 }

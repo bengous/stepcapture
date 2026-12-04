@@ -1,11 +1,12 @@
 // The recorder, injected in every frame: it turns the tester's clicks, fields and submits into steps for the service
 // worker, and lets them point at an element to write an expected result or to copy its card.
 import { ask } from "./ask.ts";
+import { cardSavedNotice } from "./card-saved.ts";
 import { copyCard, failed } from "./copy-card.ts";
 import { descriptionOf } from "./describe.ts";
 import { targetOf } from "./element.ts";
 import type { PageMessage } from "./messages.ts";
-import { hideNotice } from "./notice.ts";
+import { hideNotice, showNotice } from "./notice.ts";
 import { currentPointing, pointingNow, startPointing, stopPointing } from "./pointing.ts";
 import type { Pointing } from "./pointing.ts";
 import type { ElementStepKind } from "./session.ts";
@@ -208,6 +209,8 @@ chrome.runtime.onMessage.addListener((message: PageMessage) => {
       () => {},
     );
     startPointing("copy", onChosen);
+  } else if (message.type === "card-saved") {
+    showNotice(cardSavedNotice(message.files));
   } else if (recording) {
     startPointing("expect", onChosen);
   }
