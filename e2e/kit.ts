@@ -14,7 +14,7 @@ const DevtoolsReply = z.object({
   error: z.object({ message: z.string() }).optional(),
   result: z
     .object({
-      result: z.object({ value: z.unknown() }).optional(),
+      result: z.object({ value: z.unknown().optional() }).optional(),
       exceptionDetails: z.object({ text: z.string() }).optional(),
     })
     .optional(),
@@ -145,11 +145,13 @@ function send(
     });
     socket.addEventListener("message", (event) => {
       socket.close();
-      const reply = DevtoolsReply.parse(JSON.parse(String(event.data)));
-      if (reply.error === undefined) {
-        resolve(reply);
+      const reply = DevtoolsReply.safeParse(JSON.parse(String(event.data)));
+      if (!reply.success) {
+        reject(new Error(`${method} answered what the kit cannot read: ${reply.error.message}`));
+      } else if (reply.data.error === undefined) {
+        resolve(reply.data);
       } else {
-        reject(new Error(`${method} failed: ${reply.error.message}`));
+        reject(new Error(`${method} failed: ${reply.data.error.message}`));
       }
     });
     socket.addEventListener("error", () => {
