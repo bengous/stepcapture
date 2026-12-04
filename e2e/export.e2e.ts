@@ -1,7 +1,8 @@
 // The export's one download, followed to its end, in Playwright's Chromium with the unpacked extension.
 // - A profile that asks where to save each download (Chrome's `PromptForDownloadLocation`): headless, the browser
 //   cancels what it would ask about, as a tester's Cancel does. The export is then one download, reported cancelled
-//   in the popup, and the recording is kept; an element card's two files are reported not saved on the page.
+//   in the popup, and the recording is kept; a popup opened again while a long recording's zip builds says it is
+//   being prepared, not that the last export was cancelled; an element card's two files are reported not saved.
 // - A recording of 100 steps, each with a full-size screenshot (1920 × 1080, part of it photo-like noise): one zip
 //   that completes, holds every image steps.md cites, and passes `unzip -t`.
 // Usage: bun e2e/export.e2e.ts, after bun run build.
@@ -9,9 +10,11 @@ import { rm, stat } from "node:fs/promises";
 import { homedir } from "node:os";
 import { join } from "node:path";
 
+import type { Page } from "playwright";
+
 import { SessionSchema } from "../src/session.ts";
 import { exportMismatch, launch, popupDriver, readExport, startApp, unzipProblem } from "./kit.ts";
-import type { Launched } from "./kit.ts";
+import type { Launched, PopupDriver } from "./kit.ts";
 
 const LARGE_STEPS = 100;
 const NOISE = { width: 640, height: 360 };
@@ -49,15 +52,8 @@ async function downloadsEnded(browser: Launched, atLeast: number) {
 }
 
 /** A recording made through the popup on the demo application: its first page, then a select. */
-async function record(
-  browser: Launched,
-  origin: string,
-  viewport?: { width: number; height: number },
-) {
+async function record(browser: Launched, origin: string) {
   const app = browser.context.pages()[0] ?? (await browser.context.newPage());
-  if (viewport !== undefined) {
-    await app.setViewportSize(viewport);
-  }
   await app.goto(`${origin}/form`);
   const popup = popupDriver(browser.worker, browser.port);
   await popup.open();
@@ -68,6 +64,71 @@ async function record(
   await popup.click("#stop");
   await popup.waitText("#summary", (text) => text.startsWith("Terminé ·"));
   return { app, popup };
+}
+
+/**
+ * Makes the stopped recording `LARGE_STEPS` steps long, each with the same full-size screenshot of the page with
+ * photo-like noise over part of it, and gives that screenshot's size in bytes.
+ */
+async function enlarge(browser: Launched, app: Page): Promise<number> {
+  await app.setViewportSize({ width: 1920, height: 1080 });
+  await app.evaluate(({ width, height }) => {
+    const canvas = document.createElement("canvas");
+    Object.assign(canvas, { width, height });
+    canvas.style.cssText = "position:fixed;right:0;bottom:0";
+    const context = canvas.getContext("2d");
+    const pixels = context?.createImageData(width, height);
+    if (context === null || context === undefined || pixels === undefined) {
+      throw new Error("No canvas.");
+    }
+    for (let at = 0; at < pixels.data.length; at += 1) {
+      pixels.data[at] = at % 4 === 3 ? 255 : Math.floor(Math.random() * 256);
+    }
+    context.putImageData(pixels, 0, 0);
+    document.body.append(canvas);
+  }, NOISE);
+  // The browser takes at most two captures a second, and the recording just took its own.
+  await Bun.sleep(1100);
+  return browser.worker.evaluate(async (steps) => {
+    const [tab] = await chrome.tabs.query({ active: true, currentWindow: true });
+    const shot = await chrome.tabs.captureVisibleTab(
+      tab?.windowId ?? chrome.windows.WINDOW_ID_CURRENT,
+      {
+        format: "png",
+      },
+    );
+    const { session } = await chrome.storage.local.get<{
+      session: { steps: { shot: string | null }[] };
+    }>("session");
+    const [first] = session.steps;
+    const kept: Record<string, unknown> = {};
+    const many = Array.from({ length: steps }, (_, index) => {
+      const key = `shot:large-${String(index)}`;
+      kept[key] = shot;
+      return { ...first, shot: key, shotError: null };
+    });
+    await chrome.storage.local.set({ ...kept, session: { ...session, steps: many } });
+    return Math.round((shot.length * 3) / 4);
+  }, LARGE_STEPS);
+}
+
+/** Lets the popup close and opens it again, as a tester who clicked elsewhere then on the icon. */
+async function reopen(popup: PopupDriver, app: Page): Promise<void> {
+  await popup.run("setTimeout(() => close(), 0), 1");
+  for (let attempt = 0; attempt < 50; attempt += 1) {
+    if (
+      await popup.run("1").then(
+        () => false,
+        () => true,
+      )
+    ) {
+      await app.bringToFront();
+      await popup.open();
+      return;
+    }
+    await Bun.sleep(100);
+  }
+  throw new Error("The popup did not close.");
 }
 
 const realBefore = await realDownloads();
@@ -117,6 +178,26 @@ try {
     await popup.text("#exported"),
   );
 
+  await enlarge(asking, app);
+  await app.bringToFront();
+  await popup.open();
+  await popup.waitText("#summary", (text) => text.includes(`${String(LARGE_STEPS)} étapes`));
+  await popup.click("#export");
+  await reopen(popup, app);
+  const building = await popup.waitText("#exported", (text) => text !== "");
+  check(
+    "a popup opened again while the zip builds says it is being prepared, not the last outcome",
+    building === "Préparation de l'export…",
+    building,
+  );
+  const again = await popup.waitText("#exported", (text) => text.startsWith("Export annulé"));
+  const twice = await downloadsEnded(asking, 2);
+  check(
+    "once built, that export too is one download, cancelled and said so",
+    twice.length === 2 && twice.every(({ error }) => error === "USER_CANCELED"),
+    `${again}\n${JSON.stringify(twice)}`,
+  );
+
   await app.goto(`http://127.0.0.1:${String(cards.port)}/`);
   await asking.worker.evaluate(async () => {
     const [tab] = await chrome.tabs.query({ url: "http://127.0.0.1/*" });
@@ -148,45 +229,8 @@ try {
 
 const large = await launch({ headless: true });
 try {
-  const { app, popup } = await record(large, origin, { width: 1920, height: 1080 });
-  await app.evaluate(({ width, height }) => {
-    const canvas = document.createElement("canvas");
-    Object.assign(canvas, { width, height });
-    canvas.style.cssText = "position:fixed;right:0;bottom:0";
-    const context = canvas.getContext("2d");
-    const pixels = context?.createImageData(width, height);
-    if (context === null || context === undefined || pixels === undefined) {
-      throw new Error("No canvas.");
-    }
-    for (let at = 0; at < pixels.data.length; at += 1) {
-      pixels.data[at] = at % 4 === 3 ? 255 : Math.floor(Math.random() * 256);
-    }
-    context.putImageData(pixels, 0, 0);
-    document.body.append(canvas);
-  }, NOISE);
-  // The browser takes at most two captures a second, and the recording just took its own.
-  await Bun.sleep(1100);
-  const shotBytes = await large.worker.evaluate(async (steps) => {
-    const [tab] = await chrome.tabs.query({ active: true, currentWindow: true });
-    const shot = await chrome.tabs.captureVisibleTab(
-      tab?.windowId ?? chrome.windows.WINDOW_ID_CURRENT,
-      {
-        format: "png",
-      },
-    );
-    const { session } = await chrome.storage.local.get<{
-      session: { steps: { shot: string | null }[] };
-    }>("session");
-    const [first] = session.steps;
-    const kept: Record<string, unknown> = {};
-    const many = Array.from({ length: steps }, (_, index) => {
-      const key = `shot:large-${String(index)}`;
-      kept[key] = shot;
-      return { ...first, shot: key, shotError: null };
-    });
-    await chrome.storage.local.set({ ...kept, session: { ...session, steps: many } });
-    return Math.round((shot.length * 3) / 4);
-  }, LARGE_STEPS);
+  const { app, popup } = await record(large, origin);
+  const shotBytes = await enlarge(large, app);
   await app.bringToFront();
   await popup.open();
   await popup.waitText("#summary", (text) => text.includes(`${String(LARGE_STEPS)} étapes`));

@@ -210,7 +210,10 @@ chrome.runtime.onMessage.addListener((message: PageMessage) => {
     );
     startPointing("copy", onChosen);
   } else if (message.type === "card-saved") {
-    showNotice(cardSavedNotice(message.files));
+    // A save dialog may hold the files past the next pointing, whose prompt must stay until it ends.
+    if (currentPointing() === null) {
+      showNotice(cardSavedNotice(message.files));
+    }
   } else if (recording) {
     startPointing("expect", onChosen);
   }

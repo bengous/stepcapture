@@ -75,6 +75,7 @@ function showPill(text: string, state: "recording" | "ended" | "unreadable"): vo
 }
 
 function render(session: Session | null): void {
+  showsRecording = true;
   startForm.hidden = session !== null;
   sessionView.hidden = session === null;
   if (session === null) {
@@ -101,6 +102,8 @@ function render(session: Session | null): void {
 
 /** A recording that does not read stays stored: the popup shows why and offers only Effacer, so starting cannot overwrite it. */
 function renderUnreadable(error: unknown): void {
+  showsRecording = false;
+  exported.hidden = true;
   startForm.hidden = true;
   sessionView.hidden = false;
   title.textContent = "Stepcapture";
@@ -154,9 +157,13 @@ async function run<K extends RequestType>(
 }
 
 const AGAIN = "L'enregistrement est conservé : « Valider et exporter » le relance.";
+const PREPARING = "Préparation de l'export…";
+
+/** Whether the popup shows a recording, which the export line is about: not on the unreadable or no-answer screen. */
+let showsRecording = true;
 
 function showExport(text: string, failed: boolean): void {
-  exported.hidden = text === "";
+  exported.hidden = text === "" || !showsRecording;
   exported.className = failed ? "error" : "notice";
   exported.textContent = text;
 }
@@ -165,6 +172,9 @@ function showExport(text: string, failed: boolean): void {
 function exportLine(followed: Replies["export-state"]): string {
   if (followed === null) {
     return "";
+  }
+  if (followed === "preparing") {
+    return PREPARING;
   }
   const { file, arrival } = followed;
   switch (arrival.state) {
@@ -192,7 +202,10 @@ async function showExportState(): Promise<void> {
   try {
     const followed = await ask({ type: "export-state" });
     if (asked === exportAsked) {
-      showExport(exportLine(followed), followed?.arrival.state === "interrupted");
+      showExport(
+        exportLine(followed),
+        followed !== null && followed !== "preparing" && followed.arrival.state === "interrupted",
+      );
     }
   } catch (error) {
     if (asked === exportAsked) {
@@ -202,7 +215,7 @@ async function showExportState(): Promise<void> {
 }
 
 async function exportSession(): Promise<void> {
-  showExport("Préparation de l'export…", false);
+  showExport(PREPARING, false);
   const started = await run({ type: "export" }, "L'export a échoué : ");
   if (started === undefined) {
     showExport("", false);
@@ -228,6 +241,8 @@ async function applySettings(): Promise<void> {
 
 /** The worker did not answer as the popup opened: nothing works until it does, so only a retry is offered. */
 function renderNoAnswer(error: unknown): void {
+  showsRecording = false;
+  exported.hidden = true;
   startForm.hidden = true;
   sessionView.hidden = true;
   noAnswer.hidden = false;

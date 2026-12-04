@@ -3,6 +3,7 @@
 
 import type { Settings, SettingsRead } from "./defaults.ts";
 import type { Followed } from "./downloads.ts";
+import type { ExportState } from "./export.ts";
 import { StepDraftSchema, TargetSchema } from "./session.ts";
 import type { Immutable, Session, ShotKey } from "./session.ts";
 import { SettingsSchema } from "./settings.ts";
@@ -64,8 +65,11 @@ export interface Replies {
   readonly get: Session | null;
   /** The zip's download as the browser has it once started; a dialog may still hold it. */
   readonly export: Followed;
-  /** The recording's last export, followed since; `null` before any, and once the recording starts again. */
-  readonly "export-state": Followed | null;
+  /**
+   * The recording's last export, followed since, or `"preparing"` while its zip builds; `null` before any, and once
+   * the recording changes or starts again.
+   */
+  readonly "export-state": ExportState | null;
   readonly clear: null;
   /** The card as text, and the screenshot around the element as a PNG data URL, or why there is none. */
   readonly card: { readonly text: string } & CardImage;
@@ -85,12 +89,17 @@ export type Answer<K extends RequestType> =
   | { readonly ok: true; readonly result: Replies[K] }
   | { readonly ok: false; readonly error: string };
 
+/** Ties a reply to the request it answers: `result` is checked against what that request type promises. */
+export function done<K extends RequestType>(_type: K, result: Replies[K]): Answer<K> {
+  return { ok: true, result };
+}
+
 /** What the service worker tells the recorder of a page. */
 export type PageMessage =
   | { readonly type: "state"; readonly recording: boolean; readonly maskValues: boolean }
   | { readonly type: "pick" }
   | { readonly type: "copy" }
-  | { readonly type: "card-saved"; readonly files: readonly Followed[] };
+  | { readonly type: "card-saved"; readonly files: readonly Pick<Followed, "file" | "arrival">[] };
 
 /** What `chrome.storage.local` holds: the recording, and one data URL per screenshot. */
 export type StoredShots = Record<ShotKey, string>;

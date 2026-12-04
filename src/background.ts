@@ -3,8 +3,8 @@ import { prettifyError } from "zod";
 import { saveCard } from "./card-files.ts";
 import { cardMasks, renderCard } from "./element-card.ts";
 import { exportSession, exportState, forgetExport } from "./export.ts";
-import { RequestSchema } from "./messages.ts";
-import type { Answer, Replies, Request, RequestType } from "./messages.ts";
+import { done, RequestSchema } from "./messages.ts";
+import type { Answer, Request, RequestType } from "./messages.ts";
 import { copyInActiveTab, runShortcut, tellPage } from "./run-command.ts";
 import { fromExtensionPage, isPageRequest } from "./senders.ts";
 import type { PageRequest } from "./senders.ts";
@@ -89,7 +89,12 @@ function tabExists(tabId: number): Promise<boolean> {
 }
 
 /** The recording, ended first when its tab is gone: nothing reaches it then, and a tab id does not outlive the browser. */
-function endIfTabGone(): Promise<Session | null> {
+async function endIfTabGone(): Promise<Session | null> {
+  const read = await load();
+  // An export holds `serial` while its zip builds, and a popup opened meanwhile must still show the recording.
+  if (read === null || !read.recording) {
+    return read;
+  }
   return serial(async () => {
     const session = await load();
     if (session === null || !session.recording || (await tabExists(session.tabId))) {
@@ -152,6 +157,7 @@ function deleteStep(index: number): Promise<void> {
     if (removed.shot !== null) {
       await chrome.storage.local.remove(removed.shot);
     }
+    await forgetExport();
     await save({ ...session, steps: session.steps.toSpliced(index, 1) });
   });
 }
@@ -176,11 +182,6 @@ async function pick(): Promise<void> {
   }
   await chrome.tabs.update(session.tabId, { active: true });
   await tellPage(session.tabId, { type: "pick" }, 0);
-}
-
-/** Ties a reply to the request it answers: `result` is checked against what that request type promises. */
-function done<K extends RequestType>(_type: K, result: Replies[K]): Answer<K> {
-  return { ok: true, result };
 }
 
 /** What the recorder of a page asks: only the frames of the recorded tab are heard; a card, only a top frame. */

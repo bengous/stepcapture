@@ -2,7 +2,6 @@
 // the export folder, followed under `cards` until each one has landed or not, and then the page told which.
 import { topFrameTab } from "./card-region.ts";
 import { FollowedSchema, inTurn, isSaving, settled, startDownload } from "./downloads.ts";
-import type { Followed } from "./downloads.ts";
 import type { RequestOf } from "./messages.ts";
 import { cardMarkdown, folderName } from "./report.ts";
 import { tellPage } from "./run-command.ts";
@@ -11,10 +10,28 @@ import { z } from "./zod.ts";
 
 const IMAGE_FILE = "element.png";
 
-const CardFilesSchema = z.array(z.object({ tabId: z.int(), files: z.array(FollowedSchema) }));
+/** A file the browser refused to start: there is no download to follow, only its reason. */
+const RefusedSchema = z.object({
+  file: z.string(),
+  arrival: z.object({ state: z.literal("interrupted"), error: z.string() }),
+});
+const CardFilesSchema = z.array(
+  z.object({ tabId: z.int(), files: z.array(z.union([FollowedSchema, RefusedSchema])) }),
+);
 type CardFiles = z.infer<typeof CardFilesSchema>;
+type CardFile = CardFiles[number]["files"][number];
 
-const waits = ({ files }: CardFiles[number]): boolean => files.some((file) => isSaving(file));
+const waits = ({ files }: CardFiles[number]): boolean =>
+  files.some((file) => "id" in file && isSaving(file));
+
+async function started(file: string, url: string): Promise<CardFile> {
+  try {
+    return await startDownload(file, url);
+  } catch (error) {
+    const reason = error instanceof Error ? error.message : String(error);
+    return { file, arrival: { state: "interrupted", error: reason } };
+  }
+}
 
 async function followed(): Promise<CardFiles> {
   const { cards } = await chrome.storage.local.get("cards");
@@ -31,7 +48,7 @@ export function settleCards(): Promise<void> {
     const now = await Promise.all(
       before.map(async (card) => ({
         ...card,
-        files: await Promise.all(card.files.map((file) => settled(file))),
+        files: await Promise.all(card.files.map((file) => ("id" in file ? settled(file) : file))),
       })),
     );
     const waiting = now.filter((card) => waits(card));
@@ -74,13 +91,15 @@ export async function saveCard(
     },
     ...(image === null ? [] : [{ file: `${cardFolder}/${IMAGE_FILE}`, url: image }]),
   ];
-  const started: Followed[] = [];
+  // Each file is started, or its refusal kept, before any is stored: a file stored alone could settle and be reported
+  // as the whole card.
+  const cardFiles: CardFile[] = [];
   for (const { file, url } of files) {
-    started.push(await startDownload(file, url));
+    cardFiles.push(await started(file, url));
   }
   const tabId = tab.id;
   await inTurn(async () => {
-    await chrome.storage.local.set({ cards: [...(await followed()), { tabId, files: started }] });
+    await chrome.storage.local.set({ cards: [...(await followed()), { tabId, files: cardFiles }] });
   });
   // A download that needs no dialog may end before it is stored: the files are read once more after.
   await settleCards();
