@@ -247,7 +247,7 @@ async function handleExtensionPage(
     case "get":
       return done(message.type, await endIfTabGone());
     case "export":
-      return done(message.type, await exportSession());
+      return done(message.type, await serial(exportSession));
     case "export-state":
       return done(message.type, await exportState());
     case "clear": {

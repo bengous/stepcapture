@@ -195,7 +195,9 @@ async function showExportState(): Promise<void> {
       showExport(exportLine(followed), followed?.arrival.state === "interrupted");
     }
   } catch (error) {
-    showExport(`L'état de l'export ne se lit pas : ${messageOf(error)}`, true);
+    if (asked === exportAsked) {
+      showExport(`L'état de l'export ne se lit pas : ${messageOf(error)}`, true);
+    }
   }
 }
 
