@@ -40,10 +40,12 @@ await mkdir(output, { recursive: true });
 const [worker] = await Promise.all([
   bundle("background", "esm"),
   bundle("popup", "esm"),
+  bundle("options", "esm"),
   // A manifest content script is a classic script: one file, no import.
   bundle("content", "iife"),
-  cp(join(source, "popup.html"), join(output, "popup.html")),
-  cp(join(source, "popup.css"), join(output, "popup.css")),
+  ...["popup.html", "popup.css", "options.html", "options.css", "theme.css"].map((file) =>
+    cp(join(source, file), join(output, file)),
+  ),
 ]);
 const build = workerBuild(worker);
 await rename(join(output, "background.js"), join(output, build.file));

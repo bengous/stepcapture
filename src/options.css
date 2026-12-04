@@ -1,0 +1,128 @@
+body {
+  background: var(--soft);
+}
+main {
+  max-width: 680px;
+  margin: 0 auto;
+  padding: 32px 20px 64px;
+}
+h1 {
+  margin: 0 0 18px;
+  font-size: 20px;
+}
+.settings {
+  overflow: hidden;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: var(--surface);
+}
+h2 {
+  margin: 0;
+  padding: 10px 16px 6px;
+  font-size: 12px;
+  font-weight: 600;
+  letter-spacing: 0.05em;
+  text-transform: uppercase;
+  color: var(--muted);
+  background: var(--soft);
+}
+.row {
+  display: grid;
+  grid-template-columns: minmax(180px, 1fr) minmax(220px, 1.2fr);
+  gap: 14px;
+  align-items: center;
+  padding: 13px 16px;
+  border-bottom: 1px solid var(--line);
+}
+.settings > .row:last-child {
+  border-bottom: 0;
+}
+small {
+  display: block;
+  font-size: 12.5px;
+  color: var(--muted);
+}
+.path {
+  display: flex;
+  align-items: center;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  font: 13px var(--mono);
+}
+.path span {
+  padding: 6px 0 6px 9px;
+  color: var(--muted);
+  white-space: nowrap;
+}
+.path input {
+  flex: 1;
+  min-width: 0;
+  padding: 6px 9px 6px 5px;
+  border: 0;
+  font: inherit;
+  color: var(--ink);
+  background: transparent;
+}
+.path:focus-within {
+  outline: 2px solid var(--accent);
+  outline-offset: 1px;
+}
+.path input:focus-visible {
+  outline: none;
+}
+.path:has(input[aria-invalid="true"]) {
+  border-color: var(--bad);
+}
+#folder-error {
+  margin-top: 6px;
+  font-size: 13px;
+}
+.switch {
+  width: 18px;
+  height: 18px;
+  margin: 0;
+  accent-color: var(--accent);
+}
+.seg {
+  display: inline-flex;
+  justify-self: start;
+  overflow: hidden;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  font-size: 13px;
+}
+.seg label {
+  padding: 4px 12px;
+  cursor: pointer;
+}
+.seg label + label {
+  border-left: 1px solid var(--line);
+}
+.seg input {
+  position: absolute;
+  opacity: 0;
+}
+.seg label:has(input:checked) {
+  font-weight: 500;
+  color: var(--accent);
+  background: var(--accent-soft);
+}
+.seg label:has(input:focus-visible) {
+  outline: 2px solid var(--accent);
+  outline-offset: -2px;
+}
+.keys {
+  display: inline-flex;
+  gap: 4px;
+}
+.unassigned {
+  color: var(--bad);
+}
+.saved {
+  min-height: 1.45em;
+  margin: 10px 2px 0;
+  color: var(--ok);
+}
+#load-error:not(:empty) {
+  margin: 0 0 12px;
+}

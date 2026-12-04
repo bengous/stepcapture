@@ -1,8 +1,8 @@
 // The recording as `chrome.storage.local` holds it, under `session`, beside one data URL per screenshot.
-import { z } from "zod";
 
 import { isShotKey, SessionSchema } from "./session.ts";
 import type { Session } from "./session.ts";
+import { z } from "./zod.ts";
 
 export async function load(): Promise<Session | null> {
   const { session } = await chrome.storage.local.get("session");

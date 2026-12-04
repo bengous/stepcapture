@@ -1,6 +1,10 @@
-import { ask } from "./ask.ts";
+import { ask, NoAnswerError } from "./ask.ts";
+import { PICK_COMMAND } from "./commands.ts";
 import type { Replies, RequestOf, RequestType } from "./messages.ts";
+import { askAtLoad, NO_ANSWER } from "./page-load.ts";
 import type { Session, Step } from "./session.ts";
+import { assignedKeys, keyElements } from "./shortcuts.ts";
+import { stepLine } from "./step-line.ts";
 
 function find<T extends Element>(selector: string, type: new () => T): T {
   const element = document.querySelector(selector);
@@ -10,58 +14,85 @@ function find<T extends Element>(selector: string, type: new () => T): T {
   return element;
 }
 
+const title = find("#title", HTMLHeadingElement);
 const startForm = find("#start-form", HTMLFormElement);
 const nameInput = find("#name", HTMLInputElement);
 const maskInput = find("#mask", HTMLInputElement);
 const sessionView = find("#session", HTMLElement);
-const summary = find("#summary", HTMLParagraphElement);
+const summary = find("#summary", HTMLSpanElement);
 const steps = find("#steps", HTMLOListElement);
+const empty = find("#empty", HTMLParagraphElement);
+const notice = find("#notice", HTMLParagraphElement);
 const errorLine = find("#error", HTMLParagraphElement);
+const pickKey = find("#pick-key", HTMLSpanElement);
+const startButton = find("#start", HTMLButtonElement);
+const settingsProblem = find("#settings-problem", HTMLDivElement);
+const noAnswer = find("#no-answer", HTMLDivElement);
+const noAnswerText = find("#no-answer-text", HTMLParagraphElement);
 const buttons = {
   pick: find("#pick", HTMLButtonElement),
+  export: find("#export", HTMLButtonElement),
   stop: find("#stop", HTMLButtonElement),
   resume: find("#resume", HTMLButtonElement),
-  export: find("#export", HTMLButtonElement),
   clear: find("#clear", HTMLButtonElement),
 };
 
-function stepLabel(step: Step): string {
-  if (step.kind === "navigate") {
-    return step.url;
-  }
-  const { name, text, tag } = step.target.description;
-  const what = name || text.slice(0, 50) || tag;
-  return step.kind === "expect" ? `${what} : ${step.note}` : what;
-}
+const messageOf = (error: unknown): string =>
+  error instanceof Error ? error.message : String(error);
 
 function stepItem(step: Step, index: number): HTMLLIElement {
   const item = document.createElement("li");
   const kind = document.createElement("span");
   kind.className = step.kind === "expect" ? "kind expect" : "kind";
   kind.textContent = step.kind;
+  const { what, detail } = stepLine(step);
+  const text = document.createElement("span");
+  text.className = "what";
+  text.textContent = what;
+  if (detail !== "") {
+    const sub = document.createElement("span");
+    sub.className = "detail";
+    sub.textContent = detail;
+    text.append(sub);
+  }
   const remove = document.createElement("button");
   remove.type = "button";
   remove.textContent = "×";
-  remove.title = "Supprimer cette étape";
+  remove.title = `Supprimer l'étape ${String(index + 1)}`;
   remove.addEventListener("click", () => {
     void run({ type: "delete", index });
   });
-  item.append(kind, ` ${stepLabel(step)}`, remove);
+  item.append(kind, text, remove);
   return item;
+}
+
+function showPill(text: string, state: "recording" | "ended" | "unreadable"): void {
+  summary.hidden = false;
+  summary.className = `pill ${state}`;
+  summary.textContent = text;
 }
 
 function render(session: Session | null): void {
   startForm.hidden = session !== null;
   sessionView.hidden = session === null;
   if (session === null) {
+    title.textContent = "Stepcapture";
+    summary.hidden = true;
     return;
   }
-  const state = session.recording ? "Enregistrement en cours" : "Enregistrement terminé";
-  summary.textContent = `${session.name} · ${state} · ${String(session.steps.length)} étapes`;
+  title.textContent = session.name === "" ? "Scénario sans nom" : session.name;
+  const count = session.steps.length;
+  const counted = `${String(count)} ${count <= 1 ? "étape" : "étapes"}`;
+  showPill(
+    session.recording ? `Enregistre · ${counted}` : `Terminé · ${counted}`,
+    session.recording ? "recording" : "ended",
+  );
   buttons.pick.hidden = !session.recording;
   buttons.stop.hidden = !session.recording;
   buttons.resume.hidden = session.recording;
   buttons.export.hidden = session.recording;
+  buttons.clear.hidden = false;
+  empty.hidden = count > 0;
   steps.replaceChildren(...session.steps.map((step, index) => stepItem(step, index)));
   steps.lastElementChild?.scrollIntoView({ block: "end" });
 }
@@ -70,12 +101,14 @@ function render(session: Session | null): void {
 function renderUnreadable(error: unknown): void {
   startForm.hidden = true;
   sessionView.hidden = false;
-  summary.textContent = "Enregistrement illisible";
+  title.textContent = "Stepcapture";
+  showPill("Enregistrement illisible", "unreadable");
   for (const button of Object.values(buttons)) {
     button.hidden = button !== buttons.clear;
   }
+  empty.hidden = true;
   steps.replaceChildren();
-  errorLine.textContent = error instanceof Error ? error.message : String(error);
+  errorLine.textContent = `Cet enregistrement ne se lit plus ; Effacer le supprime. ${messageOf(error)}`;
 }
 
 async function refresh(): Promise<void> {
@@ -86,28 +119,79 @@ async function refresh(): Promise<void> {
   }
 }
 
-/** Sends a request, shows its error if any, then the session as it now stands. */
-async function run<K extends RequestType>(message: RequestOf<K>): Promise<Replies[K] | undefined> {
+/** The popup as it opens: the settings, then the recording, each asked again while the worker does not answer. */
+async function open(): Promise<void> {
+  try {
+    await applySettings();
+    render(await askAtLoad({ type: "get" }));
+  } catch (error) {
+    if (error instanceof NoAnswerError) {
+      renderNoAnswer(error);
+    } else {
+      renderUnreadable(error);
+    }
+  }
+}
+
+/** Sends a request, shows its error if any (after `failure`, what failed), then the session as it now stands. */
+async function run<K extends RequestType>(
+  message: RequestOf<K>,
+  failure = "",
+): Promise<Replies[K] | undefined> {
   errorLine.textContent = "";
+  notice.textContent = "";
   try {
     const result = await ask(message);
     await refresh();
     return result;
   } catch (error) {
-    errorLine.textContent = error instanceof Error ? error.message : String(error);
+    errorLine.textContent = `${failure}${messageOf(error)}`;
     return undefined;
   }
 }
 
 async function exportSession(): Promise<void> {
-  const result = await run({ type: "export" });
+  const result = await run({ type: "export" }, "L'export a échoué : ");
   if (result !== undefined) {
-    summary.textContent = `Exporté : ${String(result.count)} fichiers dans Téléchargements/${result.folder}`;
+    notice.textContent = `Exporté : ${String(result.count)} fichiers dans Téléchargements/${result.folder}`;
   }
+}
+
+/**
+ * The mask checkbox starts as the settings say. Settings that do not read block starting, since every screenshot
+ * and the export need them: the popup says so in one sentence and leads to the settings page, which rewrites them.
+ */
+async function applySettings(): Promise<void> {
+  const read = await askAtLoad({ type: "getSettings" });
+  if (read.readable) {
+    maskInput.checked = read.settings.maskByDefault;
+    return;
+  }
+  startButton.disabled = true;
+  settingsProblem.hidden = false;
+  settingsProblem.title = read.detail;
+}
+
+/** The worker did not answer as the popup opened: nothing works until it does, so only a retry is offered. */
+function renderNoAnswer(error: unknown): void {
+  startForm.hidden = true;
+  sessionView.hidden = true;
+  noAnswer.hidden = false;
+  noAnswerText.textContent = NO_ANSWER;
+  noAnswer.title = messageOf(error);
+}
+
+async function showShortcut(): Promise<void> {
+  const key = (await assignedKeys()).get(PICK_COMMAND) ?? "";
+  pickKey.replaceChildren(...(key === "" ? [] : keyElements(key)));
+  buttons.pick.title = key === "" ? "Aucun raccourci attribué" : key;
 }
 
 startForm.addEventListener("submit", (event) => {
   event.preventDefault();
+  if (startButton.disabled) {
+    return;
+  }
   void run({ type: "start", name: nameInput.value.trim(), maskValues: maskInput.checked });
 });
 buttons.pick.addEventListener("click", () => {
@@ -123,9 +207,20 @@ buttons.export.addEventListener("click", () => {
   void exportSession();
 });
 buttons.clear.addEventListener("click", () => void run({ type: "clear" }));
+for (const opener of [
+  find("#settings", HTMLButtonElement),
+  find("#fix-settings", HTMLButtonElement),
+]) {
+  opener.addEventListener("click", () => {
+    void chrome.runtime.openOptionsPage().then(() => globalThis.close());
+  });
+}
 chrome.storage.onChanged.addListener((changes) => {
   if ("session" in changes) {
     void refresh();
   }
 });
-void refresh();
+find("#retry", HTMLButtonElement).addEventListener("click", () => {
+  location.reload();
+});
+await Promise.all([open(), showShortcut()]);
