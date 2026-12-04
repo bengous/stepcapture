@@ -232,6 +232,10 @@ try {
     (await options.inputValue("#folder")) === "stepcapture" &&
       (await options.isChecked('input[value="png"]')),
   );
+  check(
+    "a settings page that got its answer offers no Réessayer",
+    !(await options.isVisible("#retry")),
+  );
   await pageShot(options, "settings-1-defaults");
   check(
     "the settings page and the popup declare French and refuse the browser's translation",
