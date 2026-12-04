@@ -80,6 +80,21 @@ describe("openingTag", () => {
     ).toBe('<input type="checkbox" checked>');
   });
 
+  test("a password field never shows the value the page wrote in its attribute", () => {
+    expect(
+      openingTag("input", [
+        ["type", "Password"],
+        ["value", "secret"],
+      ]),
+    ).toBe('<input type="Password" value="••••">');
+    expect(
+      openingTag("input", [
+        ["type", "text"],
+        ["value", "Rochat"],
+      ]),
+    ).toBe('<input type="text" value="Rochat">');
+  });
+
   test("a long value is cut and a quote escaped", () => {
     const tag = openingTag("div", [["data-x", `"${"v".repeat(200)}`]]);
     expect(tag.startsWith('<div data-x="&quot;vvv')).toBe(true);
