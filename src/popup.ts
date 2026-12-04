@@ -23,6 +23,7 @@ const summary = find("#summary", HTMLSpanElement);
 const steps = find("#steps", HTMLOListElement);
 const empty = find("#empty", HTMLParagraphElement);
 const notice = find("#notice", HTMLParagraphElement);
+const exported = find("#exported", HTMLParagraphElement);
 const errorLine = find("#error", HTMLParagraphElement);
 const tools = find("#tools", HTMLDivElement);
 const startButton = find("#start", HTMLButtonElement);
@@ -74,6 +75,7 @@ function showPill(text: string, state: "recording" | "ended" | "unreadable"): vo
 }
 
 function render(session: Session | null): void {
+  showsRecording = true;
   startForm.hidden = session !== null;
   sessionView.hidden = session === null;
   if (session === null) {
@@ -100,6 +102,8 @@ function render(session: Session | null): void {
 
 /** A recording that does not read stays stored: the popup shows why and offers only Effacer, so starting cannot overwrite it. */
 function renderUnreadable(error: unknown): void {
+  showsRecording = false;
+  exported.hidden = true;
   startForm.hidden = true;
   sessionView.hidden = false;
   title.textContent = "Stepcapture";
@@ -125,6 +129,7 @@ async function open(): Promise<void> {
   try {
     await applySettings();
     render(await askAtLoad({ type: "get" }));
+    await showExportState();
   } catch (error) {
     if (error instanceof NoAnswerError) {
       renderNoAnswer(error);
@@ -151,11 +156,72 @@ async function run<K extends RequestType>(
   }
 }
 
-async function exportSession(): Promise<void> {
-  const result = await run({ type: "export" }, "L'export a échoué : ");
-  if (result !== undefined) {
-    notice.textContent = `Exporté : ${String(result.count)} fichiers dans Téléchargements/${result.folder}`;
+const AGAIN = "L'enregistrement est conservé : « Valider et exporter » le relance.";
+const PREPARING = "Préparation de l'export…";
+
+/** Whether the popup shows a recording, which the export line is about: not on the unreadable or no-answer screen. */
+let showsRecording = true;
+
+function showExport(text: string, failed: boolean): void {
+  exported.hidden = text === "" || !showsRecording;
+  exported.className = failed ? "error" : "notice";
+  exported.textContent = text;
+}
+
+/** What became of the last export, as the browser says: a dialog may hold it, and the tester may cancel it. */
+function exportLine(followed: Replies["export-state"]): string {
+  if (followed === null) {
+    return "";
   }
+  if (followed === "preparing") {
+    return PREPARING;
+  }
+  const { file, arrival } = followed;
+  switch (arrival.state) {
+    case "saving":
+      return `Export en cours vers Téléchargements/${file} : le navigateur peut demander où l'enregistrer.`;
+    case "complete":
+      return `Exporté : ${arrival.path}`;
+    case "interrupted":
+      return arrival.error === "USER_CANCELED"
+        ? `Export annulé : le fichier n'a pas été enregistré. ${AGAIN}`
+        : `L'export a échoué (${arrival.error}) : le fichier n'a pas été enregistré. ${AGAIN}`;
+    default: {
+      const unknown: never = arrival;
+      throw new Error(`Unknown download state: ${JSON.stringify(unknown)}`);
+    }
+  }
+}
+
+let exportAsked = 0;
+
+/** Shows the last export's state; of answers that cross, only the one to the latest question. */
+async function showExportState(): Promise<void> {
+  exportAsked += 1;
+  const asked = exportAsked;
+  try {
+    const followed = await ask({ type: "export-state" });
+    if (asked === exportAsked) {
+      showExport(
+        exportLine(followed),
+        followed !== null && followed !== "preparing" && followed.arrival.state === "interrupted",
+      );
+    }
+  } catch (error) {
+    if (asked === exportAsked) {
+      showExport(`L'état de l'export ne se lit pas : ${messageOf(error)}`, true);
+    }
+  }
+}
+
+async function exportSession(): Promise<void> {
+  showExport(PREPARING, false);
+  const started = await run({ type: "export" }, "L'export a échoué : ");
+  if (started === undefined) {
+    showExport("", false);
+    return;
+  }
+  await showExportState();
 }
 
 /**
@@ -175,6 +241,8 @@ async function applySettings(): Promise<void> {
 
 /** The worker did not answer as the popup opened: nothing works until it does, so only a retry is offered. */
 function renderNoAnswer(error: unknown): void {
+  showsRecording = false;
+  exported.hidden = true;
   startForm.hidden = true;
   sessionView.hidden = true;
   noAnswer.hidden = false;
@@ -232,6 +300,9 @@ for (const opener of [
 chrome.storage.onChanged.addListener((changes) => {
   if ("session" in changes) {
     void refresh();
+  }
+  if ("export" in changes) {
+    void showExportState();
   }
 });
 find("#retry", HTMLButtonElement).addEventListener("click", () => {

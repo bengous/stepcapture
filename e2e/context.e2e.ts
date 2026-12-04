@@ -2,18 +2,18 @@
 // Angular Material renders it (e2e/material-app.ts): tabs, a list of attachments with a confirmation dialog, a
 // virtualised listbox, a menu and a select whose panels sit in the overlay at the end of `body`, a dialog holding a
 // form, a radio group, a fieldset and a select, a table with a select in each row. Values are masked. Each step's
-// `context` in storage, its first locator, the popup's lines, a copied element card, steps.md and steps.json on disk,
-// and a replay of the export with scripts/replay.ts. Then a second recording in an open shadow root, checked in storage.
+// `context` in storage, its first locator, the popup's lines, a copied element card, steps.md and steps.json in the
+// export zip on disk, and a replay of that zip with scripts/replay.ts. Then a second recording in an open shadow root, checked in storage.
 // Usage: bun e2e/context.e2e.ts (after bun run build); STEPCAPTURE_SHOTS=<folder> writes there the popup's step list,
 // the copied card, and the export's steps.md and steps.json.
-import { mkdir, readFile, rm, writeFile } from "node:fs/promises";
+import { mkdir, rm, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 
 import { z } from "zod";
 
 import { SessionSchema } from "../src/session.ts";
 import type { Session } from "../src/session.ts";
-import { launch, popupDriver, startApp } from "./kit.ts";
+import { exportMismatch, launch, popupDriver, readExport, startApp } from "./kit.ts";
 
 const shotsFolder = process.env["STEPCAPTURE_SHOTS"] ?? null;
 const { server, origin } = startApp();
@@ -54,12 +54,12 @@ async function downloadsDone(atLeast: number) {
     const items = await worker.evaluate(async () =>
       (await chrome.downloads.search({})).map(({ filename, state }) => ({ filename, state })),
     );
-    if (items.length >= atLeast && items.every(({ state }) => state === "complete")) {
+    if (items.length >= atLeast && items.every(({ state }) => state !== "in_progress")) {
       return items;
     }
     await Bun.sleep(200);
   }
-  throw new Error("The export downloads did not complete.");
+  throw new Error("The export download did not end.");
 }
 
 const SUPPRIMER = "Supprimer la pièce jointe ?";
@@ -369,17 +369,19 @@ try {
   await popup.click("#stop");
   await popup.waitText("#summary", (text) => text.startsWith("Terminé ·"));
   await popup.click("#export");
-  await popup.waitText("#notice", (text) => text.startsWith("Exporté"));
-  const files = await downloadsDone(EXPECTED.length + 2);
+  await popup.waitText("#exported", (text) => text.startsWith("Exporté"));
+  const files = await downloadsDone(1);
+  const zipPath = files[0]?.filename ?? "";
   check(
-    "the export lands in the test profile",
-    files.every(({ filename }) => filename.startsWith(`${downloads}/stepcapture/`)),
-    files[0]?.filename,
+    "the export lands in the test profile, one zip",
+    files.length === 1 &&
+      files[0]?.state === "complete" &&
+      zipPath.startsWith(`${downloads}/stepcapture/`),
+    JSON.stringify(files),
   );
-  const markdownFile = files.find(({ filename }) => filename.endsWith("steps.md"))?.filename ?? "";
-  const jsonFile = files.find(({ filename }) => filename.endsWith("steps.json"))?.filename ?? "";
-  const markdown = await readFile(markdownFile, "utf8");
-  const json = await readFile(jsonFile, "utf8");
+  const zip = await readExport(zipPath);
+  check("the zip holds the images steps.md cites", exportMismatch(zip) === "", exportMismatch(zip));
+  const { markdown, json } = zip;
   if (shotsFolder !== null) {
     await writeFile(join(shotsFolder, "context-steps.md"), markdown);
     await writeFile(join(shotsFolder, "context-steps.json"), json);
@@ -412,7 +414,7 @@ try {
   );
 
   const child = Bun.spawn(
-    ["bun", join(import.meta.dir, "../scripts/replay.ts"), jsonFile, "--base-url", origin],
+    ["bun", join(import.meta.dir, "../scripts/replay.ts"), zipPath, "--base-url", origin],
     { stdout: "pipe", stderr: "pipe" },
   );
   const [stdout, stderr, exitCode] = await Promise.all([

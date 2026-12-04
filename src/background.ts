@@ -1,25 +1,18 @@
 import { prettifyError } from "zod";
 
-import { cardMasks, renderCard, saveCard } from "./element-card.ts";
-import { build, exportSession } from "./export.ts";
-import { RequestSchema } from "./messages.ts";
-import type { Answer, Replies, Request, RequestType } from "./messages.ts";
+import { saveCard } from "./card-files.ts";
+import { cardMasks, renderCard } from "./element-card.ts";
+import { exportSession, exportState, forgetExport } from "./export.ts";
+import { done, RequestSchema } from "./messages.ts";
+import type { Answer, Request, RequestType } from "./messages.ts";
 import { copyInActiveTab, runShortcut, tellPage } from "./run-command.ts";
 import { fromExtensionPage, isPageRequest } from "./senders.ts";
 import type { PageRequest } from "./senders.ts";
 import type { NavigationDraft, Session, StepDraft } from "./session.ts";
 import { loadSettings, readSettings, saveSettings } from "./settings.ts";
+import "./settle-downloads.ts";
 import { captureFor, stored } from "./shots.ts";
-import { load, removeShots, save } from "./storage.ts";
-
-let chain: Promise<unknown> = Promise.resolve();
-
-/** Runs tasks one after another: steps arrive faster than a screenshot and a storage write complete. */
-function serial<T>(task: () => Promise<T>): Promise<T> {
-  const run = chain.then(task);
-  chain = run.catch(() => {});
-  return run;
-}
+import { load, removeShots, save, serial } from "./storage.ts";
 
 const messageOf = (error: unknown): string =>
   error instanceof Error ? error.message : String(error);
@@ -81,6 +74,7 @@ async function start(name: string, maskValues: boolean): Promise<void> {
   };
   await serial(async () => {
     await removeShots();
+    await forgetExport();
     await save(session);
   });
   await broadcast(session, true);
@@ -95,7 +89,12 @@ function tabExists(tabId: number): Promise<boolean> {
 }
 
 /** The recording, ended first when its tab is gone: nothing reaches it then, and a tab id does not outlive the browser. */
-function endIfTabGone(): Promise<Session | null> {
+async function endIfTabGone(): Promise<Session | null> {
+  const read = await load();
+  // An export holds `serial` while its zip builds, and a popup opened meanwhile must still show the recording.
+  if (read === null || !read.recording) {
+    return read;
+  }
   return serial(async () => {
     const session = await load();
     if (session === null || !session.recording || (await tabExists(session.tabId))) {
@@ -138,6 +137,7 @@ async function resume(): Promise<void> {
       endedAt: null,
       tabId: kept ? current.tabId : (active?.id ?? current.tabId),
     };
+    await forgetExport();
     await save(next);
     return { session: next, moved: !kept };
   });
@@ -157,6 +157,7 @@ function deleteStep(index: number): Promise<void> {
     if (removed.shot !== null) {
       await chrome.storage.local.remove(removed.shot);
     }
+    await forgetExport();
     await save({ ...session, steps: session.steps.toSpliced(index, 1) });
   });
 }
@@ -167,6 +168,7 @@ async function clear(): Promise<void> {
     const session = await load().catch(() => null);
     await chrome.storage.local.remove("session");
     await removeShots();
+    await forgetExport();
     if (session !== null) {
       await broadcast(session, false);
     }
@@ -180,11 +182,6 @@ async function pick(): Promise<void> {
   }
   await chrome.tabs.update(session.tabId, { active: true });
   await tellPage(session.tabId, { type: "pick" }, 0);
-}
-
-/** Ties a reply to the request it answers: `result` is checked against what that request type promises. */
-function done<K extends RequestType>(_type: K, result: Replies[K]): Answer<K> {
-  return { ok: true, result };
 }
 
 /** What the recorder of a page asks: only the frames of the recorded tab are heard; a card, only a top frame. */
@@ -250,10 +247,10 @@ async function handleExtensionPage(
     }
     case "get":
       return done(message.type, await endIfTabGone());
-    case "build":
-      return done(message.type, await build());
     case "export":
-      return done(message.type, await exportSession());
+      return done(message.type, await serial(exportSession));
+    case "export-state":
+      return done(message.type, await exportState());
     case "clear": {
       await clear();
       return done(message.type, null);

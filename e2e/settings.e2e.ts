@@ -3,7 +3,7 @@
 // the mask default ticks the popup's checkbox, the shortcuts shown are the assigned ones, and the settings survive
 // Effacer and a relaunch. Usage: bun e2e/settings.e2e.ts, after bun run build.
 // STEPCAPTURE_SHOTS=<folder> also writes screenshots of the popup and the settings page in each state there.
-import { mkdir, mkdtemp, readFile, readdir, rm, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
@@ -11,7 +11,7 @@ import type { Page } from "playwright";
 import { z } from "zod";
 
 import { checkFolder } from "../src/folder.ts";
-import { launch, popupDriver, startApp } from "./kit.ts";
+import { exportMismatch, launch, popupDriver, readExport, startApp } from "./kit.ts";
 import type { Launched } from "./kit.ts";
 import { inkIn } from "./pixels.ts";
 
@@ -403,31 +403,32 @@ try {
   );
   await popupShot("popup-3-ended");
   await popup.click("#export");
-  const notice = await popup.waitText("#notice", (text) => text.startsWith("Exporté"));
+  const notice = await popup.waitText("#exported", (text) => text.startsWith("Exporté"));
   await popupShot("popup-4-exported");
-  const files = await downloadsDone(first, 3);
+  const files = await downloadsDone(first, 1);
   const root = join(first.downloads, "recette", "lot 1");
+  const zipPath = files[0]?.filename ?? "";
   check(
-    "the export lands in the chosen folder under the test profile's downloads",
-    files.every(({ filename }) => filename.startsWith(`${root}/`)) &&
-      notice.includes("Téléchargements/recette/lot 1/"),
+    "the export lands in the chosen folder under the test profile's downloads, as one zip",
+    files.length === 1 &&
+      zipPath.startsWith(`${root}/`) &&
+      zipPath.endsWith(".zip") &&
+      notice === `Exporté : ${zipPath}`,
     `${notice}\n${files.map(({ filename }) => filename).join("\n")}`,
   );
-  const [folder] = await readdir(root);
-  const exported = await readdir(join(root, folder ?? ""));
-  const images = exported.filter((name) => /^step-\d+\./u.test(name));
-  const jpeg = await readFile(join(root, folder ?? "", images[0] ?? ""));
-  const markdown = await readFile(join(root, folder ?? "", "steps.md"), "utf8");
-  const json = ExportedJson.parse(
-    JSON.parse(await readFile(join(root, folder ?? "", "steps.json"), "utf8")),
-  );
+  const zip = await readExport(zipPath);
+  const images = [...zip.entries.keys()].filter((name) => /^step-\d+\./u.test(name));
+  const jpeg = zip.entries.get(images[0] ?? "") ?? new Uint8Array(0);
+  const { markdown } = zip;
+  const json = ExportedJson.parse(JSON.parse(zip.json));
   check(
-    "JPEG gives JPEG files, named .jpg",
+    "JPEG gives JPEG files, named .jpg, which are those steps.md cites",
     images.length > 0 &&
       images.every((name) => name.endsWith(".jpg")) &&
       jpeg[0] === 0xff &&
-      jpeg[1] === 0xd8,
-    exported.join(", "),
+      jpeg[1] === 0xd8 &&
+      exportMismatch(zip) === "",
+    `${[...zip.entries.keys()].join(", ")} ${exportMismatch(zip)}`,
   );
   check(
     "steps.md and steps.json name the JPEG files",

@@ -13,7 +13,6 @@ import { launch, popupDriver } from "./kit.ts";
 
 const COPIED = "Élément copié. Collez-le dans votre conversation.";
 const CARD_FOLDER = "recette/cartes";
-const SAVED = `Copie impossible sur cette page. Fiche enregistrée dans Téléchargements/${CARD_FOLDER}.`;
 const COPY_PROMPT = "Stepcapture : cliquez sur l'élément à copier (Échap pour annuler).";
 const NOTICE_RGB = [0x1d, 0x27, 0x33] as const;
 const OUTLINE_RGB = [0xe0, 0x31, 0x31] as const;
@@ -260,18 +259,34 @@ async function session(): Promise<Session | null> {
 
 const stepCount = async (): Promise<number> => (await session())?.steps.length ?? -1;
 
+const cardRoot = join(downloads, ...CARD_FOLDER.split("/"));
+
+/** The folder the card files landed in, both of them, under the settings' export folder. */
 function savedCard(): Promise<string | null> {
   return poll(async () => {
-    const root = join(downloads, ...CARD_FOLDER.split("/"));
-    for (const folder of await readdir(root).catch((): string[] => [])) {
-      const files = await readdir(join(root, folder)).catch((): string[] => []);
-      if (folder.includes("element") && files.includes("element.md")) {
-        await rm(join(root, folder), { recursive: true }).catch(() => {});
-        return folder;
+    for (const folder of await readdir(cardRoot).catch((): string[] => [])) {
+      const files = await readdir(join(cardRoot, folder)).catch((): string[] => []);
+      if (
+        folder.includes("element") &&
+        files.includes("element.md") &&
+        files.includes("element.png")
+      ) {
+        return join(cardRoot, folder);
       }
     }
     return null;
   });
+}
+
+/** Whether the page said where the card files landed, then clears them for the next card. */
+async function saidSaved(folder: string | null): Promise<boolean> {
+  const said =
+    folder !== null &&
+    (await noticeIs(`Copie impossible sur cette page. Fiche enregistrée dans ${folder}.`));
+  if (folder !== null) {
+    await rm(folder, { recursive: true });
+  }
+  return said;
 }
 
 try {
@@ -583,7 +598,11 @@ try {
     refusedFolder !== null,
     "no folder",
   );
-  check("the page says the card went to the downloads", await noticeIs(SAVED), await notice());
+  check(
+    "once both files landed, the page says the card went to the folder the browser wrote",
+    await saidSaved(refusedFolder),
+    await notice(),
+  );
 
   const errorsBefore = pageErrors.length;
   await page.goto(`${insecure}/page`);
@@ -593,7 +612,7 @@ try {
   await Bun.sleep(500);
   check(
     "an http page, not a secure context, gets the card as files, with no error in the page",
-    insecureFolder !== null && (await noticeIs(SAVED)) && pageErrors.length === errorsBefore,
+    (await saidSaved(insecureFolder)) && pageErrors.length === errorsBefore,
     `${String(insecureFolder)}; ${JSON.stringify(pageErrors.slice(errorsBefore))}`,
   );
   const target = {
