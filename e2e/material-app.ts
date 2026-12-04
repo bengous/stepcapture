@@ -1,6 +1,6 @@
 // A page of the local application built as Angular Material renders it: the elements, roles, aria attributes and id
 // patterns its components write (angular/components `src/material`: tabs, dialog, form field, select, radio, checkbox,
-// menu, selection list), driven by a little script in place of Angular. Overlays go where the CDK puts them in the
+// menu, selection list, table), driven by a little script in place of Angular. Overlays go where the CDK puts them in the
 // releases that keep a `.cdk-overlay-container` at the end of `body`; the "Statut" select shows the newer placement,
 // the panel inserted after the select's trigger as a popover.
 
@@ -57,6 +57,20 @@ const formField = (labelId: string, label: string, control: string, labelFor = "
 // chosen option.
 const select = (index: number, labelId: string): string =>
   `<mat-select role="combobox" aria-haspopup="listbox" id="mat-select-${String(index)}" class="mat-mdc-select" tabindex="0" aria-labelledby="${labelId} mat-select-value-${String(index)}" aria-expanded="false" aria-required="false" aria-disabled="false" aria-invalid="false"><div cdk-overlay-origin class="mat-mdc-select-trigger"><div class="mat-mdc-select-value" id="mat-select-value-${String(index)}"><span class="mat-mdc-select-placeholder mat-mdc-select-min-line">Choisir</span></div><div class="mat-mdc-select-arrow-wrapper"><div class="mat-mdc-select-arrow"></div></div></div></mat-select>`;
+
+// In a table, with no form field around, the select is named by its own aria-label, and so is its panel.
+const roleSelect = (index: number): string =>
+  `<mat-select role="combobox" aria-haspopup="listbox" id="mat-select-${String(index)}" class="mat-mdc-select" tabindex="0" aria-label="Rôle" aria-expanded="false" aria-required="false" aria-disabled="false" aria-invalid="false"><div cdk-overlay-origin class="mat-mdc-select-trigger"><div class="mat-mdc-select-value" id="mat-select-value-${String(index)}"><span class="mat-mdc-select-placeholder mat-mdc-select-min-line">Choisir</span></div><div class="mat-mdc-select-arrow-wrapper"><div class="mat-mdc-select-arrow"></div></div></div></mat-select>`;
+
+const PEOPLE = `<table mat-table role="table" class="mat-mdc-table mdc-data-table__table cdk-table"><thead role="rowgroup"><tr role="row" mat-header-row class="mat-mdc-header-row mdc-data-table__header-row cdk-header-row"><th role="columnheader" mat-header-cell class="mat-mdc-header-cell mdc-data-table__header-cell cdk-header-cell">Nom</th><th role="columnheader" mat-header-cell class="mat-mdc-header-cell mdc-data-table__header-cell cdk-header-cell">Rôle</th></tr></thead><tbody role="rowgroup" class="mdc-data-table__content">${[
+  "Alice Favre",
+  "Marc Rochat",
+]
+  .map(
+    (name, offset) =>
+      `<tr role="row" mat-row class="mat-mdc-row mdc-data-table__row cdk-row"><td role="cell" mat-cell class="mat-mdc-cell mdc-data-table__cell cdk-cell">${name}</td><td role="cell" mat-cell class="mat-mdc-cell mdc-data-table__cell cdk-cell">${roleSelect(2 + offset)}</td></tr>`,
+  )
+  .join("")}</tbody></table>`;
 
 const radio = (index: number, value: string, label: string): string =>
   `<mat-radio-button id="mat-radio-${String(index)}" class="mat-mdc-radio-button mat-accent"><div mat-internal-form-field class="mdc-form-field"><div class="mdc-radio"><input type="radio" id="mat-radio-${String(index)}-input" class="mdc-radio__native-control" name="mat-radio-group-0" value="${value}" aria-invalid="false"></div><label class="mdc-label" for="mat-radio-${String(index)}-input">${label}</label></div></mat-radio-button>`;
@@ -185,6 +199,7 @@ wireSelect(document.querySelector('#mat-select-1'), ${JSON.stringify(`<div role=
   host.showPopover();
   return host;
 });
+document.querySelectorAll('.people mat-select').forEach((one) => wireSelect(one, ${JSON.stringify(`<div role="listbox" tabindex="-1" id="PANEL" class="mat-mdc-select-panel mdc-menu-surface mdc-menu-surface--open" aria-multiselectable="false" aria-label="Rôle">${options(["Gestionnaire", "Lecteur", "Juriste"], 6)}</div>`)}.replace('PANEL', one.id + '-panel'), () => { const box = connectedBox(); container().append(box); return box; }));
 </script>`;
 
 export const DOSSIER = `<!doctype html><html lang="fr"><head><title>Dossier</title>${STYLE}</head><body>
@@ -201,6 +216,7 @@ export const DOSSIER = `<!doctype html><html lang="fr"><head><title>Dossier</tit
   <div class="card"><h6>Suivi</h6>${formField("mat-mdc-form-field-label-4", "Statut", select(1, "mat-mdc-form-field-label-4"))}
     <button type="button" id="actions" class="mat-mdc-menu-trigger mdc-button" aria-haspopup="menu" aria-expanded="false">Actions</button>
     <button type="button" id="new">Nouveau dossier</button> <span id="state" role="status"></span></div>
+  <div class="card people"><h6>Intervenants</h6>${PEOPLE}</div>
 </main>
 ${SCRIPT}
 </body></html>`;

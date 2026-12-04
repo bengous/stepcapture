@@ -20,6 +20,7 @@ beforeAll(async () => {
     HTMLImageElement: window.HTMLImageElement,
     HTMLAreaElement: window.HTMLAreaElement,
     HTMLTableElement: window.HTMLTableElement,
+    ShadowRoot: window.ShadowRoot,
   });
   contexts = await import("./context.ts");
 });
@@ -104,8 +105,33 @@ describe("forms and groups", () => {
   test("an unnamed group is left out, and a fieldset that names its form is said once", () => {
     expect(contextAt(`<div role="group"><input id="t"></div>`)).toEqual([]);
     expect(
-      contextAt(`<form><fieldset><legend>Adresse</legend><input id="t"></fieldset></form>`),
-    ).toEqual([{ kind: "form", name: "", heading: "Adresse" }]);
+      contextAt(
+        `<form aria-label="Adresse"><fieldset><legend>Adresse</legend><input id="t"></fieldset></form>`,
+      ),
+    ).toEqual([{ kind: "form", name: "Adresse", heading: "" }]);
+  });
+
+  test("a form's heading opens the form itself, never its first section", () => {
+    expect(
+      contextAt(`<form><fieldset><legend>Identité</legend><input></fieldset>
+        <fieldset><legend>Adresse</legend><input id="t"></fieldset></form>`),
+    ).toEqual([{ kind: "group", role: "group", name: "Adresse" }]);
+    expect(
+      contextAt(
+        `<form><div><h3>Identité</h3><input></div><div><h3>Adresse</h3><input id="t"></div></form>`,
+      ),
+    ).toEqual([]);
+    expect(
+      contextAt(`<form><p>Aide</p><h2>Inscription</h2><div><input id="t"></div></form>`),
+    ).toEqual([{ kind: "form", name: "", heading: "Inscription" }]);
+  });
+
+  test("a form in a dialog never takes a heading from outside the dialog", () => {
+    expect(
+      contextAt(
+        `<h1>Page</h1><div role="dialog" aria-label="Note"><form><input id="t"></form></div>`,
+      ),
+    ).toEqual([{ kind: "dialog", role: "dialog", name: "Note", heading: "" }]);
   });
 });
 
@@ -192,6 +218,21 @@ describe("lists", () => {
       )[0],
     ).toMatchObject({ item: { text: "Code •••• Voir" } });
   });
+
+  test("an item's text leaves out a list nested in it", () => {
+    expect(
+      contextAt(
+        `<ul><li>Admin <button id="t">Ouvrir</button><ul><li>Users</li><li>Roles</li></ul></li></ul>`,
+      )[0],
+    ).toMatchObject({ item: { text: "Admin Ouvrir" } });
+  });
+
+  test("a role in another case or with several tokens is counted as its first token", () => {
+    expect(
+      contextAt(`<div role="Listbox"><div role="Option">A</div><div role="option presentation">B</div>
+        <div role="OPTION" id="t">C</div></div>`)[0],
+    ).toMatchObject({ role: "listbox", item: { index: 3, of: 3 } });
+  });
 });
 
 describe("popups and nesting", () => {
@@ -267,5 +308,80 @@ describe("popups and nesting", () => {
       `<table><tr><th>Pièces</th></tr><tr><td><ul><li>a</li><li><a href="#" id="t">b</a></li></ul></td></tr></table>`,
     );
     expect(found.map(({ kind }) => kind)).toEqual(["table", "list"]);
+  });
+
+  test("a table between an item and its list comes inside the list", () => {
+    const found = contextAt(`<div role="listbox" aria-label="Agents"><table><tr><th>Nom</th></tr>
+      <tr><td><div role="option">Anne</div></td></tr><tr><td><div role="option" id="t">Marc</div></td></tr></table></div>`);
+    expect(found.map(({ kind }) => kind)).toEqual(["list", "table"]);
+    expect(found[1]).toMatchObject({ column: { header: "Nom" }, row: { index: 2, of: 2 } });
+  });
+
+  test("an option of an overlay whose select sits in a table cell keeps the select's row and column", () => {
+    const found = contextAt(
+      `<table><thead><tr><th>Agent</th><th>Rôle</th></tr></thead><tbody>
+      <tr><td>Anne</td><td><mat-select role="combobox" aria-label="Rôle" id="mat-select-1"></mat-select></td></tr>
+      <tr><td>Marc</td><td><mat-select role="combobox" aria-label="Rôle" id="mat-select-2" aria-expanded="true"
+        aria-controls="mat-select-2-panel"></mat-select></td></tr></tbody></table>
+      <div class="cdk-overlay-container"><div role="listbox" id="mat-select-2-panel" aria-label="Rôle">
+      <mat-option role="option">Lecteur</mat-option><mat-option role="option" id="t">Éditeur</mat-option></div></div>`,
+    );
+    expect(found.map(({ kind }) => kind)).toEqual(["table", "list"]);
+    expect(found[0]).toMatchObject({
+      column: { index: 2, header: "Rôle" },
+      row: { index: 2, of: 2, cells: [{ header: "Agent", text: "Marc" }, { header: "Rôle" }] },
+    });
+  });
+
+  test("an element that names a list it does not open is no owner", () => {
+    expect(
+      contextAt(`<input type="search" aria-controls="lb"><ul id="lb" role="listbox" aria-label="Résultats">
+        <li role="option">A</li><li role="option" id="t">B</li></ul>`)[0],
+    ).toMatchObject({ owner: null });
+  });
+
+  test("the walk crosses an open shadow root, and finds an owner inside it", () => {
+    document.body.innerHTML = `<div role="dialog" aria-label="Contacts"><div id="host"></div></div>`;
+    const root = document.querySelector("#host")?.attachShadow({ mode: "open" });
+    if (root === undefined) {
+      throw new Error("No shadow host");
+    }
+    root.innerHTML = `<button aria-haspopup="listbox" aria-expanded="true" aria-controls="lb">Agent</button>
+      <ul><li>Anne <button>Appeler</button></li><li>Marc <button id="t">Appeler</button></li></ul>
+      <div role="listbox" id="lb"><div role="option" id="o">X</div></div>`;
+    const inside = (selector: string): Element => {
+      const found = root.querySelector(selector);
+      if (found === null) {
+        throw new Error(`No ${selector}`);
+      }
+      return found;
+    };
+    expect(contexts.contextOf(inside("#t"), masked)).toEqual([
+      { kind: "dialog", role: "dialog", name: "Contacts", heading: "" },
+      {
+        kind: "list",
+        role: "list",
+        name: "",
+        owner: null,
+        item: { index: 2, of: 2, text: "Marc Appeler" },
+      },
+    ]);
+    expect(contexts.contextOf(inside("#o"), masked)[1]).toMatchObject({
+      owner: { role: "button", name: "Agent" },
+    });
+  });
+
+  test("an item its set cannot list, across a shadow root, gets no list entry rather than item 0", () => {
+    document.body.innerHTML = `<ul aria-label="Agents"><li>Anne</li><div id="host"></div></ul>`;
+    const root = document.querySelector("#host")?.attachShadow({ mode: "open" });
+    if (root === undefined) {
+      throw new Error("No shadow host");
+    }
+    root.innerHTML = `<li id="t">Marc</li>`;
+    const item = root.querySelector("#t");
+    if (item === null) {
+      throw new Error("No #t");
+    }
+    expect(contexts.contextOf(item, masked)).toEqual([]);
   });
 });

@@ -46,8 +46,8 @@ function placeText(context: Context): string {
 }
 
 /**
- * One place, so that the line stays one line: the innermost table cell, list item or group, else the dialog. A form
- * is the page the tester sees.
+ * One place, so that the line stays one line: the table cell, whose row tells two rows apart, else the innermost list
+ * item or group, else the dialog. A form is the page the tester sees.
  */
 function placeOf(step: Step): string {
   if (step.kind === "navigate") {
@@ -55,7 +55,8 @@ function placeOf(step: Step): string {
   }
   const { context } = step.target;
   const place =
-    context.findLast(({ kind }) => kind !== "dialog" && kind !== "form") ??
+    context.findLast(({ kind }) => kind === "table") ??
+    context.findLast(({ kind }) => kind === "list" || kind === "group") ??
     context.findLast(({ kind }) => kind === "dialog");
   return place === undefined ? "" : placeText(place);
 }

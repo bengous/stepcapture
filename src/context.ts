@@ -2,7 +2,7 @@
 // dialogs, forms and groups it sits in, its list item and its table cell. Found by walking up from the target; a list
 // that pops up away from its control (an overlay panel) continues the walk from that control.
 import { cut, nameOf, quoted, TEXT_LIMIT, textOf } from "./describe.ts";
-import { isItem, listPlaceOf, roleAt } from "./list.ts";
+import { isItem, listPlaceOf, parentOf, roleAt } from "./list.ts";
 import type { ListContext, ListPlace } from "./list.ts";
 import type { FieldValue } from "./shown-text.ts";
 import { tableAround, tableContextOf } from "./table.ts";
@@ -19,8 +19,8 @@ export interface DialogContext {
 }
 
 /**
- * A form's accessible name; `heading`, when it has none, is the heading or legend that opens the form, else the heading
- * just before it.
+ * A form's accessible name; `heading`, when it has none, is a heading or legend among the form's own children, else a
+ * heading just before the form, inside its dialog.
  */
 export interface FormContext {
   readonly kind: "form";
@@ -41,15 +41,19 @@ const HEADINGS = "h1, h2, h3, h4, h5, h6, [role=heading]";
 const OPENING = `${HEADINGS}, legend`;
 // A bound well past any real page's nesting, so that a pathological one cannot slow a click.
 const WALK_DEPTH = 256;
-const OPENING_DEPTH = 4;
 const BEFORE_LEVELS = 3;
 const BEFORE_SIBLINGS = 3;
 
 const named = (text: string): string => cut(quoted(text), TEXT_LIMIT);
 
+function isDialog(element: Element, role: string): boolean {
+  return (
+    role === "dialog" || role === "alertdialog" || element.getAttribute("aria-modal") === "true"
+  );
+}
+
 function dialogOf(element: Element, role: string): DialogContext | null {
-  const modal = element.getAttribute("aria-modal") === "true";
-  if (role !== "dialog" && role !== "alertdialog" && !modal) {
+  if (!isDialog(element, role)) {
     return null;
   }
   const name = nameOf(element, role);
@@ -62,19 +66,6 @@ function dialogOf(element: Element, role: string): DialogContext | null {
   };
 }
 
-/** A heading or legend that opens `element`: its first child, or that child's first child, a few levels down. */
-function openingOf(element: Element): Element | null {
-  let current = element.firstElementChild;
-  for (let depth = 0; current !== null && depth < OPENING_DEPTH; depth += 1) {
-    if (current.matches(OPENING)) {
-      return current;
-    }
-    current = current.firstElementChild;
-  }
-  return null;
-}
-
-/** The nearest heading among the few elements before `element` or before one of its first ancestors. */
 function headingBefore(element: Element): Element | null {
   let current: Element | null = element;
   for (let level = 0; current !== null && level < BEFORE_LEVELS; level += 1) {
@@ -85,7 +76,10 @@ function headingBefore(element: Element): Element | null {
       }
       sibling = sibling.previousElementSibling;
     }
-    current = current.parentElement;
+    current = parentOf(current);
+    if (current !== null && isDialog(current, roleAt(current))) {
+      return null;
+    }
   }
   return null;
 }
@@ -95,7 +89,10 @@ function formOf(element: Element, role: string): FormContext | null {
     return null;
   }
   const name = nameOf(element, "form");
-  const heading = name === "" ? (openingOf(element) ?? headingBefore(element)) : null;
+  const heading =
+    name === ""
+      ? ([...element.children].find((child) => child.matches(OPENING)) ?? headingBefore(element))
+      : null;
   const context: FormContext = {
     kind: "form",
     name,
@@ -144,14 +141,18 @@ function withoutRepeats(outermostFirst: readonly Context[]): readonly Context[] 
 /**
  * The structures around `element`, outermost first: dialogs, named forms and groups, its innermost list item and its
  * table cell. `element` itself counts as a list item or a cell, never as a dialog, form or group. `fieldValue` keeps
- * a field's value as the step does, masked or not. The walk jumps once, from a popup list to its owner.
+ * a field's value as the step does, masked or not. The walk crosses open shadow roots, and jumps once, from a popup
+ * list to its owner: from there on the owner stands for `element`, its table cell included.
  */
 export function contextOf(element: Element, fieldValue: FieldValue): readonly Context[] {
-  const table = tableAround(element);
-  const tableContext = table === null ? null : tableContextOf(element, fieldValue);
   const found: Context[] = [];
+  let origin = element;
+  let table = tableAround(origin);
+  let tableContext = table === null ? null : tableContextOf(origin, fieldValue);
   let listed = false;
-  let jumped = false;
+  // Between an item and its list, a `group` is the item's set (an optgroup, a tree level), not a group of fields; the
+  // list's entry waits for the list itself, outside what the walk meets on the way.
+  let pending: ListPlace | null = null;
   let current: Element | null = element;
   for (let depth = 0; current !== null && depth < WALK_DEPTH; depth += 1) {
     if (current === table && tableContext !== null) {
@@ -160,21 +161,28 @@ export function contextOf(element: Element, fieldValue: FieldValue): readonly Co
     const list: ListPlace | null =
       !listed && isItem(current) ? listPlaceOf(current, element, fieldValue) : null;
     if (list !== null) {
-      found.push(list.context);
       listed = true;
-      const jump: boolean = !jumped && list.owner !== null && !list.owner.contains(list.list);
-      jumped ||= jump;
-      current = jump ? list.owner : list.list.parentElement;
-      continue;
+      if (list.owner !== null && !list.owner.contains(list.list)) {
+        found.push(list.context);
+        origin = list.owner;
+        table = tableAround(origin);
+        tableContext = table === null ? null : tableContextOf(origin, fieldValue);
+        current = origin;
+        continue;
+      }
+      pending = list;
     }
-    if (current !== element) {
+    if (pending !== null && current === pending.list) {
+      found.push(pending.context);
+      pending = null;
+    } else if (pending === null && current !== origin) {
       const role = roleAt(current);
       const structure = dialogOf(current, role) ?? formOf(current, role) ?? groupOf(current, role);
       if (structure !== null) {
         found.push(structure);
       }
     }
-    current = current.parentElement;
+    current = parentOf(current);
   }
   return withoutRepeats(found.toReversed());
 }

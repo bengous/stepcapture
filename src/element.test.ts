@@ -23,6 +23,8 @@ beforeAll(async () => {
     HTMLImageElement: window.HTMLImageElement,
     HTMLAreaElement: window.HTMLAreaElement,
     HTMLTableElement: window.HTMLTableElement,
+    ShadowRoot: window.ShadowRoot,
+    NodeFilter: window.NodeFilter,
   });
   element = await import("./element.ts");
   table = await import("./table.ts");
@@ -141,6 +143,44 @@ describe("locatorFacts", () => {
     expect(element.locatorFacts(before, descriptionOf(before)).labelMode).toBeNull();
     const tied = render('<label for="x">Nom</label><input id="x">', "input");
     expect(element.locatorFacts(tied, descriptionOf(tied)).labelMode).toBe("for");
+  });
+
+  test("reads the item's own text and the dialog's title around a button", () => {
+    const button = render(
+      `<div role="dialog" aria-labelledby="t"><h2 id="t">Pièces jointes</h2><ul>
+        <li><span>contrat.pdf</span> <input value="note"><ul><li>Version 2</li></ul><button>Supprimer</button></li>
+        <li><span>annexe.pdf</span> <button>Supprimer</button></li></ul></div>`,
+      "li button",
+    );
+    expect(element.locatorFacts(button, descriptionOf(button)).around).toEqual([
+      { tag: "li", role: null, by: "contains", text: "contrat.pdf" },
+      { tag: "div", role: "dialog", by: "holds", text: "Pièces jointes" },
+    ]);
+    const lone = render("<ul><li><button>Supprimer</button></li></ul>", "button");
+    expect(element.locatorFacts(lone, descriptionOf(lone)).around).toEqual([]);
+    const select = render(
+      `<table><tr><td>Marc Rochat</td><td><div role="combobox" aria-label="Rôle">Choisir</div></td><td><div role="combobox" aria-label="Lieu">Lausanne et environs</div></td></tr></table>`,
+      "[aria-label=Rôle]",
+    );
+    expect(element.locatorFacts(select, descriptionOf(select)).around).toEqual([
+      { tag: "tr", role: null, by: "contains", text: "Marc Rochat" },
+    ]);
+  });
+
+  test("reads the label an aria-labelledby names outside the element, never its own value", () => {
+    const select = render(
+      `<label id="l">Canton</label><div role="combobox" aria-labelledby="l v"><span id="v">Vaud</span></div>`,
+      "[role=combobox]",
+    );
+    expect(element.locatorFacts(select, descriptionOf(select)).labelledBy).toEqual({
+      tag: "label",
+      text: "Canton",
+    });
+    const unnamed = render(
+      `<div role="combobox" aria-labelledby="v"><span id="v">Vaud</span></div>`,
+      "[role=combobox]",
+    );
+    expect(element.locatorFacts(unnamed, descriptionOf(unnamed)).labelledBy).toBeNull();
   });
 
   test("finds no scope without a heading among the near ancestors", () => {

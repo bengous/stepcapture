@@ -1,16 +1,7 @@
 // Where the target sits in a list: a native list, an ARIA listbox, menu, tree or tab list, and the control that opens
 // it when it pops up away from that control (an Angular Material select panel in the overlay at the end of `body`).
 import { positiveInteger } from "./attribute.ts";
-import {
-  attributesOf,
-  cut,
-  labelOf,
-  nameOf,
-  quoted,
-  roleOf,
-  TEXT_LIMIT,
-  textOf,
-} from "./describe.ts";
+import { attributesOf, nameOf, roleOf } from "./describe.ts";
 import { shownTextOf } from "./shown-text.ts";
 import type { FieldValue } from "./shown-text.ts";
 
@@ -45,9 +36,8 @@ const ITEM_ROLES: ReadonlySet<string> = new Set([
   "tab",
 ]);
 const POPUP_ROLES: ReadonlySet<string> = new Set(["listbox", "menu", "tree"]);
-const OWNERS_NAMED_BY_CONTENT: ReadonlySet<string> = new Set(["button", "link", "menuitem", "tab"]);
-const ITEMS =
-  "li, option, [role=listitem], [role=option], [role=menuitem], [role=menuitemcheckbox], [role=menuitemradio], [role=treeitem], [role=tab]";
+// Any role: `isItem` reads its first token, whatever its case.
+const ITEMS = "li, option, [role]";
 // Angular Material puts a tab two levels under its tab list, an option two under its listbox through an optgroup.
 const SET_DEPTH = 6;
 const LIST_DEPTH = 64;
@@ -60,8 +50,22 @@ export function isItem(element: Element): boolean {
   return ITEM_ROLES.has(roleAt(element));
 }
 
+/** The parent element, or the host of the open shadow root that `element` is a child of. */
+export function parentOf(element: Element): Element | null {
+  if (element.parentElement !== null) {
+    return element.parentElement;
+  }
+  const root = element.parentNode;
+  return root instanceof ShadowRoot ? root.host : null;
+}
+
 function isListRole(role: string): role is ListRole {
   return (LIST_ROLES as readonly string[]).includes(role);
+}
+
+function isSetBoundary(element: Element): boolean {
+  const role = roleAt(element);
+  return isListRole(role) || role === "group";
 }
 
 interface ItemSet {
@@ -71,13 +75,9 @@ interface ItemSet {
   readonly role: ListRole;
 }
 
-/**
- * The set and the list of `item`. The set is found within a few levels, the list above it; `null` when an item comes
- * before any set, or no list holds it.
- */
 function setOf(item: Element): ItemSet | null {
   let set: Element | null = null;
-  let current = item.parentElement;
+  let current = parentOf(item);
   for (let depth = 0; current !== null && depth < LIST_DEPTH; depth += 1) {
     const role = roleAt(current);
     if (isListRole(role)) {
@@ -89,31 +89,43 @@ function setOf(item: Element): ItemSet | null {
     if (set === null && role === "group") {
       set = current;
     }
-    current = current.parentElement;
+    current = parentOf(current);
   }
   return null;
 }
 
 /**
- * The item's 1-based position and the size of its set. A virtualised list renders a few items only: their
- * `aria-posinset` and `aria-setsize` give the true ones, and an unknown size (`-1`, or absent beside a position) is
- * `null`.
+ * A virtualised list renders a few items only: their `aria-posinset` and `aria-setsize` give the true position and
+ * size, and an unknown size (`-1`, or absent beside a position) is `null`.
  */
-function positionOf(item: Element, set: Element): { index: number; of: number | null } {
+function positionOf(item: Element, set: Element): { index: number; of: number | null } | null {
   const items = [...set.querySelectorAll(ITEMS)].filter(
     (candidate) => isItem(candidate) && setOf(candidate)?.set === set,
   );
   const declared = positiveInteger(item, "aria-posinset");
   const index = declared ?? items.indexOf(item) + 1;
+  if (index === 0) {
+    return null;
+  }
   const size = positiveInteger(item, "aria-setsize");
   const sizeGiven = item.hasAttribute("aria-setsize");
   const of = size ?? (sizeGiven || declared !== null ? null : items.length);
   return { index, of: of !== null && of >= index ? of : null };
 }
 
+function opensPopup(element: Element): boolean {
+  const haspopup = element.getAttribute("aria-haspopup");
+  return (
+    (haspopup !== null && haspopup !== "false") ||
+    element.getAttribute("aria-expanded") === "true" ||
+    roleAt(element) === "combobox"
+  );
+}
+
 /**
  * The control that opens a popup list: the element whose `aria-controls` or `aria-owns` names the list, or whose
- * `aria-activedescendant` names the item. A single attribute query, and only for a list that pops up.
+ * `aria-activedescendant` names the item, and that opens a popup. At most two attribute queries in the list's shadow
+ * root when it sits in one, and two in the document.
  */
 function ownerOf(list: Element, item: Element): Element | null {
   const selectors = [
@@ -121,40 +133,28 @@ function ownerOf(list: Element, item: Element): Element | null {
       ? ""
       : `[aria-controls~=${JSON.stringify(list.id)}], [aria-owns~=${JSON.stringify(list.id)}]`,
     item.id === "" ? "" : `[aria-activedescendant=${JSON.stringify(item.id)}]`,
-  ];
-  for (const selector of selectors.filter((one) => one !== "")) {
-    const found = list.ownerDocument.querySelector(selector);
-    if (found !== null && !list.contains(found)) {
-      return found;
+  ].filter((selector) => selector !== "");
+  const root = list.getRootNode();
+  const scopes = root instanceof ShadowRoot ? [root, list.ownerDocument] : [list.ownerDocument];
+  for (const scope of scopes) {
+    for (const selector of selectors) {
+      const found = scope.querySelector(selector);
+      if (found !== null && !list.contains(found) && opensPopup(found)) {
+        return found;
+      }
     }
   }
   return null;
 }
 
-/**
- * The owner's label. What it holds is left out, since a combobox's text is its value: Angular Material's select is
- * labelled by its form field's label and by the element that shows the chosen option.
- */
-function ownerName(owner: Element, role: string): string {
-  const labelledBy = (owner.getAttribute("aria-labelledby") ?? "").split(/\s+/u).flatMap((id) => {
-    // oxlint-disable-next-line unicorn/prefer-query-selector -- an id is not always a CSS identifier (`1st`).
-    const one = id === "" ? null : owner.ownerDocument.getElementById(id);
-    return one === null || owner.contains(one) ? [] : [textOf(one)];
-  });
-  const sources = [
-    labelledBy.join(" "),
-    owner.getAttribute("aria-label") ?? "",
-    labelOf(owner),
-    OWNERS_NAMED_BY_CONTENT.has(role) ? textOf(owner) : "",
-    owner.getAttribute("title") ?? "",
-  ];
-  return cut(
-    sources.map((source) => quoted(source)).find((source) => source !== "") ?? "",
-    TEXT_LIMIT,
-  );
+function itemText(item: Element, target: Element, fieldValue: FieldValue): string {
+  if (item === target) {
+    return "";
+  }
+  const text = shownTextOf(item, fieldValue, isSetBoundary);
+  return text === shownTextOf(target, fieldValue) ? "" : text;
 }
 
-/** The list around `item`, which holds `target`; `null` when `item` is in no list. */
 export function listPlaceOf(
   item: Element,
   target: Element,
@@ -165,9 +165,12 @@ export function listPlaceOf(
     return null;
   }
   const { set, list, role } = found;
+  const position = positionOf(item, set);
+  if (position === null) {
+    return null;
+  }
   const owner = POPUP_ROLES.has(role) ? ownerOf(list, item) : null;
   const ownerRole = owner === null ? "" : roleAt(owner);
-  const text = shownTextOf(item, fieldValue);
   return {
     list,
     owner,
@@ -175,11 +178,8 @@ export function listPlaceOf(
       kind: "list",
       role,
       name: nameOf(list, role),
-      owner: owner === null ? null : { role: ownerRole, name: ownerName(owner, ownerRole) },
-      item: {
-        ...positionOf(item, set),
-        text: item === target || text === shownTextOf(target, fieldValue) ? "" : text,
-      },
+      owner: owner === null ? null : { role: ownerRole, name: nameOf(owner, ownerRole) },
+      item: { ...position, text: itemText(item, target, fieldValue) },
     },
   };
 }

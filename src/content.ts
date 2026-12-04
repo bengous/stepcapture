@@ -11,7 +11,7 @@ import type { Pointing } from "./pointing.ts";
 import type { ElementStepKind } from "./session.ts";
 
 const INTERACTIVE =
-  "a[href], button, summary, label, [role=button], [role=link], [role=tab], [role=menuitem], [role=option], [role=checkbox], [role=radio], [role=switch], [role=treeitem], input, select, textarea";
+  "a[href], button, summary, label, [role=button], [role=link], [role=tab], [role=menuitem], [role=menuitemcheckbox], [role=menuitemradio], [role=option], [role=checkbox], [role=radio], [role=switch], [role=treeitem], [role=combobox], [role=slider], [role=spinbutton], input, select, textarea";
 const FIELD_TYPES: ReadonlySet<string> = new Set([
   "checkbox",
   "radio",

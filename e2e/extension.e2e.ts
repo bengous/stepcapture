@@ -725,16 +725,27 @@ try {
     await Bun.sleep(200);
   }
 
-  const unreadable = { ...recorded, recording: false, endedAt: recorded?.startedAt ?? "" };
+  // A recording stored by 0.7.0: its `context` was a table or null, before it became the list of structures around.
+  const earlier = {
+    ...recorded,
+    recording: false,
+    endedAt: recorded?.startedAt ?? "",
+    steps: (recorded?.steps ?? []).map((step) =>
+      step.target === null ? step : { ...step, target: { ...step.target, context: null } },
+    ),
+  };
   await worker.evaluate(async (stored) => {
-    await chrome.storage.local.set({ session: { ...stored, steps: [{ kind: "click" }] } });
-  }, unreadable);
+    await chrome.storage.local.set({ session: stored });
+  }, earlier);
   await app.bringToFront();
   await popup.open();
   await popup.waitText("#summary", (text) => text === "Enregistrement illisible");
+  const unreadableError = String(await popup.run(`document.querySelector('#error').textContent`));
   check(
-    "a stored recording that no longer reads shows its error and offers only Effacer",
-    (await popup.run(`document.querySelector('#error').textContent`)) !== "" &&
+    "a recording from an earlier version says so and offers only Effacer",
+    unreadableError.startsWith(
+      "Cet enregistrement vient d'une version précédente de Stepcapture, ou il est abîmé",
+    ) &&
       (await popup.visible("#clear")) &&
       !(await popup.visible("#start-form")) &&
       !(await popup.visible("#export")),

@@ -1,8 +1,9 @@
 // The structures around a recorded element, in Playwright's Chromium with the unpacked extension, on a page built as
 // Angular Material renders it (e2e/material-app.ts): tabs, a list of attachments with a confirmation dialog, a
 // virtualised listbox, a menu and a select whose panels sit in the overlay at the end of `body`, a dialog holding a
-// form, a radio group, a fieldset and a select. Values are masked. Each step's `context` in storage, the popup's
-// lines, a copied element card, steps.md and steps.json on disk, and a replay of the export with scripts/replay.ts.
+// form, a radio group, a fieldset and a select, a table with a select in each row. Values are masked. Each step's
+// `context` in storage, its first locator, the popup's lines, a copied element card, steps.md and steps.json on disk,
+// and a replay of the export with scripts/replay.ts. Then a second recording in an open shadow root, checked in storage.
 // Usage: bun e2e/context.e2e.ts (after bun run build); STEPCAPTURE_SHOTS=<folder> writes there the popup's step list,
 // the copied card, and the export's steps.md and steps.json.
 import { mkdir, readFile, rm, writeFile } from "node:fs/promises";
@@ -71,6 +72,50 @@ const ATTACHMENT = {
   owner: null,
   item: { index: 2, of: 3, text: "contrat.pdf •••• Supprimer" },
 };
+const PERSON = {
+  kind: "table",
+  caption: "",
+  column: { index: 2, header: "Rôle" },
+  row: {
+    index: 2,
+    of: 2,
+    cells: [
+      { header: "Nom", text: "Marc Rochat" },
+      { header: "Rôle", text: "Choisir" },
+    ],
+  },
+};
+const SETTINGS_DIALOG = { kind: "dialog", role: "dialog", name: "Réglages", heading: "" };
+const SHADOW_EXPECTED: readonly (readonly [string, readonly unknown[]])[] = [
+  ["navigate", []],
+  [
+    "click a button of a list item in a shadow root, the dialog around its host included",
+    [
+      SETTINGS_DIALOG,
+      {
+        kind: "list",
+        role: "list",
+        name: "Favoris",
+        owner: null,
+        item: { index: 2, of: 2, text: "Budget Ouvrir" },
+      },
+    ],
+  ],
+  ["click a popup trigger in a shadow root", [SETTINGS_DIALOG]],
+  [
+    "click an option whose trigger is found in the same shadow root",
+    [
+      SETTINGS_DIALOG,
+      {
+        kind: "list",
+        role: "listbox",
+        name: "",
+        owner: { role: "button", name: "Langue" },
+        item: { index: 2, of: 2, text: "" },
+      },
+    ],
+  ],
+];
 
 /** What each step's `context` must be, by the order of the steps. */
 const EXPECTED: readonly (readonly [string, readonly unknown[]])[] = [
@@ -153,7 +198,40 @@ const EXPECTED: readonly (readonly [string, readonly unknown[]])[] = [
       },
     ],
   ],
+  ["click the select of a table row", [PERSON]],
+  [
+    "click an option of its overlay panel, placed in the row of its select",
+    [
+      PERSON,
+      {
+        kind: "list",
+        role: "listbox",
+        name: "Rôle",
+        owner: { role: "combobox", name: "Rôle" },
+        item: { index: 2, of: 3, text: "" },
+      },
+    ],
+  ],
 ];
+
+function checkContexts(
+  steps: Session["steps"],
+  expected: readonly (readonly [string, readonly unknown[]])[],
+): void {
+  check(
+    "every action is one step",
+    steps.length === expected.length,
+    steps.map(({ kind, target }) => `${kind} ${target?.description.name ?? ""}`).join("\n"),
+  );
+  for (const [index, [what, wanted]] of expected.entries()) {
+    const actual = steps[index]?.target?.context ?? [];
+    check(
+      `${what}: its context`,
+      JSON.stringify(actual) === JSON.stringify(wanted),
+      JSON.stringify(actual),
+    );
+  }
+}
 
 try {
   const app = await context.newPage();
@@ -211,22 +289,41 @@ try {
   await app.getByText("Dossier créé").waitFor();
   await app.locator("#mat-select-1").click();
   await app.getByRole("option", { name: "En attente" }).click();
+  await app.locator("#mat-select-3").click();
+  await app.getByRole("option", { name: "Lecteur" }).click();
   const recorded = await settled();
 
   const steps = recorded?.steps ?? [];
+  checkContexts(steps, EXPECTED);
+  // Playwright clicks a select in its middle, on the placeholder `span` inside the trigger, as a tester does.
+  const triggers = [11, 15].map((index) => steps[index]?.target);
   check(
-    "every action is one step",
-    steps.length === EXPECTED.length,
-    steps.map(({ kind, target }) => `${kind} ${target?.description.name ?? ""}`).join("\n"),
+    "a click on a select's inner part is the select's: role combobox, its label, a unique locator",
+    triggers.every(
+      (target, index) =>
+        target?.description.role === "combobox" &&
+        target.description.name === ["Canton", "Statut"][index] &&
+        target.xpaths[0]?.basis === "label" &&
+        target.xpaths[0].matches === 1,
+    ),
+    JSON.stringify(triggers.map((target) => [target?.description, target?.xpaths[0]])),
   );
-  for (const [index, [what, expected]] of EXPECTED.entries()) {
-    const actual = steps[index]?.target?.context ?? [];
-    check(
-      `${what}: its context`,
-      JSON.stringify(actual) === JSON.stringify(expected),
-      JSON.stringify(actual),
-    );
-  }
+  const remove = steps[3]?.target?.xpaths[0];
+  check(
+    "a Supprimer among three is found by its list item's text",
+    remove?.xpath ===
+      "//li[contains(normalize-space(), 'contrat.pdf')]//button[normalize-space()='Supprimer']" &&
+      remove.matches === 1,
+    JSON.stringify(steps[3]?.target?.xpaths),
+  );
+  const personRole = steps[17]?.target?.xpaths[0];
+  check(
+    "a select among one per row is found by its row's text",
+    personRole?.xpath ===
+      "//*[@role='row'][contains(normalize-space(), 'Marc Rochat')]//mat-select[@aria-label='Rôle']" &&
+      personRole.matches === 1,
+    JSON.stringify(steps[17]?.target?.xpaths),
+  );
   const stored = JSON.stringify(recorded);
   check(
     "masked values stay out of the recording, contexts included",
@@ -254,7 +351,9 @@ try {
       details.includes("radio · coché · Type de dossier\n") &&
       details.includes("menuitem · Actions 2/2\n") &&
       details.includes("textbox · « •••• » · Pièces jointes 2/3\n") &&
-      details.includes("option · Communes 42/312\n"),
+      details.includes("option · Communes 42/312\n") &&
+      details.includes("combobox · ligne 2, colonne Rôle\n") &&
+      details.endsWith("option · ligne 2, colonne Rôle"),
     details,
   );
   check(
@@ -296,6 +395,7 @@ try {
     '- in dialog "Nouveau dossier"\n- in group "Pièces à joindre"\n',
     '- in listbox "Statut" opened from combobox "Statut", item 2 of 3\n',
     '- in tablist "Dossier", item 2 of 3\n',
+    '- in table, row 2 of 2, column "Rôle"\n  - Nom: Marc Rochat · Rôle: Choisir\n- in listbox "Rôle" opened from combobox "Rôle", item 2 of 3\n',
   ];
   const missing = lines.filter((line) => !markdown.includes(line));
   check(
@@ -324,12 +424,27 @@ try {
   console.log(output);
   const summary = output.trimEnd().split("\n").at(-1)?.split(" · ") ?? [];
   check(
-    "the export replays: every step is found again",
+    "the export replays: every step is found again, each by its first locator",
     exitCode === 0 &&
       summary.includes(`${String(EXPECTED.length)} of ${String(EXPECTED.length)} steps replayed`) &&
+      summary.includes("0 fragile locators") &&
       summary.includes("0 lost steps"),
     output,
   );
+
+  // An XPath does not enter a shadow root: this recording is checked in storage, not replayed.
+  await popup.click("#clear");
+  await popup.waitText("#summary", () => true);
+  await app.goto(`${origin}/shadow`);
+  await app.bringToFront();
+  await popup.open();
+  await popup.start("Réglages");
+  await popup.waitText("#summary", (text) => text.startsWith("Enregistre ·"));
+  await settled();
+  await app.getByRole("listitem").nth(1).getByRole("button", { name: "Ouvrir" }).click();
+  await app.getByRole("button", { name: "Langue" }).click();
+  await app.getByRole("option", { name: "Deutsch" }).click();
+  checkContexts((await settled())?.steps ?? [], SHADOW_EXPECTED);
 } finally {
   await context.close();
   await server.stop(true);

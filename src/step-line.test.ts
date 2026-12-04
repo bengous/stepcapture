@@ -143,7 +143,7 @@ describe("stepLine", () => {
     );
   });
 
-  test("one place only: the innermost list item or group, else the dialog, never a form", () => {
+  test("one place only: the table cell, else the innermost list item or group, else the dialog, never a form", () => {
     const dialog: One = { kind: "dialog", role: "dialog", name: "Nouveau dossier", heading: "" };
     const form: One = { kind: "form", name: "Coordonnées", heading: "" };
     expect(detail([dialog, form, list("Canton", "Canton", 3)])).toBe("button · Canton 2/3");
@@ -163,6 +163,15 @@ describe("stepLine", () => {
       "button · dialogue",
     );
     expect(detail([form])).toBe("button");
+    const cell: One = {
+      kind: "table",
+      caption: "",
+      column: { index: 3, header: "Actions" },
+      row: row(1, 2),
+    };
+    expect(
+      detail([dialog, cell, { kind: "group", role: "group", name: "Décision" }, list("", null, 2)]),
+    ).toBe("button · ligne 1, colonne Actions");
     expect(
       detail([{ kind: "dialog", role: "dialog", name: `Très ${"long ".repeat(20)}`, heading: "" }]),
     ).toBe(`button · Très ${"long ".repeat(5)}…`);

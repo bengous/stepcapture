@@ -1,3 +1,4 @@
+import { aroundOf } from "./around.ts";
 import { contextOf } from "./context.ts";
 import type { Context } from "./context.ts";
 import {
@@ -122,6 +123,19 @@ function labelModeOf(element: Element): LabelMode | null {
   return label.htmlFor !== "" && element.id !== "" ? "for" : "sibling";
 }
 
+/** Never the text of an element inside it: a combobox's is its value. */
+function labelledByOf(element: Element): LocatorFacts["labelledBy"] {
+  for (const id of (element.getAttribute("aria-labelledby") ?? "").trim().split(/\s+/u)) {
+    // oxlint-disable-next-line unicorn/prefer-query-selector -- an id is not always a CSS identifier (`1st`).
+    const one = id === "" ? null : element.ownerDocument.getElementById(id);
+    const text = one === null || element.contains(one) ? "" : quoted(one.textContent);
+    if (one !== null && text !== "" && text.length <= ATTRIBUTE_LIMIT) {
+      return { tag: one.localName, text };
+    }
+  }
+  return null;
+}
+
 export function locatorFacts(element: Element, description: Description): LocatorFacts {
   return {
     tag: element.localName,
@@ -129,9 +143,11 @@ export function locatorFacts(element: Element, description: Description): Locato
     role: description.role,
     label: description.label,
     labelMode: labelModeOf(element),
+    labelledBy: labelledByOf(element),
     text: quoted(element.textContent),
     leaf: element.childElementCount === 0,
     scope: scopeOf(element),
+    around: aroundOf(element),
     path: absolutePath(element),
   };
 }

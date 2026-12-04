@@ -29,15 +29,29 @@ export interface Scope {
 
 export type LabelMode = "wrapped" | "for" | "sibling";
 
+/**
+ * A list item, a table row or a dialog around the element, by its tag, or by its `role` attribute when it has one, and by a text:
+ * one the item holds besides the element, its `aria-label`, or the text of an element in it (the dialog's title).
+ */
+export interface Around {
+  readonly tag: string;
+  readonly role: string | null;
+  readonly by: "contains" | "aria-label" | "holds";
+  readonly text: string;
+}
+
 export interface LocatorFacts {
   readonly tag: string;
   readonly attributes: readonly Attribute[];
   readonly role: string;
   readonly label: string;
   readonly labelMode: LabelMode | null;
+  /** The first element outside it that its `aria-labelledby` names, by its tag and text. */
+  readonly labelledBy: { readonly tag: string; readonly text: string } | null;
   readonly text: string;
   readonly leaf: boolean;
   readonly scope: Scope | null;
+  readonly around: readonly Around[];
   readonly path: string;
 }
 
@@ -95,10 +109,14 @@ function attribute(attributes: readonly Attribute[], name: string): string | nul
   return value === undefined || value.trim() === "" ? null : value;
 }
 
-/** The field found through its label, as the label is tied to it: around it, by `for`, or just before it. */
-function labelXPath({ tag, label, labelMode }: LocatorFacts): string | null {
+/** The field found through its label, as the label is tied to it: around it, by `for`, just before it, or by `aria-labelledby`. */
+function labelXPath({ tag, label, labelMode, labelledBy }: LocatorFacts): string | null {
   if (label === "" || labelMode === null) {
-    return null;
+    if (labelledBy === null) {
+      return null;
+    }
+    const named = `//${labelledBy.tag}[@id][normalize-space()=${xpathLiteral(labelledBy.text)}]/@id`;
+    return `//${tag}[contains(concat(' ', normalize-space(@aria-labelledby), ' '), concat(' ', ${named}, ' '))]`;
   }
   const literal = xpathLiteral(label);
   if (labelMode === "wrapped") {
@@ -157,18 +175,36 @@ function baseCandidates(facts: LocatorFacts): Candidate[] {
   return base;
 }
 
+function aroundPrefix({ tag, role, by, text }: Around): string {
+  const element = role === null ? tag : `*[@role=${xpathLiteral(role)}]`;
+  const literal = xpathLiteral(text);
+  const test = {
+    contains: `contains(normalize-space(), ${literal})`,
+    "aria-label": `@aria-label=${literal}`,
+    holds: `.//*[normalize-space()=${literal}]`,
+  }[by];
+  return `//${element}[${test}]`;
+}
+
+/** The base candidates again under the nearest heading's section, then under each list item, row or dialog around. */
 function scopedCandidates(facts: LocatorFacts, base: readonly Candidate[]): Candidate[] {
   const { tag, attributes, scope } = facts;
-  if (scope === null) {
-    return [];
-  }
-  const prefix = `//${scope.tag}[./${scope.headingTag}[normalize-space()=${xpathLiteral(scope.headingText)}]]`;
+  const prefixes = [
+    ...(scope === null
+      ? []
+      : [
+          `//${scope.tag}[./${scope.headingTag}[normalize-space()=${xpathLiteral(scope.headingText)}]]`,
+        ]),
+    ...facts.around.map((around) => aroundPrefix(around)),
+  ];
   const type = attribute(attributes, "type");
   const bases = base.filter(({ basis }) => basis !== "label").map(({ xpath }) => xpath);
   if (type !== null) {
     bases.push(`//${tag}[@type=${xpathLiteral(type)}]`);
   }
-  return bases.map((one): Candidate => ({ xpath: `${prefix}${one}`, basis: "scoped" }));
+  return prefixes.flatMap((prefix) =>
+    bases.map((one): Candidate => ({ xpath: `${prefix}${one}`, basis: "scoped" })),
+  );
 }
 
 /** Every XPath the facts support, the most stable kind first; none is checked against a page yet. */
