@@ -1,7 +1,8 @@
-import type { Target } from "./element.ts";
 // A recording as the service worker keeps it in `chrome.storage.local` and as `steps.json` exports it: the field
 // names and their values are the export format agents read. The schemas are what the service worker accepts from a
 // page and from storage; the types come from them.
+
+import type { Target } from "./element.ts";
 import { z } from "./zod.ts";
 
 /** `T` with every property and array read-only, all the way down. */

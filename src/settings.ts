@@ -1,8 +1,9 @@
+// The tester's settings as `chrome.storage.local` holds them, under `settings`; never `storage.sync`, which would send
+// them to the browser vendor's servers. Absent, they are the defaults; stored and unreadable, they are an error.
+
 import { DEFAULT_SETTINGS } from "./defaults.ts";
 import type { Settings } from "./defaults.ts";
 import { checkFolder } from "./folder.ts";
-// The tester's settings as `chrome.storage.local` holds them, under `settings`; never `storage.sync`, which would send
-// them to the browser vendor's servers. Absent, they are the defaults; stored and unreadable, they are an error.
 import { z } from "./zod.ts";
 
 export const SettingsSchema = z.object({
@@ -26,8 +27,17 @@ async function read(): Promise<Settings> {
 // Kept in memory so a capture never waits on a storage read: a typed field's screenshot races the page change.
 let current: Promise<Settings> | null = null;
 
+/** The settings, read once and kept; a failed read is not kept, so the next call reads again. */
 export function loadSettings(): Promise<Settings> {
-  current ??= read();
+  if (current === null) {
+    const reading: Promise<Settings> = read().catch((error: unknown) => {
+      if (current === reading) {
+        current = null;
+      }
+      throw error;
+    });
+    current = reading;
+  }
   return current;
 }
 

@@ -123,3 +123,6 @@ small {
   margin: 10px 2px 0;
   color: var(--ok);
 }
+#load-error:not(:empty) {
+  margin: 0 0 12px;
+}

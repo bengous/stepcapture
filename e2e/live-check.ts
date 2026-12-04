@@ -145,7 +145,7 @@ async function clickOn(corner: Point, locator: Locator): Promise<void> {
 }
 
 async function pressInPopup(id: string): Promise<void> {
-  for (let attempt = 0; attempt < 30; attempt += 1) {
+  for (let attempt = 0; attempt < 10; attempt += 1) {
     if ((await popup.run('document.activeElement?.id ?? ""')) === id) {
       await key("-k", "Return");
       return;

@@ -1,4 +1,5 @@
 // A step as the popup lists it: what it acted on, then a detail line, in the popup's language.
+import { cut as cutTo, quoted } from "./describe.ts";
 import { pathOf } from "./report.ts";
 import type { Step } from "./session.ts";
 
@@ -9,10 +10,7 @@ export interface StepLine {
   readonly detail: string;
 }
 
-function cut(text: string): string {
-  const flat = text.replaceAll(/\s+/gu, " ").trim();
-  return flat.length > CUT ? `${flat.slice(0, CUT - 1)}…` : flat;
-}
+const cut = (text: string): string => cutTo(quoted(text), CUT);
 
 function placeOf(step: Step): string {
   if (step.kind === "navigate" || step.target.context === null) {

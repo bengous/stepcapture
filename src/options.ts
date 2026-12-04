@@ -48,26 +48,34 @@ function showFolderProblem(reason: string): void {
   folderInput.setAttribute("aria-invalid", reason === "" ? "false" : "true");
 }
 
-async function save(): Promise<void> {
-  saved.textContent = "";
+/** What storage holds, which a folder being typed and not yet valid leaves as it was. */
+let stored: Settings = DEFAULT_SETTINGS;
+let typing: ReturnType<typeof setTimeout> | undefined;
+const TYPING_PAUSE_MS = 300;
+
+/** The typed folder when it is valid; otherwise its reason stays shown and the stored folder is kept. */
+function folderToSave(): string {
   const checked = checkFolder(folderInput.value);
   showFolderProblem(checked.ok ? "" : checked.reason);
-  if (!checked.ok) {
-    saved.textContent = "";
-    return;
-  }
+  return checked.ok ? checked.folder : stored.folder;
+}
+
+/** Saves each setting as it stands; a field the tester is in is not rewritten with the reply. */
+async function save(): Promise<void> {
+  clearTimeout(typing);
+  saved.textContent = "";
+  const folderKept = !checkFolder(folderInput.value).ok;
+  const folder = folderToSave();
   try {
-    const stored = await ask({
+    stored = await ask({
       type: "saveSettings",
-      settings: {
-        folder: folderInput.value,
-        maskByDefault: maskInput.checked,
-        imageFormat: chosenFormat(),
-      },
+      settings: { folder, maskByDefault: maskInput.checked, imageFormat: chosenFormat() },
     });
-    show(stored);
     loadError.textContent = "";
-    saved.textContent = "Réglages enregistrés.";
+    loadError.title = "";
+    saved.textContent = folderKept
+      ? `Réglages enregistrés ; le dossier reste « ${stored.folder} » tant que le nouveau est refusé.`
+      : "Réglages enregistrés.";
   } catch (error) {
     loadError.textContent = `Réglages non enregistrés : ${messageOf(error)}`;
   }
@@ -98,10 +106,13 @@ async function showShortcuts(): Promise<void> {
 
 async function load(): Promise<void> {
   try {
-    show(await ask({ type: "getSettings" }));
+    stored = await ask({ type: "getSettings" });
+    show(stored);
   } catch (error) {
     show(DEFAULT_SETTINGS);
-    loadError.textContent = `Réglages illisibles, les valeurs par défaut sont affichées et un changement les enregistre : ${messageOf(error)}`;
+    loadError.textContent =
+      "Les réglages enregistrés ne se lisent plus. Les valeurs par défaut sont affichées : un changement les enregistre.";
+    loadError.title = messageOf(error);
   }
 }
 
@@ -112,9 +123,22 @@ form.addEventListener("submit", (event) => {
 form.addEventListener("change", () => {
   void save();
 });
-folderInput.addEventListener("input", () => {
+folderInput.addEventListener("blur", () => {
   const checked = checkFolder(folderInput.value);
-  showFolderProblem(checked.ok ? "" : checked.reason);
+  if (checked.ok) {
+    folderInput.value = checked.folder;
+  }
+});
+folderInput.addEventListener("input", () => {
+  clearTimeout(typing);
+  if (checkFolder(folderInput.value).ok) {
+    showFolderProblem("");
+    typing = setTimeout(() => {
+      void save();
+    }, TYPING_PAUSE_MS);
+  } else {
+    folderToSave();
+  }
 });
 find("#open-shortcuts", HTMLButtonElement).addEventListener("click", () => {
   void chrome.tabs.create({ url: "chrome://extensions/shortcuts" });

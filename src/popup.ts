@@ -24,6 +24,8 @@ const empty = find("#empty", HTMLParagraphElement);
 const notice = find("#notice", HTMLParagraphElement);
 const errorLine = find("#error", HTMLParagraphElement);
 const pickKey = find("#pick-key", HTMLSpanElement);
+const startButton = find("#start", HTMLButtonElement);
+const settingsProblem = find("#settings-problem", HTMLDivElement);
 const buttons = {
   pick: find("#pick", HTMLButtonElement),
   export: find("#export", HTMLButtonElement),
@@ -114,8 +116,11 @@ async function refresh(): Promise<void> {
   }
 }
 
-/** Sends a request, shows its error if any, then the session as it now stands. */
-async function run<K extends RequestType>(message: RequestOf<K>): Promise<Replies[K] | undefined> {
+/** Sends a request, shows its error if any (after `failure`, what failed), then the session as it now stands. */
+async function run<K extends RequestType>(
+  message: RequestOf<K>,
+  failure = "",
+): Promise<Replies[K] | undefined> {
   errorLine.textContent = "";
   notice.textContent = "";
   try {
@@ -123,24 +128,29 @@ async function run<K extends RequestType>(message: RequestOf<K>): Promise<Replie
     await refresh();
     return result;
   } catch (error) {
-    errorLine.textContent = messageOf(error);
+    errorLine.textContent = `${failure}${messageOf(error)}`;
     return undefined;
   }
 }
 
 async function exportSession(): Promise<void> {
-  const result = await run({ type: "export" });
+  const result = await run({ type: "export" }, "L'export a échoué : ");
   if (result !== undefined) {
     notice.textContent = `Exporté : ${String(result.count)} fichiers dans Téléchargements/${result.folder}`;
   }
 }
 
-/** The mask checkbox starts as the settings say; settings that do not read are said, and recording stays possible. */
+/**
+ * The mask checkbox starts as the settings say. Settings that do not read block starting, since every screenshot
+ * and the export need them: the popup says so in one sentence and leads to the settings page, which rewrites them.
+ */
 async function applySettings(): Promise<void> {
   try {
     maskInput.checked = (await ask({ type: "getSettings" })).maskByDefault;
   } catch (error) {
-    errorLine.textContent = `Réglages illisibles, à enregistrer de nouveau : ${messageOf(error)}`;
+    startButton.disabled = true;
+    settingsProblem.hidden = false;
+    settingsProblem.title = messageOf(error);
   }
 }
 
@@ -152,6 +162,9 @@ async function showShortcut(): Promise<void> {
 
 startForm.addEventListener("submit", (event) => {
   event.preventDefault();
+  if (startButton.disabled) {
+    return;
+  }
   void run({ type: "start", name: nameInput.value.trim(), maskValues: maskInput.checked });
 });
 buttons.pick.addEventListener("click", () => {
@@ -167,9 +180,14 @@ buttons.export.addEventListener("click", () => {
   void exportSession();
 });
 buttons.clear.addEventListener("click", () => void run({ type: "clear" }));
-find("#settings", HTMLButtonElement).addEventListener("click", () => {
-  void chrome.runtime.openOptionsPage().then(() => globalThis.close());
-});
+for (const opener of [
+  find("#settings", HTMLButtonElement),
+  find("#fix-settings", HTMLButtonElement),
+]) {
+  opener.addEventListener("click", () => {
+    void chrome.runtime.openOptionsPage().then(() => globalThis.close());
+  });
+}
 chrome.storage.onChanged.addListener((changes) => {
   if ("session" in changes) {
     void refresh();

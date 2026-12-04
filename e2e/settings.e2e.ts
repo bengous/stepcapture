@@ -3,14 +3,75 @@
 // the mask default ticks the popup's checkbox, the shortcuts shown are the assigned ones, and the settings survive
 // Effacer and a relaunch. Usage: bun e2e/settings.e2e.ts, after bun run build.
 // STEPCAPTURE_SHOTS=<folder> also writes screenshots of the popup and the settings page in each state there.
-import { mkdir, readFile, readdir, rm } from "node:fs/promises";
+import { mkdir, mkdtemp, readFile, readdir, rm, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
 import { join } from "node:path";
 
 import type { Page } from "playwright";
 import { z } from "zod";
 
+import { checkFolder } from "../src/folder.ts";
 import { launch, popupDriver, startApp } from "./kit.ts";
 import type { Launched } from "./kit.ts";
+import { inkIn } from "./pixels.ts";
+
+// Folder names put to Chromium's downloads API, those it accepts and those it answers "Invalid filename" to: the
+// settings page must agree with it on each, or it would save a folder every export then fails on.
+const FOLDER_TABLE = [
+  "stepcapture",
+  "recette/lot 1",
+  "Recette état/été",
+  "a~b",
+  "a b",
+  "a b",
+  "a　b",
+  "a b",
+  "a.b",
+  "x.lnk.txt",
+  "x.ini",
+  "x.exe",
+  "a(b)",
+  "a#b",
+  "a%b",
+  "a&b",
+  "a'b",
+  "a,b",
+  "a;b",
+  "a=b",
+  "a@b",
+  "a[b]",
+  "a+b",
+  "a!b",
+  "é",
+  "日本",
+  "😀",
+  "-a",
+  "~/exports",
+  "~x",
+  "a~",
+  ".stepcapture",
+  "a/.b",
+  "a/ b",
+  "a /b",
+  "a /b",
+  "a​b",
+  "a‎b",
+  "a‮b",
+  "a﻿b",
+  "a­b",
+  "a\u0085b",
+  "a\tb",
+  "x.lnk",
+  "x.LNK",
+  "x.local",
+  "x.url",
+  "x.scf",
+  "x.{a}",
+  "desktop.ini",
+  "Thumbs.db",
+  "con",
+  "a.",
+];
 
 const shotsFolder = process.env["STEPCAPTURE_SHOTS"] ?? null;
 const failures: string[] = [];
@@ -98,6 +159,8 @@ try {
     (await popup.run("document.querySelector('#mask').checked")) === false,
   );
   await popupShot("popup-1-before-start");
+  const noTranslate = `document.documentElement.lang === "fr" && document.documentElement.translate === false && document.querySelector('meta[name="google"]')?.content === "notranslate"`;
+  const popupRefusesTranslation = (await popup.run(noTranslate)) === true;
 
   const options = await openOptions(first);
   const assigned = await first.worker.evaluate(async () =>
@@ -134,6 +197,10 @@ try {
       (await options.isChecked('input[value="png"]')),
   );
   await pageShot(options, "settings-1-defaults");
+  check(
+    "the settings page and the popup declare French and refuse the browser's translation",
+    (await options.evaluate(noTranslate)) === true && popupRefusesTranslation,
+  );
 
   await options.fill("#folder", "../ailleurs");
   await options.press("#folder", "Enter");
@@ -141,7 +208,7 @@ try {
   check(
     "a folder outside Downloads is refused, and the page says why",
     (refusal ?? "").includes("doit rester sous Téléchargements") &&
-      (await storedSettings(first)) === undefined,
+      ((await storedSettings(first))?.folder ?? "stepcapture") === "stepcapture",
     refusal ?? "",
   );
   await pageShot(options, "settings-2-refused-folder");
@@ -154,7 +221,7 @@ try {
   check(
     "the service worker refuses a bad folder itself, whatever page sends it",
     JSON.stringify(boundary).includes("réservé par Windows") &&
-      (await storedSettings(first)) === undefined,
+      ((await storedSettings(first))?.folder ?? "stepcapture") === "stepcapture",
     JSON.stringify(boundary),
   );
 
@@ -176,6 +243,35 @@ try {
     (await options.textContent("#saved")) === "Réglages enregistrés.",
   );
   await pageShot(options, "settings-3-saved");
+
+  await options.locator("#folder").fill("");
+  await options.locator("#folder").pressSequentially("recette\\lot 2", { delay: 30 });
+  const typed = await settingsWhere(first, (settings) => settings?.folder === "recette/lot 2");
+  check(
+    "a valid folder is saved as it is typed, and the field the tester is in keeps what they typed",
+    typed?.folder === "recette/lot 2" &&
+      (await options.inputValue("#folder")) === "recette\\lot 2" &&
+      (await options.evaluate(() => document.activeElement?.id)) === "folder",
+    `${JSON.stringify(typed)} / ${await options.inputValue("#folder")}`,
+  );
+  await options.locator("#folder").pressSequentially("/..", { delay: 30 });
+  await options.uncheck("#mask");
+  const alone = await settingsWhere(first, (settings) => settings?.maskByDefault === false);
+  check(
+    "while the folder is refused, another setting still saves on its own, the folder keeps its stored value and its reason stays shown",
+    alone?.maskByDefault === false &&
+      alone.folder === "recette/lot 2" &&
+      ((await options.textContent("#folder-error")) ?? "") !== "" &&
+      ((await options.textContent("#saved")) ?? "").includes("le dossier reste"),
+    `${JSON.stringify(alone)} / ${(await options.textContent("#saved")) ?? ""}`,
+  );
+  await options.fill("#folder", "recette/lot 1");
+  await options.press("#folder", "Enter");
+  await options.check("#mask");
+  await settingsWhere(
+    first,
+    (settings) => settings?.folder === "recette/lot 1" && settings.maskByDefault,
+  );
   await options.close();
 
   await app.goto(`${origin}/form`);
@@ -199,6 +295,30 @@ try {
     pickKeys,
   );
   await Bun.sleep(1200);
+  // Two writes empty the service worker's settings cache, so the next capture meets it cold.
+  await first.worker.evaluate(async (kept) => {
+    await chrome.storage.local.set({ settings: { ...kept, imageFormat: "png" } });
+    await chrome.storage.local.set({ settings: kept });
+  }, saved);
+  const search = app.getByLabel("Recherche");
+  const searchBox = await search.boundingBox();
+  await search.pressSequentially("Dupont", { delay: 60 });
+  await search.press("Enter");
+  await app.waitForURL(`${origin}/form?q=Dupont`);
+  await Bun.sleep(1500);
+  const typedShot = await first.worker.evaluate(async () => {
+    const { session: recorded } = await chrome.storage.local.get<{
+      session: { steps: { kind: string; shot: string | null }[] };
+    }>("session");
+    const key = recorded.steps.find(({ kind }) => kind === "fill")?.shot ?? null;
+    return key === null ? null : String((await chrome.storage.local.get(key))[key]);
+  });
+  const typedInk = await inkIn(app, typedShot, searchBox);
+  check(
+    "with a cold settings cache, a field left with Enter is captured before the page changes, as JPEG",
+    typedInk > 0 && (typedShot ?? "").startsWith("data:image/jpeg"),
+    `${String(typedInk)} dark pixels in the field; ${(typedShot ?? "none").slice(0, 30)}`,
+  );
   await app.getByLabel("Nom").fill("Dupont");
   await app.locator('form[action="/done"] button[type=submit]').click();
   await app.waitForURL(`${origin}/done`);
@@ -263,6 +383,42 @@ try {
       json.steps[0]?.shot === "step-01.jpg",
   );
 
+  await first.worker.evaluate(async () => {
+    const { session: recorded } = await chrome.storage.local.get<{ session: { steps: unknown[] } }>(
+      "session",
+    );
+    const steps = Array.from({ length: 36 }, () => recorded.steps[1]);
+    await chrome.storage.local.set({ session: { ...recorded, steps } });
+  });
+  await app.bringToFront();
+  await popup.open();
+  await popup.waitText("#summary", (text) => text.includes("36 étapes"));
+  const exportPlace = Number(
+    await popup.run(
+      `[...document.querySelectorAll('button, input, a[href]')].filter((element) => !element.closest('[hidden]') && !element.disabled).indexOf(document.querySelector('#export'))`,
+    ),
+  );
+  check(
+    "with 36 steps, the main action is still among the first Tab stops",
+    exportPlace >= 0 && exportPlace <= 3,
+    String(exportPlace),
+  );
+  await popupShot("popup-7-long-recording");
+  await first.worker.evaluate(async () => {
+    await chrome.storage.local.set({
+      settings: { folder: "recette/lot 1", maskByDefault: true, imageFormat: "gif" },
+    });
+  });
+  await popup.click("#export");
+  const failed = await popup.waitText("#error", (text) => text !== "").catch(() => "");
+  check(
+    "an export that fails says so in the popup, with its cause",
+    failed.startsWith("L'export a échoué") && failed.includes("imageFormat"),
+    failed,
+  );
+  await first.worker.evaluate(async (kept) => {
+    await chrome.storage.local.set({ settings: kept });
+  }, saved);
   await popup.click("#clear");
   await popup.waitText("#summary", () => true);
   let keys = ["pending"];
@@ -315,6 +471,58 @@ try {
         (await reopened.isChecked('input[value="jpeg"]')),
       await reopened.inputValue("#folder"),
     );
+    const answers = await second.worker.evaluate(async (names) => {
+      const out: { name: string; accepted: boolean }[] = [];
+      for (const name of names) {
+        const accepted = await chrome.downloads
+          .download({
+            url: "data:text/plain,x",
+            filename: `table/${name}/probe.txt`,
+            saveAs: false,
+          })
+          .then(
+            () => true,
+            () => false,
+          );
+        out.push({ name, accepted });
+      }
+      return out;
+    }, FOLDER_TABLE);
+    const landed = await downloadsDone(second, answers.filter(({ accepted }) => accepted).length);
+    const exact = answers.map(({ name, accepted }) => ({
+      name,
+      lands:
+        accepted &&
+        landed.some(
+          ({ filename }) => filename === join(second.downloads, "table", name, "probe.txt"),
+        ),
+    }));
+    const disagree = exact.filter(({ name, lands }) => checkFolder(name).ok !== lands);
+    check(
+      "the settings accept exactly the folder names whose file Chromium writes under that very name",
+      disagree.length === 0 &&
+        exact.some(({ lands }) => lands) &&
+        exact.some(({ lands }) => !lands),
+      disagree
+        .map(
+          ({ name, lands }) =>
+            `${JSON.stringify(name)}: Chromium ${lands ? "writes it" : "refuses or renames it"}`,
+        )
+        .join("\n"),
+    );
+    const refusedOnPage: string[] = [];
+    for (const name of ["~/exports", "x.lnk", "a/ b", "a\u200Bb"]) {
+      await reopened.fill("#folder", name);
+      await reopened.press("#folder", "Enter");
+      if ((await reopened.textContent("#folder-error")) === "") {
+        refusedOnPage.push(name);
+      }
+    }
+    check(
+      "the settings page refuses a name Chromium refuses, and keeps the stored folder",
+      refusedOnPage.length === 0 && (await storedSettings(second))?.folder === "recette/lot 1",
+      refusedOnPage.join(", "),
+    );
     await second.worker.evaluate(async () => {
       await chrome.storage.local.set({ settings: { folder: "../x", maskByDefault: "oui" } });
     });
@@ -322,8 +530,9 @@ try {
     await reopened.locator("#shortcuts .row").first().waitFor();
     const unreadable = (await reopened.textContent("#load-error")) ?? "";
     check(
-      "unreadable stored settings are said on the settings page",
-      unreadable.startsWith("Réglages illisibles"),
+      "unreadable stored settings are said on the settings page in one French sentence",
+      unreadable.startsWith("Les réglages enregistrés ne se lisent plus") &&
+        !unreadable.includes("✖"),
       unreadable,
     );
     await pageShot(reopened, "settings-4-unreadable");
@@ -332,17 +541,131 @@ try {
     await page.bringToFront();
     const again = popupDriver(second.worker, second.port);
     await again.open();
-    const said = await again.waitText("#error", (text) => text !== "").catch(() => "");
+    await Bun.sleep(300);
+    const problem = (await again.text("#settings-problem p")).replaceAll(/\s+/gu, " ").trim();
     check(
-      "unreadable stored settings are said in the popup, which still offers to start",
-      said.startsWith("Réglages illisibles") && (await again.visible("#start-form")),
-      said,
+      "unreadable stored settings block starting in the popup, said in one French sentence with the way out",
+      (await again.visible("#settings-problem")) &&
+        (await again.visible("#fix-settings")) &&
+        (await again.run("document.querySelector('#start').disabled")) === true &&
+        problem.startsWith("Les réglages enregistrés ne se lisent plus") &&
+        !problem.includes("✖"),
+      problem,
     );
     if (shotsFolder !== null) {
       await again.screenshot(join(shotsFolder, "popup-6-unreadable-settings.png"));
     }
+    const forced = await again.run(
+      `chrome.runtime.sendMessage({ type: "start", name: "x", maskValues: false }).then((reply) => JSON.stringify(reply))`,
+    );
+    check(
+      "the service worker refuses to start while the settings do not read",
+      String(forced).includes('"ok":false') &&
+        (await second.worker.evaluate(
+          async () => (await chrome.storage.local.get("session"))["session"] === undefined,
+        )),
+      String(forced),
+    );
+    await second.worker.evaluate(async () => {
+      await chrome.storage.local.set({ session: { name: "Ancienne", steps: [{ kind: "click" }] } });
+    });
+    await page.bringToFront();
+    await again.open();
+    await again.waitText("#summary", (text) => text === "Enregistrement illisible");
+    check(
+      "an unreadable recording and unreadable settings are both said",
+      (await again.visible("#settings-problem")) && (await again.text("#error")) !== "",
+    );
+    await again.click("#clear");
+    await reopened.bringToFront();
+    await reopened.check("#mask");
+    const rewritten = await settingsWhere(second, (settings) => settings?.maskByDefault === true);
+    await page.bringToFront();
+    await again.open();
+    await Bun.sleep(300);
+    check(
+      "saving from the settings page rewrites them, and the popup offers to start again",
+      rewritten?.folder === "stepcapture" &&
+        !(await again.visible("#settings-problem")) &&
+        (await again.run("document.querySelector('#start').disabled")) === false,
+      JSON.stringify(rewritten),
+    );
+
+    const client = await second.context.newCDPSession(page);
+    const contexts: { id: number; name: string }[] = [];
+    client.on("Runtime.executionContextCreated", ({ context }) => {
+      contexts.push({ id: context.id, name: context.name });
+    });
+    await client.send("Runtime.enable");
+    await Bun.sleep(300);
+    const recorder = contexts.find(({ name }) => name === "Stepcapture");
+    const fromPage =
+      recorder === undefined
+        ? "no content-script context"
+        : String(
+            (
+              await client.send("Runtime.evaluate", {
+                contextId: recorder.id,
+                awaitPromise: true,
+                returnByValue: true,
+                expression: `chrome.runtime.sendMessage({ type: "saveSettings", settings: { folder: "pris", maskByDefault: true, imageFormat: "png" } }).then((reply) => JSON.stringify(reply))`,
+              })
+            ).result.value,
+          );
+    check(
+      "a page's content script cannot ask what only the extension's pages may",
+      fromPage.includes("Only the extension's own pages") &&
+        (await storedSettings(second))?.folder === "stepcapture",
+      fromPage,
+    );
   } finally {
     await second.context.close();
+  }
+
+  // Another extension installed first holds both keys: the browser then leaves Stepcapture's unassigned.
+  const blocker = await mkdtemp(join(tmpdir(), "stepcapture-blocker-"));
+  await writeFile(
+    join(blocker, "manifest.json"),
+    JSON.stringify({
+      manifest_version: 3,
+      name: "Holds the keys",
+      version: "1",
+      commands: {
+        a: { suggested_key: { default: "Alt+Shift+S" }, description: "a" },
+        b: { suggested_key: { default: "Alt+Shift+E" }, description: "b" },
+      },
+    }),
+  );
+  const held = await launch({
+    headless: true,
+    extension: `${blocker},${join(import.meta.dir, "../dist")}`,
+  });
+  try {
+    const keysPage = await openOptions(held);
+    const rows = await keysPage.locator("#shortcuts .row").allTextContents();
+    const unassigned = await held.worker.evaluate(async () =>
+      (await chrome.commands.getAll()).every(({ shortcut }) => (shortcut ?? "") === ""),
+    );
+    const app2 = await held.context.newPage();
+    await app2.goto(`${origin}/form`);
+    await app2.bringToFront();
+    const heldPopup = popupDriver(held.worker, held.port);
+    await heldPopup.open();
+    check(
+      "keys another extension holds read as not assigned, on the settings page and on the point button",
+      unassigned &&
+        rows.length === 2 &&
+        rows.every((row) => row.includes("Aucun raccourci attribué")) &&
+        (await heldPopup.run("document.querySelectorAll('#pick-key kbd').length")) === 0 &&
+        (await heldPopup.run("document.querySelector('#pick').title")) ===
+          "Aucun raccourci attribué",
+      rows.join(" | "),
+    );
+    await pageShot(keysPage, "settings-5-keys-unassigned");
+  } finally {
+    await held.context.close();
+    await rm(held.profile, { recursive: true, force: true });
+    await rm(blocker, { recursive: true, force: true });
   }
 } finally {
   await first.context.close().catch(() => {});

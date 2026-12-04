@@ -1,7 +1,8 @@
 <!doctype html>
-<html lang="fr">
+<html lang="fr" translate="no">
   <head>
     <meta charset="utf-8" />
+    <meta name="google" content="notranslate" />
     <title>Stepcapture</title>
     <link rel="stylesheet" href="theme.css" />
     <link rel="stylesheet" href="popup.css" />
@@ -21,12 +22,17 @@
         ><input id="mask" type="checkbox" /> Masquer toutes les valeurs saisies</label
       >
       <div class="actions">
-        <button type="submit" class="primary">Démarrer l'enregistrement</button>
+        <button id="start" type="submit" class="primary">Démarrer l'enregistrement</button>
       </div>
     </form>
+    <div id="settings-problem" class="problem" role="alert" hidden>
+      <p>
+        Les réglages enregistrés ne se lisent plus : l'enregistrement attend qu'ils soient
+        enregistrés de nouveau.
+      </p>
+      <button id="fix-settings" type="button" class="primary">Ouvrir les réglages</button>
+    </div>
     <section id="session" hidden>
-      <ol id="steps"></ol>
-      <p id="empty" class="muted" hidden>Aucune étape pour l'instant.</p>
       <div class="actions">
         <button id="pick" type="button" class="primary">
           Pointer un résultat attendu <span id="pick-key" class="keys"></span>
@@ -36,6 +42,8 @@
         <button id="resume" type="button">Reprendre</button>
         <button id="clear" type="button" class="ghost end">Effacer</button>
       </div>
+      <ol id="steps"></ol>
+      <p id="empty" class="muted" hidden>Aucune étape pour l'instant.</p>
     </section>
     <p id="notice" class="notice" role="status"></p>
     <p id="error" class="error" role="alert"></p>

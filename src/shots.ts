@@ -8,8 +8,7 @@ const SHOT_DELAY_MS = 350;
 // Chrome refuses more than two captureVisibleTab calls per second.
 const SHOT_SPACING_MS = 600;
 let nextShotAt = 0;
-// Ignored for PNG.
-const JPEG_QUALITY = 90;
+const JPEG_QUALITY = 0.9;
 
 const sleep = (ms: number): Promise<void> =>
   new Promise((resolve) => {
@@ -31,19 +30,45 @@ function capture(tab: Tab): Promise<string> {
     if (!tab.active) {
       throw new Error("the recorded tab was not the visible one");
     }
-    const [{ imageFormat }] = await Promise.all([loadSettings(), slot()]);
-    return chrome.tabs.captureVisibleTab(tab.windowId, {
-      format: imageFormat,
-      quality: JPEG_QUALITY,
-    });
+    await slot();
+    return chrome.tabs.captureVisibleTab(tab.windowId, { format: "png" });
   };
   return once().catch(once);
 }
 
-/** Stores a capture as the screenshot of a step, or says why there is none. */
+function base64Of(bytes: Uint8Array): string {
+  const chunks: string[] = [];
+  for (let at = 0; at < bytes.length; at += 0x80_00) {
+    chunks.push(String.fromCodePoint(...bytes.subarray(at, at + 0x80_00)));
+  }
+  return btoa(chunks.join(""));
+}
+
+/** A PNG capture as a JPEG data URL. */
+async function jpegOf(png: string): Promise<string> {
+  const binary = atob(png.slice(png.indexOf(",") + 1));
+  const bytes = Uint8Array.from(binary, (char) => char.codePointAt(0) ?? 0);
+  const bitmap = await createImageBitmap(new Blob([bytes], { type: "image/png" }));
+  const canvas = new OffscreenCanvas(bitmap.width, bitmap.height);
+  const context = canvas.getContext("2d");
+  if (context === null) {
+    throw new Error("no 2D canvas to encode the JPEG");
+  }
+  context.drawImage(bitmap, 0, 0);
+  bitmap.close();
+  const jpeg = await canvas.convertToBlob({ type: "image/jpeg", quality: JPEG_QUALITY });
+  return `data:image/jpeg;base64,${base64Of(new Uint8Array(await jpeg.arrayBuffer()))}`;
+}
+
+/**
+ * Stores a capture as the screenshot of a step, in the format the settings ask, or says why there is none. The
+ * capture itself is always a PNG taken before any settings read; a JPEG is encoded from it afterwards.
+ */
 export async function stored(capturing: Promise<string>): Promise<Shot> {
   try {
-    const dataUrl = await capturing;
+    const png = await capturing;
+    const { imageFormat } = await loadSettings();
+    const dataUrl = imageFormat === "jpeg" ? await jpegOf(png) : png;
     const shot: ShotKey = `shot:${crypto.randomUUID()}`;
     await chrome.storage.local.set<StoredShots>({ [shot]: dataUrl });
     return { shot, shotError: null };

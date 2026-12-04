@@ -67,6 +67,8 @@ function navigation(tab: Pick<chrome.tabs.Tab, "url" | "title">): NavigationDraf
 }
 
 async function start(name: string, maskValues: boolean): Promise<void> {
+  // Every screenshot and the export read the settings: a recording that could keep neither does not start.
+  await loadSettings();
   const [tab] = await chrome.tabs.query({ active: true, currentWindow: true });
   if (tab?.id === undefined) {
     throw new Error("No tab to record.");
@@ -218,14 +220,16 @@ async function handlePage(
   }
 }
 
-async function handle(
-  message: Request,
-  sender: chrome.runtime.MessageSender,
+/** The popup or the settings page: a content script shares the extension's id but sends from the page's URL. */
+function fromExtensionPage(sender: chrome.runtime.MessageSender): boolean {
+  return sender.url?.startsWith(chrome.runtime.getURL("")) === true;
+}
+
+/** What the popup and the settings page ask. */
+async function handleExtensionPage(
+  message: Exclude<Request, RequestOf<"status" | "step">>,
 ): Promise<Answer<RequestType>> {
   switch (message.type) {
-    case "status":
-    case "step":
-      return handlePage(message, sender);
     case "start": {
       await start(message.name, message.maskValues);
       return done(message.type, null);
@@ -265,6 +269,19 @@ async function handle(
       throw new Error(`Unknown request: ${JSON.stringify(unknown)}`);
     }
   }
+}
+
+async function handle(
+  message: Request,
+  sender: chrome.runtime.MessageSender,
+): Promise<Answer<RequestType>> {
+  if (message.type === "status" || message.type === "step") {
+    return handlePage(message, sender);
+  }
+  if (!fromExtensionPage(sender)) {
+    throw new Error(`Only the extension's own pages may ask for ${message.type}.`);
+  }
+  return await handleExtensionPage(message);
 }
 
 chrome.runtime.onMessage.addListener(

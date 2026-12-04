@@ -26,8 +26,17 @@ describe("checkFolder", () => {
     expect(reasonOf("rapport:final")).toContain("« : »");
     expect(reasonOf("a:b")).toContain("chemin relatif");
     expect(reasonOf("rapport?")).toContain("« ? »");
-    expect(reasonOf("a\u0001b")).toContain("caractère de contrôle");
-    expect(reasonOf("fin.")).toContain("finit par un point");
+    expect(reasonOf("100%")).toContain("« % »");
+    expect(reasonOf("a\u0001b")).toContain("invisible ou de contrôle");
+    expect(reasonOf("fin.")).toContain("commence ou finit");
+    expect(reasonOf("~/exports")).toContain("commence ou finit");
+    expect(reasonOf(".stepcapture")).toContain("commence ou finit");
+    expect(reasonOf("a/ b")).toContain("commence ou finit");
+    expect(reasonOf("a\u00A0/b")).toContain("commence ou finit");
+    expect(reasonOf("a\u200Bb")).toContain("invisible");
+    expect(reasonOf("x.LNK")).toContain("extension");
+    expect(reasonOf("x.{a}")).toContain("extension");
+    expect(reasonOf("Desktop.ini")).toContain("réservé");
     expect(reasonOf("con")).toContain("réservé");
     expect(reasonOf("exports/LPT1.txt")).toContain("réservé");
     expect(reasonOf("a//b")).toContain("vide");
@@ -39,5 +48,6 @@ describe("checkFolder", () => {
   test("accepts names that only look reserved", () => {
     expect(checkFolder("console").ok).toBe(true);
     expect(checkFolder("com10").ok).toBe(true);
+    expect(checkFolder("a~b/x.lnk.txt/a\u00A0b").ok).toBe(true);
   });
 });

@@ -1,9 +1,12 @@
 // The export folder a tester chooses, under the browser's Downloads folder: `chrome.downloads` writes nowhere else.
 // The reasons are shown on the settings page as they are, in its language.
 
-const RESERVED = /^(?:con|prn|aux|nul|com\d|lpt\d)(?:\..*)?$/iu;
-// oxlint-disable-next-line no-control-regex -- control characters are exactly what Windows refuses in a name
-const REFUSED_CHARACTERS = /[<>:"|?*\u0000-\u001F]/u;
+// What Chromium's downloads API answers "Invalid filename" to, as measured name by name (`e2e/settings.e2e.ts`
+// replays the table): Windows' reserved names, the shell's own files and extensions, and characters a name cannot hold.
+const RESERVED = /^(?:con|prn|aux|nul|com\d|lpt\d)(?:\..*)?$|^(?:desktop\.ini|thumbs\.db)$/iu;
+const SHELL_EXTENSION = /\.(?:lnk|local|url|scf|\{[^}]*\})$/iu;
+const REFUSED_CHARACTERS = /[<>:"|?*%]/u;
+const INVISIBLE = /[\p{Cc}\p{Cf}\p{Cs}\p{Noncharacter_Code_Point}]/u;
 const MAX_LENGTH = 120;
 
 export type FolderCheck =
@@ -19,14 +22,19 @@ function segmentProblem(segment: string): string | null {
   }
   const refused = REFUSED_CHARACTERS.exec(segment);
   if (refused !== null) {
-    const shown = refused[0] < " " ? "un caractère de contrôle" : `« ${refused[0]} »`;
-    return `« ${segment} » contient ${shown}, que Windows refuse dans un nom de dossier.`;
+    return `« ${segment} » contient « ${refused[0]} », que Windows refuse ou que le navigateur remplace dans un nom de dossier.`;
   }
-  if (/[. ]$/u.test(segment)) {
-    return `« ${segment} » finit par un point ou une espace, que Windows retire du nom.`;
+  if (INVISIBLE.test(segment)) {
+    return `« ${segment} » contient un caractère invisible ou de contrôle, que le navigateur refuse.`;
+  }
+  if (/^[\s.~]|[\s.~]$/u.test(segment)) {
+    return `« ${segment} » commence ou finit par une espace, un point ou un « ~ », que le navigateur refuse.`;
   }
   if (RESERVED.test(segment)) {
     return `« ${segment} » est un nom réservé par Windows.`;
+  }
+  if (SHELL_EXTENSION.test(segment)) {
+    return `« ${segment} » finit par une extension que Windows exécute (raccourci, lien), que le navigateur refuse.`;
   }
   return null;
 }

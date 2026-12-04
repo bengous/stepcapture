@@ -1,9 +1,10 @@
+// Every request between the popup, the recorder in each page and the service worker, with what each one answers.
+// The service worker checks a request against `RequestSchema` before acting on it: a page's process sends them too.
+
 import type { Settings } from "./defaults.ts";
 import { StepDraftSchema } from "./session.ts";
 import type { Immutable, Session, ShotKey } from "./session.ts";
 import { SettingsSchema } from "./settings.ts";
-// Every request between the popup, the recorder in each page and the service worker, with what each one answers.
-// The service worker checks a request against `RequestSchema` before acting on it: a page's process sends them too.
 import { z } from "./zod.ts";
 
 export const RequestSchema = z.discriminatedUnion("type", [

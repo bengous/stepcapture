@@ -176,3 +176,23 @@ label[for="name"] {
 #steps:empty {
   display: none;
 }
+#steps,
+#empty {
+  order: -1;
+}
+.problem {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  align-items: flex-start;
+  padding: 10px 12px;
+  border-left: 3px solid var(--bad);
+  border-radius: 4px;
+  background: var(--soft);
+}
+.problem[hidden] {
+  display: none;
+}
+.problem p {
+  margin: 0;
+}

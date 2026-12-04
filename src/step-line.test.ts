@@ -142,6 +142,7 @@ describe("stepLine", () => {
       "Voir le dossier",
     );
     expect(stepLine(element("click", { name: " " })).what).toBe("input");
-    expect(stepLine(element("click", { text: "a".repeat(80) })).what).toHaveLength(60);
+    expect(stepLine(element("click", { text: "a".repeat(80) })).what).toBe(`${"a".repeat(60)}…`);
+    expect(stepLine(element("click", { text: "😀".repeat(70) })).what).toBe(`${"😀".repeat(60)}…`);
   });
 });
