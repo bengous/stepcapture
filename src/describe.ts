@@ -1,6 +1,7 @@
 // What an element is, for a reader who does not see the page: its role, accessible name and label, the heading it
 // sits under, its opening tag. Ported from pinpoint's overlay/describe.ts; the accessible name is a subset of the W3C
 // computation, its sources taken in the order `nameFrom` lists.
+import { maskedEchoes, masksEchoes, shownContentOf } from "./mask.ts";
 
 export type Attribute = readonly [name: string, value: string];
 
@@ -24,7 +25,6 @@ export interface Description {
 }
 
 export const TEXT_LIMIT = 120;
-export const MASK = "••••";
 const VALUE_LIMIT = 80;
 const TAG_LIMIT = 300;
 
@@ -194,21 +194,9 @@ function spelled([name, value]: Attribute): string {
   return `${name}="${cut(quoted(value), VALUE_LIMIT).replaceAll('"', "&quot;")}"`;
 }
 
-/** Whether the attributes are those of a password field, whose `value` the page may have written itself. */
-export function isPasswordInput(tag: string, attributes: readonly Attribute[]): boolean {
-  return (
-    tag === "input" &&
-    attributes.some(([name, value]) => name === "type" && value.toLowerCase() === "password")
-  );
-}
-
+/** Spells an opening tag from attributes the caller has masked. */
 export function openingTag(tag: string, attributes: readonly Attribute[]): string {
-  const secret = isPasswordInput(tag, attributes);
-  const shown = attributes.map(([name, value]): Attribute => [
-    name,
-    secret && name === "value" ? MASK : value,
-  ]);
-  const whole = `<${[tag, ...shown.map((attribute) => spelled(attribute))].join(" ")}>`;
+  const whole = `<${[tag, ...attributes.map((attribute) => spelled(attribute))].join(" ")}>`;
   return Array.from(whole).length > TAG_LIMIT ? `${cut(whole, TAG_LIMIT - 2)}>` : whole;
 }
 
@@ -229,6 +217,11 @@ export function attributesOf(element: Element): readonly Attribute[] {
   return Array.from(element.attributes, ({ name, value }): Attribute => [name, value]).filter(
     ([name]) => !isInjected(name),
   );
+}
+
+/** The element's attributes as the application wrote them, each echo of a masked value masked. */
+export function shownAttributesOf(element: Element, maskValues: boolean): readonly Attribute[] {
+  return maskedEchoes(attributesOf(element), masksEchoes(element, maskValues));
 }
 
 /** A label's words, without the control it wraps: a `select`'s text is every option it holds. */
@@ -276,7 +269,7 @@ function nativeName(element: Element): string {
   return captioning === null ? "" : textOf(captioning);
 }
 
-function sourcesOf(element: Element, role: string): NameSources {
+function sourcesOf(element: Element, role: string, maskValues: boolean): NameSources {
   const attribute = (name: string): string => element.getAttribute(name) ?? "";
   const labelling = attribute("aria-labelledby")
     .split(/\s+/u)
@@ -289,14 +282,15 @@ function sourcesOf(element: Element, role: string): NameSources {
     ariaLabelledBy: labelling.join(" "),
     ariaLabel: attribute("aria-label"),
     native: nativeName(element),
-    content: NAMED_BY_CONTENT.has(role) ? textOf(element) : "",
+    content: NAMED_BY_CONTENT.has(role) ? shownContentOf(element, maskValues) : "",
     title: attribute("title"),
     placeholder: attribute("placeholder"),
   };
 }
 
+/** The name of a structure around the target or of a heading, whose text holds no typed value. */
 export function nameOf(element: Element, role: string): string {
-  return nameFrom(role, sourcesOf(element, role));
+  return nameFrom(role, sourcesOf(element, role, false));
 }
 
 /** A heading's level: its `aria-level`, else `h1` to `h6` by their number, else 2; `null` for no heading. */
@@ -338,15 +332,16 @@ function headingOf(element: Element): string {
   return firstNamed(before.toReversed());
 }
 
-export function descriptionOf(element: Element): Description {
-  const attributes = attributesOf(element);
+/** What `element` is; `maskValues` masks what its text and attributes repeat of a typed value, as the step's value is. */
+export function descriptionOf(element: Element, maskValues: boolean): Description {
+  const attributes = shownAttributesOf(element, maskValues);
   const role = roleOf(element.localName, attributes);
   return {
     tag: element.localName,
     role,
-    name: nameOf(element, role),
+    name: nameFrom(role, sourcesOf(element, role, maskValues)),
     label: labelOf(element),
-    text: cut(textOf(element), TEXT_LIMIT),
+    text: cut(quoted(shownContentOf(element, maskValues)), TEXT_LIMIT),
     heading: headingOf(element),
     openingTag: openingTag(element.localName, attributes),
   };

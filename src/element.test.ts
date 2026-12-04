@@ -3,6 +3,7 @@ import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { Window } from "happy-dom";
 
 import { descriptionOf } from "./describe.ts";
+import { xpathCandidates } from "./locators.ts";
 
 const window = new Window();
 
@@ -58,7 +59,7 @@ describe("descriptionOf", () => {
       '<h2>Adresse</h2><p><label for="rue">Rue</label><input id="rue" placeholder="ex. Rue du Lac"></p>',
       "input",
     );
-    expect(descriptionOf(input)).toEqual({
+    expect(descriptionOf(input, false)).toEqual({
       tag: "input",
       role: "textbox",
       name: "Rue",
@@ -70,10 +71,10 @@ describe("descriptionOf", () => {
   });
 
   test("names a button by its text and a field without label by its placeholder", () => {
-    expect(descriptionOf(render("<button> Valider  la demande </button>", "button")).name).toBe(
-      "Valider la demande",
-    );
-    expect(descriptionOf(render('<input placeholder="Rechercher">', "input")).name).toBe(
+    expect(
+      descriptionOf(render("<button> Valider  la demande </button>", "button"), false).name,
+    ).toBe("Valider la demande");
+    expect(descriptionOf(render('<input placeholder="Rechercher">', "input"), false).name).toBe(
       "Rechercher",
     );
   });
@@ -83,7 +84,7 @@ describe("descriptionOf", () => {
       '<span id="t">Fermer la fenêtre</span><button aria-labelledby="t">×</button>',
       "button",
     );
-    expect(descriptionOf(button).name).toBe("Fermer la fenêtre");
+    expect(descriptionOf(button, false).name).toBe("Fermer la fenêtre");
   });
 
   test("keeps a heading under a heading of higher rank only", () => {
@@ -91,7 +92,7 @@ describe("descriptionOf", () => {
       '<h2>Carte A</h2><h2>Carte B</h2><h1>Page</h1><h2 id="c">Carte C</h2>',
       "#c",
     );
-    expect(descriptionOf(title).heading).toBe("Page");
+    expect(descriptionOf(title, false).heading).toBe("Page");
   });
 });
 
@@ -121,15 +122,19 @@ describe("locatorFacts", () => {
       `<div class="card"><h6>Personal Details</h6><div><label for="ln">Last name</label><input id="ln" name="lastName"></div></div>`,
       "input",
     );
-    const facts = element.locatorFacts(input, {
-      tag: "input",
-      role: "textbox",
-      name: "Last name",
-      label: "Last name",
-      text: "",
-      heading: "Personal Details",
-      openingTag: "",
-    });
+    const facts = element.locatorFacts(
+      input,
+      {
+        tag: "input",
+        role: "textbox",
+        name: "Last name",
+        label: "Last name",
+        text: "",
+        heading: "Personal Details",
+        openingTag: "",
+      },
+      false,
+    );
     expect(facts.labelMode).toBe("for");
     expect(facts.label).toBe("Last name");
     expect(facts.scope).toEqual({ tag: "div", headingTag: "h6", headingText: "Personal Details" });
@@ -138,11 +143,13 @@ describe("locatorFacts", () => {
 
   test("tells a wrapping label from one that sits before the field", () => {
     const wrapped = render('<label>Actif <input type="checkbox"></label>', "input");
-    expect(element.locatorFacts(wrapped, descriptionOf(wrapped)).labelMode).toBe("wrapped");
+    expect(element.locatorFacts(wrapped, descriptionOf(wrapped, false), false).labelMode).toBe(
+      "wrapped",
+    );
     const before = render('<label for="x">Nom</label><input name="nom">', "input");
-    expect(element.locatorFacts(before, descriptionOf(before)).labelMode).toBeNull();
+    expect(element.locatorFacts(before, descriptionOf(before, false), false).labelMode).toBeNull();
     const tied = render('<label for="x">Nom</label><input id="x">', "input");
-    expect(element.locatorFacts(tied, descriptionOf(tied)).labelMode).toBe("for");
+    expect(element.locatorFacts(tied, descriptionOf(tied, false), false).labelMode).toBe("for");
   });
 
   test("reads the item's own text and the dialog's title around a button", () => {
@@ -152,17 +159,17 @@ describe("locatorFacts", () => {
         <li><span>annexe.pdf</span> <button>Supprimer</button></li></ul></div>`,
       "li button",
     );
-    expect(element.locatorFacts(button, descriptionOf(button)).around).toEqual([
+    expect(element.locatorFacts(button, descriptionOf(button, false), false).around).toEqual([
       { tag: "li", role: null, by: "contains", text: "contrat.pdf" },
       { tag: "div", role: "dialog", by: "holds", text: "Pièces jointes" },
     ]);
     const lone = render("<ul><li><button>Supprimer</button></li></ul>", "button");
-    expect(element.locatorFacts(lone, descriptionOf(lone)).around).toEqual([]);
+    expect(element.locatorFacts(lone, descriptionOf(lone, false), false).around).toEqual([]);
     const select = render(
       `<table><tr><td>Marc Rochat</td><td><div role="combobox" aria-label="Rôle">Choisir</div></td><td><div role="combobox" aria-label="Lieu">Lausanne et environs</div></td></tr></table>`,
       "[aria-label=Rôle]",
     );
-    expect(element.locatorFacts(select, descriptionOf(select)).around).toEqual([
+    expect(element.locatorFacts(select, descriptionOf(select, false), false).around).toEqual([
       { tag: "tr", role: null, by: "contains", text: "Marc Rochat" },
     ]);
   });
@@ -172,7 +179,7 @@ describe("locatorFacts", () => {
       `<label id="l">Canton</label><div role="combobox" aria-labelledby="l v"><span id="v">Vaud</span></div>`,
       "[role=combobox]",
     );
-    expect(element.locatorFacts(select, descriptionOf(select)).labelledBy).toEqual({
+    expect(element.locatorFacts(select, descriptionOf(select, false), false).labelledBy).toEqual({
       tag: "label",
       text: "Canton",
     });
@@ -180,7 +187,9 @@ describe("locatorFacts", () => {
       `<div role="combobox" aria-labelledby="v"><span id="v">Vaud</span></div>`,
       "[role=combobox]",
     );
-    expect(element.locatorFacts(unnamed, descriptionOf(unnamed)).labelledBy).toBeNull();
+    expect(
+      element.locatorFacts(unnamed, descriptionOf(unnamed, false), false).labelledBy,
+    ).toBeNull();
   });
 
   test("finds no scope without a heading among the near ancestors", () => {
@@ -211,6 +220,72 @@ describe("valueOf", () => {
     expect(JSON.stringify(target)).not.toContain("secret");
     expect(target.description.openingTag).toBe(`<input type="password" value="${element.MASK}">`);
   });
+});
+
+/** The target of `one` with every XPath candidate, ranked or not, as one text. */
+function everything(one: Element, maskValues: boolean): string {
+  return JSON.stringify([
+    element.targetOf(one, () => 1, maskValues),
+    xpathCandidates(element.locatorFacts(one, descriptionOf(one, maskValues), maskValues)),
+  ]);
+}
+
+describe("echoes of a typed value", () => {
+  // As Angular renders a form in development mode: each bound directive input mirrored as `ng-reflect-*`, the value
+  // cut to 30 characters, on the field and on the host of a component that wraps one.
+  const LOGIN = `<form><h2>Connexion</h2>
+    <mat-form-field><label for="user">Utilisateur</label><input id="user" name="user" ng-reflect-name="user" ng-reflect-model="agent.dupont"></mat-form-field>
+    <mat-form-field><label for="pwd">Mot de passe</label><input id="pwd" type="password" name="pwd" ng-reflect-name="pwd" ng-reflect-type="password" ng-reflect-model="Hunter2-SECRET-abcdefghijklmno" value="Hunter2-SECRET-abcdefghijklmnop"></mat-form-field>
+    <app-pin ng-reflect-model="PIN-4711" data-testid="pin"><input type="Password" aria-label="Code"></app-pin>
+    <mat-slider><input type="range" ng-reflect-model="42" aria-valuetext="42 %" aria-label="Part"></mat-slider>
+    <textarea aria-label="Remarque">Remarque saisie</textarea>
+    <table><tr><td id="cell">Note <textarea aria-label="Note">Note saisie</textarea></td></tr></table>
+    <button type="submit">Se connecter</button></form>`;
+  const SECRETS = ["Hunter2", "PIN-4711"];
+  const TYPED = ["agent.dupont", "42", "Remarque saisie", "Note saisie"];
+
+  test("what repeats a password stays out of every target, whatever the mask", () => {
+    for (const selector of ["#user", "#pwd", "app-pin", "app-pin input", "button", "form"]) {
+      for (const maskValues of [false, true]) {
+        const shown = everything(render(LOGIN, selector), maskValues);
+        expect([selector, maskValues, SECRETS.filter((secret) => shown.includes(secret))]).toEqual([
+          selector,
+          maskValues,
+          [],
+        ]);
+      }
+    }
+  });
+
+  test("the echo keeps its name, masked, beside the bindings that name the field", () => {
+    const target = element.targetOf(render(LOGIN, "#pwd"), () => 1, false);
+    expect(target.description.openingTag).toBe(
+      `<input id="pwd" type="password" name="pwd" ng-reflect-name="pwd" ng-reflect-type="password" ng-reflect-model="${element.MASK}" value="${element.MASK}">`,
+    );
+    expect(element.contextBlock(render(LOGIN, "app-pin input"), false).html).toContain(
+      `<app-pin ng-reflect-model="${element.MASK}" data-testid="pin">`,
+    );
+  });
+
+  test("with the mask, no typed value is left: attributes, text area, block, locators and state", () => {
+    for (const selector of ["#user", "mat-slider input", "textarea", "#cell", "button"]) {
+      const shown = everything(render(LOGIN, selector), true);
+      expect([selector, TYPED.filter((typed) => shown.includes(typed))]).toEqual([selector, []]);
+    }
+    const area = element.targetOf(render(LOGIN, "textarea"), () => 1, true);
+    expect([area.description.text, area.state.text]).toEqual([element.MASK, element.MASK]);
+    expect(element.contextBlock(render(LOGIN, "button"), true).html).toContain(
+      `<input type="range" ng-reflect-model="${element.MASK}" aria-valuetext="${element.MASK}" aria-label="Part">`,
+    );
+  });
+
+  test("without the mask, a field other than a password keeps its echoes", () => {
+    const block = element.contextBlock(render(LOGIN, "button"), false).html;
+    expect(TYPED.filter((typed) => !block.includes(typed))).toEqual([]);
+    expect(element.targetOf(render(LOGIN, "#user"), () => 1, false).description.openingTag).toBe(
+      '<input id="user" name="user" ng-reflect-name="user" ng-reflect-model="agent.dupont">',
+    );
+  });
 
   test("gives a select its chosen text and a checkbox no value", () => {
     const select = renderAs(
@@ -230,7 +305,7 @@ describe("cleanedHtml and contextBlock", () => {
       `<form><script>alert(1)</script><style>p{}</style><input type="password" value="pw" style="color:red" onclick="x()"><svg><path d="M0 0"/></svg></form>`,
       "form",
     );
-    const html = element.cleanedHtml(form, null);
+    const html = element.cleanedHtml(form, null, false);
     expect(html).toBe(`<form><input type="password" value="${element.MASK}"><svg></svg></form>`);
   });
 
@@ -239,7 +314,7 @@ describe("cleanedHtml and contextBlock", () => {
       `<main><section><h2>Adresse</h2><label>Rue <input name="rue"></label><button type="submit">Enregistrer</button></section><p>${"x".repeat(3000)}</p></main>`,
       "button",
     );
-    const block = element.contextBlock(button);
+    const block = element.contextBlock(button, false);
     expect(block.container).toBe("<section>");
     expect(block.html).toContain(
       '<button type="submit" data-stepcapture-target="">Enregistrer</button>',
@@ -252,15 +327,15 @@ describe("cleanedHtml and contextBlock", () => {
       `<p><input name="rue" data-dashlane-rid="3caf" data-kwimpalastatus="alive" data-testid="rue"></p>`,
       "input",
     );
-    expect(descriptionOf(input).openingTag).toBe('<input name="rue" data-testid="rue">');
-    expect(element.contextBlock(input).html).toBe(
+    expect(descriptionOf(input, false).openingTag).toBe('<input name="rue" data-testid="rue">');
+    expect(element.contextBlock(input, false).html).toBe(
       '<p><input name="rue" data-testid="rue" data-stepcapture-target=""></p>',
     );
   });
 
   test("cuts an element that alone exceeds the limit", () => {
     const paragraph = render(`<p>${"y".repeat(element.BLOCK_LIMIT * 2)}</p>`, "p");
-    expect(element.contextBlock(paragraph).html.length).toBe(element.BLOCK_LIMIT + 1);
+    expect(element.contextBlock(paragraph, false).html.length).toBe(element.BLOCK_LIMIT + 1);
   });
 });
 

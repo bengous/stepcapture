@@ -181,7 +181,7 @@ function onChosen(pointing: Pointing, element: Element): void {
     copyCard(element, count, copyMasks ?? true).catch(failed);
     return;
   }
-  const { name, text, tag } = descriptionOf(element);
+  const { name, text, tag } = descriptionOf(element, maskValues);
   // oxlint-disable-next-line no-alert -- the page's own prompt is the one input that works on any site without injecting UI
   const note = globalThis.prompt(`Résultat attendu pour ${name || text.slice(0, 60) || tag} :`);
   if (note !== null && note.trim() !== "") {
