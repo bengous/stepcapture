@@ -3,7 +3,9 @@ import { cut, quoted } from "./describe.ts";
 /** A field's value as the step keeps it, masked or not; `null` for a field without one. */
 export type FieldValue = (field: Element) => string | null;
 
-export const CELL_LIMIT = 200;
+export type LeftOut = (element: Element) => boolean;
+
+export const SHOWN_TEXT_LIMIT = 200;
 const DROPPED = "script, style, noscript, template";
 const FIELDS = "input, select, textarea";
 const LABELLED_INPUTS: ReadonlySet<string> = new Set(["button", "submit", "reset"]);
@@ -36,9 +38,9 @@ function fieldText(field: Element, fieldValue: FieldValue | null): string {
 /**
  * The text a tester sees in `node`: hidden content left out, a line break or a block child read as a space. A field
  * gives what `fieldValue` keeps of it, a checkbox `[x]` or `[ ]`, a button input its label; with no `fieldValue`, as
- * for a header, a field gives nothing.
+ * for a header, a field gives nothing. What `leftOut` accepts gives nothing either.
  */
-function shownText(node: Node, fieldValue: FieldValue | null): string {
+function shownText(node: Node, fieldValue: FieldValue | null, leftOut: LeftOut | null): string {
   if (node.nodeType === Node.TEXT_NODE) {
     const parent = node.parentElement;
     return parent !== null && styleOf(parent)?.visibility === "hidden"
@@ -49,7 +51,8 @@ function shownText(node: Node, fieldValue: FieldValue | null): string {
     !(node instanceof Element) ||
     node.matches(DROPPED) ||
     node.hasAttribute("hidden") ||
-    node.getAttribute("aria-hidden") === "true"
+    node.getAttribute("aria-hidden") === "true" ||
+    (leftOut?.(node) ?? false)
   ) {
     return "";
   }
@@ -62,13 +65,17 @@ function shownText(node: Node, fieldValue: FieldValue | null): string {
   }
   const own = node.matches(FIELDS)
     ? fieldText(node, fieldValue)
-    : [...node.childNodes].map((child) => shownText(child, fieldValue)).join("");
+    : [...node.childNodes].map((child) => shownText(child, fieldValue, leftOut)).join("");
   const inline = style === null || style.display === "inline" || style.display === "contents";
   return inline ? own : ` ${own} `;
 }
 
-export function cellText(cell: Element, fieldValue: FieldValue | null): string {
-  return cut(quoted(shownText(cell, fieldValue)), CELL_LIMIT);
+export function shownTextOf(
+  element: Element,
+  fieldValue: FieldValue | null,
+  leftOut: LeftOut | null = null,
+): string {
+  return cut(quoted(shownText(element, fieldValue, leftOut)), SHOWN_TEXT_LIMIT);
 }
 
 export function captionOf(table: Element): string {

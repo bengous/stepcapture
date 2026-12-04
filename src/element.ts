@@ -1,3 +1,6 @@
+import { aroundOf } from "./around.ts";
+import { contextOf } from "./context.ts";
+import type { Context } from "./context.ts";
 import {
   attributesOf,
   descriptionOf,
@@ -9,8 +12,6 @@ import {
 import type { Description } from "./describe.ts";
 import { rankXPaths, xpathCandidates } from "./locators.ts";
 import type { CountXPath, LabelMode, LocatorFacts, RankedXPath, Scope } from "./locators.ts";
-import { tableContextOf } from "./table.ts";
-import type { TableContext } from "./table.ts";
 
 export interface Block {
   readonly container: string;
@@ -25,13 +26,11 @@ export interface ElementState {
   readonly visible: boolean;
 }
 
-export type Context = TableContext;
-
 export interface Target {
   readonly description: Description;
   readonly xpaths: readonly RankedXPath[];
   readonly block: Block;
-  readonly context: Context | null;
+  readonly context: readonly Context[];
   readonly state: ElementState;
 }
 
@@ -124,6 +123,19 @@ function labelModeOf(element: Element): LabelMode | null {
   return label.htmlFor !== "" && element.id !== "" ? "for" : "sibling";
 }
 
+/** Never the text of an element inside it: a combobox's is its value. */
+function labelledByOf(element: Element): LocatorFacts["labelledBy"] {
+  for (const id of (element.getAttribute("aria-labelledby") ?? "").trim().split(/\s+/u)) {
+    // oxlint-disable-next-line unicorn/prefer-query-selector -- an id is not always a CSS identifier (`1st`).
+    const one = id === "" ? null : element.ownerDocument.getElementById(id);
+    const text = one === null || element.contains(one) ? "" : quoted(one.textContent);
+    if (one !== null && text !== "" && text.length <= ATTRIBUTE_LIMIT) {
+      return { tag: one.localName, text };
+    }
+  }
+  return null;
+}
+
 export function locatorFacts(element: Element, description: Description): LocatorFacts {
   return {
     tag: element.localName,
@@ -131,9 +143,11 @@ export function locatorFacts(element: Element, description: Description): Locato
     role: description.role,
     label: description.label,
     labelMode: labelModeOf(element),
+    labelledBy: labelledByOf(element),
     text: quoted(element.textContent),
     leaf: element.childElementCount === 0,
     scope: scopeOf(element),
+    around: aroundOf(element),
     path: absolutePath(element),
   };
 }
@@ -224,7 +238,7 @@ export function targetOf(element: Element, count: CountXPath, maskValues: boolea
     description,
     xpaths: rankXPaths(xpathCandidates(locatorFacts(element, description)), count),
     block: contextBlock(element),
-    context: tableContextOf(element, (field) => valueOf(field, maskValues)),
+    context: contextOf(element, (field) => valueOf(field, maskValues)),
     state: stateOf(element, maskValues),
   };
 }

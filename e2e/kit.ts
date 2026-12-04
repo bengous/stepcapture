@@ -8,6 +8,8 @@ import { chromium } from "playwright";
 import type { BrowserContext, Worker } from "playwright";
 import { z } from "zod";
 
+import { DOSSIER } from "./material-app.ts";
+
 const BrowserVersion = z.object({ webSocketDebuggerUrl: z.string() });
 const Targets = z.array(z.object({ url: z.string(), webSocketDebuggerUrl: z.string().optional() }));
 const DevtoolsReply = z.object({
@@ -95,12 +97,33 @@ const CONTROLS = `<!doctype html><html lang="fr"><head><title>Contrôles</title>
 <script>document.querySelector('#remove').addEventListener('click', () => { if (confirm('Supprimer ?')) { document.querySelector('#out').textContent = 'Supprimé'; } });</script>
 </body></html>`;
 
+// A web component whose open shadow root holds a list and a popup listbox with its trigger, inside a dialog of the page.
+const SHADOW = `<!doctype html><html lang="fr"><head><title>Réglages</title>${STYLE}</head><body>
+<main><div class="card" role="dialog" aria-label="Réglages"><app-preferences></app-preferences></div></main>
+<script>
+customElements.define('app-preferences', class extends HTMLElement {
+  connectedCallback() {
+    const root = this.attachShadow({ mode: 'open' });
+    root.innerHTML = '<ul aria-label="Favoris"><li>Rapport annuel <button>Ouvrir</button></li><li>Budget <button>Ouvrir</button></li></ul>'
+      + '<button id="lang" aria-haspopup="listbox" aria-controls="langs" aria-expanded="false">Langue</button>'
+      + '<div role="listbox" id="langs" hidden><div role="option">Français</div><div role="option">Deutsch</div></div>';
+    const trigger = root.querySelector('#lang');
+    const panel = root.querySelector('#langs');
+    trigger.addEventListener('click', () => { panel.hidden = false; trigger.setAttribute('aria-expanded', 'true'); });
+    panel.addEventListener('click', () => { panel.hidden = true; trigger.setAttribute('aria-expanded', 'false'); });
+  }
+});
+</script>
+</body></html>`;
+
 const PAGES: ReadonlyMap<string, string> = new Map([
   ["/form", FORM],
   ["/frame", FRAME],
   ["/done", DONE],
   ["/late", LATE],
   ["/controls", CONTROLS],
+  ["/dossier", DOSSIER],
+  ["/shadow", SHADOW],
 ]);
 
 const EXTENSION = join(import.meta.dir, "../dist");

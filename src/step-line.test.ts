@@ -5,6 +5,7 @@ import { stepLine } from "./step-line.ts";
 
 type ElementStep = Extract<Step, { readonly target: object }>;
 type Context = ElementStep["target"]["context"];
+type One = Context[number];
 
 function element(
   kind: ElementStep["kind"],
@@ -16,7 +17,7 @@ function element(
     value = null,
     checked = null,
     note = "",
-    context = null,
+    context = [],
   }: {
     readonly name?: string;
     readonly label?: string;
@@ -51,6 +52,14 @@ const row = (index: number, of: number | null) => ({ index, of, cells: [] });
 
 const detail = (context: Context): string =>
   stepLine(element("click", { name: "x", role: "button", context })).detail;
+
+const list = (name: string, owner: string | null, of: number | null): One => ({
+  kind: "list",
+  role: "listbox",
+  name,
+  owner: owner === null ? null : { role: "combobox", name: owner },
+  item: { index: 2, of, text: "Genève" },
+});
 
 describe("stepLine", () => {
   test("a navigation shows its path and the page title", () => {
@@ -95,12 +104,14 @@ describe("stepLine", () => {
   });
 
   test("an expect inside a table gives its row, its column and the tester's words", () => {
-    const context: Context = {
-      kind: "table",
-      caption: "Dossiers en cours",
-      column: { index: 3, header: "Statut" },
-      row: row(2, 3),
-    };
+    const context: Context = [
+      {
+        kind: "table",
+        caption: "Dossiers en cours",
+        column: { index: 3, header: "Statut" },
+        row: row(2, 3),
+      },
+    ];
     expect(
       stepLine(
         element("expect", {
@@ -120,12 +131,7 @@ describe("stepLine", () => {
     const table = (
       column: { index: number; header: string },
       at: ReturnType<typeof row> | null,
-    ): Context => ({
-      kind: "table",
-      caption: "",
-      column,
-      row: at,
-    });
+    ): Context => [{ kind: "table", caption: "", column, row: at }];
     expect(detail(table({ index: 1, header: "" }, row(41, null)))).toBe(
       "button · ligne 41, colonne 1",
     );
@@ -135,6 +141,40 @@ describe("stepLine", () => {
     expect(detail(table({ index: 2, header: `Très ${"long ".repeat(20)}` }, row(1, 1)))).toMatch(
       /^button · ligne 1, colonne Très long .{40,}…$/u,
     );
+  });
+
+  test("one place only: the table cell, else the innermost list item or group, else the dialog, never a form", () => {
+    const dialog: One = { kind: "dialog", role: "dialog", name: "Nouveau dossier", heading: "" };
+    const form: One = { kind: "form", name: "Coordonnées", heading: "" };
+    expect(detail([dialog, form, list("Canton", "Canton", 3)])).toBe("button · Canton 2/3");
+    expect(detail([list("", "Actions", null)])).toBe("button · Actions n° 2");
+    expect(detail([list("", null, 7)])).toBe("button · élément 2/7");
+    expect(
+      detail([
+        { kind: "dialog", role: "alertdialog", name: "", heading: "Supprimer ?" },
+        { kind: "group", role: "radiogroup", name: "Type de contrat" },
+      ]),
+    ).toBe("button · Type de contrat");
+    expect(detail([dialog, form])).toBe("button · Nouveau dossier");
+    expect(
+      detail([{ kind: "dialog", role: "alertdialog", name: "", heading: "Supprimer ?" }]),
+    ).toBe("button · Supprimer ?");
+    expect(detail([{ kind: "dialog", role: "dialog", name: "", heading: "" }, form])).toBe(
+      "button · dialogue",
+    );
+    expect(detail([form])).toBe("button");
+    const cell: One = {
+      kind: "table",
+      caption: "",
+      column: { index: 3, header: "Actions" },
+      row: row(1, 2),
+    };
+    expect(
+      detail([dialog, cell, { kind: "group", role: "group", name: "Décision" }, list("", null, 2)]),
+    ).toBe("button · ligne 1, colonne Actions");
+    expect(
+      detail([{ kind: "dialog", role: "dialog", name: `Très ${"long ".repeat(20)}`, heading: "" }]),
+    ).toBe(`button · Très ${"long ".repeat(5)}…`);
   });
 
   test("a target with no name falls back to its label, its text, then its tag", () => {

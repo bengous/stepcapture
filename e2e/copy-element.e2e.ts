@@ -608,7 +608,7 @@ try {
     },
     xpaths: [],
     block: { container: "<p>", html: "<p></p>" },
-    context: null,
+    context: [],
     state: { text: "", value: null, checked: null, disabled: false, visible: true },
   };
   const card = { url: origin, title: "", target };

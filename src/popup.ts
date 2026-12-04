@@ -109,7 +109,7 @@ function renderUnreadable(error: unknown): void {
   }
   empty.hidden = true;
   steps.replaceChildren();
-  errorLine.textContent = `Cet enregistrement ne se lit plus ; Effacer le supprime. ${messageOf(error)}`;
+  errorLine.textContent = `Cet enregistrement vient d'une version précédente de Stepcapture, ou il est abîmé : vous ne pouvez que l'effacer (Effacer). ${messageOf(error)}`;
 }
 
 async function refresh(): Promise<void> {

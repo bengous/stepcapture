@@ -9,9 +9,11 @@ const BASE: LocatorFacts = {
   role: "textbox",
   label: "",
   labelMode: null,
+  labelledBy: null,
   text: "",
   leaf: true,
   scope: null,
+  around: [],
   path: "/html/body/form/input[2]",
 };
 
@@ -133,6 +135,58 @@ describe("xpathCandidates under a heading", () => {
     expect(xpaths).toContain(
       "//div[./h6[normalize-space()='Personal Details']]//button[normalize-space()='Save']",
     );
+  });
+
+  test("scopes them again under the list item's text and the dialog's title", () => {
+    const xpaths = xpathCandidates({
+      ...BASE,
+      tag: "button",
+      role: "button",
+      text: "Supprimer",
+      around: [
+        { tag: "li", role: null, by: "contains", text: "contrat.pdf" },
+        { tag: "mat-dialog-container", role: "dialog", by: "holds", text: "Pièces jointes" },
+        { tag: "div", role: "alertdialog", by: "aria-label", text: "Confirmer" },
+      ],
+    }).map(({ xpath }) => xpath);
+    expect(xpaths).toContain(
+      "//li[contains(normalize-space(), 'contrat.pdf')]//button[normalize-space()='Supprimer']",
+    );
+    expect(xpaths).toContain(
+      "//*[@role='dialog'][.//*[normalize-space()='Pièces jointes']]//button[normalize-space()='Supprimer']",
+    );
+    expect(xpaths).toContain(
+      "//*[@role='alertdialog'][@aria-label='Confirmer']//button[normalize-space()='Supprimer']",
+    );
+  });
+});
+
+describe("xpathCandidates through aria-labelledby", () => {
+  test("finds a combobox by the text of the element its aria-labelledby names", () => {
+    const xpaths = xpathCandidates({
+      ...BASE,
+      tag: "mat-select",
+      role: "combobox",
+      attributes: [["aria-labelledby", "mat-mdc-form-field-label-2 mat-select-value-3"]],
+      labelledBy: { tag: "label", text: "Canton" },
+    });
+    expect(xpaths[0]).toEqual({
+      xpath:
+        "//mat-select[contains(concat(' ', normalize-space(@aria-labelledby), ' '), concat(' ', //label[@id][normalize-space()='Canton']/@id, ' '))]",
+      basis: "label",
+    });
+  });
+
+  test("prefers a native label to aria-labelledby", () => {
+    const xpaths = xpathCandidates({
+      ...BASE,
+      label: "Nom",
+      labelMode: "wrapped",
+      labelledBy: { tag: "label", text: "Nom" },
+    }).filter(({ basis }) => basis === "label");
+    expect(xpaths).toEqual([
+      { xpath: "//label[contains(normalize-space(), 'Nom')]//input", basis: "label" },
+    ]);
   });
 });
 

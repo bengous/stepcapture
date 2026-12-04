@@ -50,8 +50,27 @@ export const TargetSchema = z.object({
   description: DescriptionSchema,
   xpaths: z.array(RankedXPathSchema),
   block: z.object({ container: z.string(), html: z.string() }),
-  context: z
-    .discriminatedUnion("kind", [
+  context: z.array(
+    z.discriminatedUnion("kind", [
+      z.object({
+        kind: z.literal("dialog"),
+        role: z.enum(["dialog", "alertdialog"]),
+        name: z.string(),
+        heading: z.string(),
+      }),
+      z.object({ kind: z.literal("form"), name: z.string(), heading: z.string() }),
+      z.object({
+        kind: z.literal("group"),
+        role: z.enum(["group", "radiogroup"]),
+        name: z.string(),
+      }),
+      z.object({
+        kind: z.literal("list"),
+        role: z.enum(["list", "listbox", "menu", "menubar", "tree", "tablist"]),
+        name: z.string(),
+        owner: z.object({ role: z.string(), name: z.string() }).nullable(),
+        item: z.object({ index: z.number(), of: z.number().nullable(), text: z.string() }),
+      }),
       z.object({
         kind: z.literal("table"),
         caption: z.string(),
@@ -64,8 +83,8 @@ export const TargetSchema = z.object({
           })
           .nullable(),
       }),
-    ])
-    .nullable(),
+    ]),
+  ),
   state: z.object({
     text: z.string(),
     value: z.string().nullable(),

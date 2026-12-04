@@ -106,6 +106,17 @@ const NAMED_BY_CONTENT: ReadonlySet<string> = new Set([
   "treeitem",
 ]);
 
+// The text inside these is their value, never their name, even when they name themselves by it: Angular Material's
+// select is labelled by its form field's label and by the element that shows the chosen option.
+const VALUE_ROLES: ReadonlySet<string> = new Set([
+  "combobox",
+  "listbox",
+  "searchbox",
+  "slider",
+  "spinbutton",
+  "textbox",
+]);
+
 const CAPTIONS: ReadonlyMap<string, string> = new Map([
   ["fieldset", "legend"],
   ["figure", "figcaption"],
@@ -272,7 +283,7 @@ function sourcesOf(element: Element, role: string): NameSources {
     .flatMap((id) => {
       // oxlint-disable-next-line unicorn/prefer-query-selector -- an id is not always a CSS identifier (`1st`).
       const one = id === "" ? null : element.ownerDocument.getElementById(id);
-      return one === null ? [] : [textOf(one)];
+      return one === null || (VALUE_ROLES.has(role) && element.contains(one)) ? [] : [textOf(one)];
     });
   return {
     ariaLabelledBy: labelling.join(" "),
@@ -284,7 +295,7 @@ function sourcesOf(element: Element, role: string): NameSources {
   };
 }
 
-function nameOf(element: Element, role: string): string {
+export function nameOf(element: Element, role: string): string {
   return nameFrom(role, sourcesOf(element, role));
 }
 

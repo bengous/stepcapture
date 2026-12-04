@@ -63,11 +63,16 @@ function valueLines(kind: ElementStepKind, { state }: StepTarget): string[] {
   return [];
 }
 
-function contextLines({ context }: StepTarget): string[] {
-  if (context === null) {
-    return [];
+type Context = StepTarget["context"][number];
+
+const titled = (name: string, heading: string): string => {
+  if (name !== "") {
+    return ` "${name}"`;
   }
-  const { caption, column, row } = context;
+  return heading === "" ? "" : ` with heading "${heading}"`;
+};
+
+function tableLines({ caption, column, row }: Extract<Context, { kind: "table" }>): string[] {
   const table = caption === "" ? "in table" : `in table "${caption}"`;
   const columnText =
     column.header === "" ? `column ${String(column.index)}` : `column "${column.header}"`;
@@ -83,6 +88,37 @@ function contextLines({ context }: StepTarget): string[] {
   ];
 }
 
+function listLines({ role, name, owner, item }: Extract<Context, { kind: "list" }>): string[] {
+  const opener =
+    owner === null
+      ? ""
+      : ` opened from ${owner.role || "element"}${owner.name === "" ? "" : ` "${owner.name}"`}`;
+  const position = `item ${String(item.index)}${item.of === null ? "" : ` of ${String(item.of)}`}`;
+  return [
+    `- in ${role}${name === "" ? "" : ` "${name}"`}${opener}, ${position}`,
+    ...(item.text === "" ? [] : [`  - item: ${item.text}`]),
+  ];
+}
+
+function contextLines(context: Context): string[] {
+  switch (context.kind) {
+    case "dialog":
+      return [`- in ${context.role}${titled(context.name, context.heading)}`];
+    case "form":
+      return [`- in form${titled(context.name, context.heading)}`];
+    case "group":
+      return [`- in ${context.role} "${context.name}"`];
+    case "list":
+      return listLines(context);
+    case "table":
+      return tableLines(context);
+    default: {
+      const unknown: never = context;
+      throw new Error(`Unknown context: ${JSON.stringify(unknown)}`);
+    }
+  }
+}
+
 function targetLines(kind: ElementStepKind, target: StepTarget): string[] {
   const { description, xpaths } = target;
   const facts = [
@@ -94,7 +130,7 @@ function targetLines(kind: ElementStepKind, target: StepTarget): string[] {
   return [
     `- target: ${facts.join(" · ")}`,
     `- tag: \`${description.openingTag}\``,
-    ...contextLines(target),
+    ...target.context.flatMap((context) => contextLines(context)),
     ...valueLines(kind, target),
     "- xpath candidates (matches on the page at capture time):",
     ...xpaths.map(({ xpath, matches, basis }) => `  - \`${xpath}\` (${String(matches)}, ${basis})`),

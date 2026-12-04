@@ -289,46 +289,58 @@ try {
   check(
     "a click in a table cell keeps its caption, column header and row values, not hidden text, not the footer",
     JSON.stringify(tableContext) ===
-      JSON.stringify({
-        kind: "table",
-        caption: "Dossiers en cours",
-        column: { index: 3, header: "Statut" },
-        row: {
-          index: 2,
-          of: 3,
-          cells: [
-            { header: "N°", text: "2024-118" },
-            { header: "Demandeur", text: "Martin" },
-            { header: "Statut", text: "En attente" },
-            { header: "Actions", text: "Voir" },
-            { header: "Actions", text: "Archiver" },
-          ],
+      JSON.stringify([
+        {
+          kind: "table",
+          caption: "Dossiers en cours",
+          column: { index: 3, header: "Statut" },
+          row: {
+            index: 2,
+            of: 3,
+            cells: [
+              { header: "N°", text: "2024-118" },
+              { header: "Demandeur", text: "Martin" },
+              { header: "Statut", text: "En attente" },
+              { header: "Actions", text: "Voir" },
+              { header: "Actions", text: "Archiver" },
+            ],
+          },
         },
-      }),
+      ]),
     JSON.stringify(tableContext),
   );
   const gridContext = nthStep(recorded, "click", 3)?.target?.context;
   check(
     "a click in a virtualised ARIA grid keeps its true row, column and header",
     JSON.stringify(gridContext) ===
-      JSON.stringify({
-        kind: "table",
-        caption: "Archives",
-        column: { index: 4, header: "Statut" },
-        row: {
-          index: 56,
-          of: 200,
-          cells: [
-            { header: "N°", text: "2023-056" },
-            { header: "Statut", text: "Archivé" },
-          ],
+      JSON.stringify([
+        {
+          kind: "table",
+          caption: "Archives",
+          column: { index: 4, header: "Statut" },
+          row: {
+            index: 56,
+            of: 200,
+            cells: [
+              { header: "N°", text: "2023-056" },
+              { header: "Statut", text: "Archivé" },
+            ],
+          },
         },
-      }),
+      ]),
     JSON.stringify(gridContext),
   );
+  const saveContext = nthStep(recorded, "click", 1)?.target?.context;
   check(
-    "a click outside a table has no context",
-    nthStep(recorded, "click", 1)?.target?.context === null,
+    "a click in a form without a name keeps the heading just before the form",
+    JSON.stringify(saveContext) ===
+      JSON.stringify([{ kind: "form", name: "", heading: "Informations personnelles" }]),
+    JSON.stringify(saveContext),
+  );
+  check(
+    "a click in no structure has no context",
+    nthStep(recorded, "click", 0)?.target?.context.length === 0,
+    JSON.stringify(nthStep(recorded, "click", 0)?.target?.context),
   );
   check(
     "every step has a screenshot",
@@ -713,16 +725,27 @@ try {
     await Bun.sleep(200);
   }
 
-  const unreadable = { ...recorded, recording: false, endedAt: recorded?.startedAt ?? "" };
+  // A recording stored by 0.7.0: its `context` was a table or null, before it became the list of structures around.
+  const earlier = {
+    ...recorded,
+    recording: false,
+    endedAt: recorded?.startedAt ?? "",
+    steps: (recorded?.steps ?? []).map((step) =>
+      step.target === null ? step : { ...step, target: { ...step.target, context: null } },
+    ),
+  };
   await worker.evaluate(async (stored) => {
-    await chrome.storage.local.set({ session: { ...stored, steps: [{ kind: "click" }] } });
-  }, unreadable);
+    await chrome.storage.local.set({ session: stored });
+  }, earlier);
   await app.bringToFront();
   await popup.open();
   await popup.waitText("#summary", (text) => text === "Enregistrement illisible");
+  const unreadableError = String(await popup.run(`document.querySelector('#error').textContent`));
   check(
-    "a stored recording that no longer reads shows its error and offers only Effacer",
-    (await popup.run(`document.querySelector('#error').textContent`)) !== "" &&
+    "a recording from an earlier version says so and offers only Effacer",
+    unreadableError.startsWith(
+      "Cet enregistrement vient d'une version précédente de Stepcapture, ou il est abîmé",
+    ) &&
       (await popup.visible("#clear")) &&
       !(await popup.visible("#start-form")) &&
       !(await popup.visible("#export")),
