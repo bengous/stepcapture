@@ -165,6 +165,13 @@ describe("valueOf", () => {
     expect(element.valueOf(text, true)).toBe(element.MASK);
   });
 
+  test("a password the page wrote in the value attribute stays out of the target", () => {
+    const password = render('<input type="password" value="secret">', "input");
+    const target = element.targetOf(password, () => 1, false);
+    expect(JSON.stringify(target)).not.toContain("secret");
+    expect(target.description.openingTag).toBe(`<input type="password" value="${element.MASK}">`);
+  });
+
   test("gives a select its chosen text and a checkbox no value", () => {
     const select = renderAs(
       '<select><option value="1">Vaud</option><option value="2">Genève</option></select>',

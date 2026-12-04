@@ -1,4 +1,11 @@
-import { attributesOf, descriptionOf, isInjected, quoted } from "./describe.ts";
+import {
+  attributesOf,
+  descriptionOf,
+  isInjected,
+  isPasswordInput,
+  MASK,
+  quoted,
+} from "./describe.ts";
 import type { Description } from "./describe.ts";
 import { rankXPaths, xpathCandidates } from "./locators.ts";
 import type { CountXPath, LabelMode, LocatorFacts, RankedXPath, Scope } from "./locators.ts";
@@ -29,7 +36,7 @@ export interface Target {
 }
 
 export const BLOCK_LIMIT = 2000;
-export const MASK = "••••";
+export { MASK } from "./describe.ts";
 const ATTRIBUTE_LIMIT = 80;
 const SCOPE_DEPTH = 6;
 const DROPPED = "script, style, noscript, template, link, meta";
@@ -152,11 +159,7 @@ function cleanAttributes(node: Element): void {
   for (const { name, value } of Array.from(node.attributes)) {
     if (name === "style" || name.startsWith("on") || isInjected(name)) {
       node.removeAttribute(name);
-    } else if (
-      name === "value" &&
-      node.localName === "input" &&
-      node.getAttribute("type") === "password"
-    ) {
+    } else if (name === "value" && isPasswordInput(node.localName, attributesOf(node))) {
       node.setAttribute(name, MASK);
     } else if (value.length > ATTRIBUTE_LIMIT) {
       node.setAttribute(name, `${value.slice(0, ATTRIBUTE_LIMIT)}…`);
