@@ -1,8 +1,9 @@
+import { positiveInteger } from "./attribute.ts";
 import { cut } from "./describe.ts";
-import { CELL_LIMIT, captionOf, cellText } from "./table-text.ts";
-import type { FieldValue } from "./table-text.ts";
+import { SHOWN_TEXT_LIMIT, captionOf, shownTextOf } from "./shown-text.ts";
+import type { FieldValue } from "./shown-text.ts";
 
-export type { FieldValue } from "./table-text.ts";
+export type { FieldValue } from "./shown-text.ts";
 
 export interface TableCell {
   readonly header: string;
@@ -79,15 +80,6 @@ function rowsOf(table: Element): readonly Element[] {
   return [...table.querySelectorAll(ROWS)].filter(
     (row) => isStructural(row) && nearest(row.parentElement, TABLES, table) === null,
   );
-}
-
-function positiveInteger(element: Element, name: string): number | null {
-  const value = element.getAttribute(name)?.trim() ?? "";
-  if (!/^\d+$/u.test(value)) {
-    return null;
-  }
-  const count = Number.parseInt(value, 10);
-  return count >= 1 ? count : null;
 }
 
 function columnSpan(cell: Element): number {
@@ -179,7 +171,7 @@ function isFilterRow(
     !parent.matches("thead, tbody, tfoot") &&
     siblings.some((sibling) => headers.has(sibling)) &&
     siblings.every((sibling) => sibling === row || headers.has(sibling)) &&
-    cells.every((cell) => cellText(cell, null) === "")
+    cells.every((cell) => shownTextOf(cell, null) === "")
   );
 }
 
@@ -292,7 +284,7 @@ function headersOf(
   const headers = new Map<number, string>();
   for (const header of visual.filter(({ kind }) => kind === "header")) {
     for (const { cell, column, span } of placedIn(header)) {
-      const text = cellText(cell, null);
+      const text = shownTextOf(cell, null);
       if (text !== "") {
         for (let covered = column; covered < column + span; covered += 1) {
           headers.set(covered, text);
@@ -301,6 +293,12 @@ function headersOf(
     }
   }
   return headers;
+}
+
+/** The table whose cell holds `element`, the one `tableContextOf` describes; `null` outside a table cell. */
+export function tableAround(element: Element): Element | null {
+  const row = nearest(nearest(element, CELLS, null)?.parentElement ?? null, ROWS, null);
+  return nearest(row?.parentElement ?? null, TABLES, null);
 }
 
 /**
@@ -340,7 +338,7 @@ export function tableContextOf(element: Element, fieldValue: FieldValue): TableC
   }
   return {
     kind: "table",
-    caption: cut(captionOf(table), CELL_LIMIT),
+    caption: cut(captionOf(table), SHOWN_TEXT_LIMIT),
     column: { index: column, header: headers.get(column) ?? "" },
     row:
       position === null
@@ -349,7 +347,7 @@ export function tableContextOf(element: Element, fieldValue: FieldValue): TableC
             ...position,
             cells: targetCells.map((at) => ({
               header: headers.get(at.column) ?? "",
-              text: cellText(at.cell, fieldValue),
+              text: shownTextOf(at.cell, fieldValue),
             })),
           },
   };

@@ -3,7 +3,7 @@ import { cut, quoted } from "./describe.ts";
 /** A field's value as the step keeps it, masked or not; `null` for a field without one. */
 export type FieldValue = (field: Element) => string | null;
 
-export const CELL_LIMIT = 200;
+export const SHOWN_TEXT_LIMIT = 200;
 const DROPPED = "script, style, noscript, template";
 const FIELDS = "input, select, textarea";
 const LABELLED_INPUTS: ReadonlySet<string> = new Set(["button", "submit", "reset"]);
@@ -67,8 +67,8 @@ function shownText(node: Node, fieldValue: FieldValue | null): string {
   return inline ? own : ` ${own} `;
 }
 
-export function cellText(cell: Element, fieldValue: FieldValue | null): string {
-  return cut(quoted(shownText(cell, fieldValue)), CELL_LIMIT);
+export function shownTextOf(cell: Element, fieldValue: FieldValue | null): string {
+  return cut(quoted(shownText(cell, fieldValue)), SHOWN_TEXT_LIMIT);
 }
 
 export function captionOf(table: Element): string {

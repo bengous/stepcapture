@@ -4,6 +4,7 @@ import { pathOf } from "./report.ts";
 import type { Step } from "./session.ts";
 
 const CUT = 60;
+const SHORT = 30;
 
 export interface StepLine {
   readonly what: string;
@@ -12,14 +13,51 @@ export interface StepLine {
 
 const cut = (text: string): string => cutTo(quoted(text), CUT);
 
+type Context = Extract<Step, { readonly target: object }>["target"]["context"][number];
+
+const short = (text: string): string => cutTo(quoted(text), SHORT);
+
+function placeText(context: Context): string {
+  switch (context.kind) {
+    case "table": {
+      const { column, row } = context;
+      const columnText =
+        column.header === "" ? `colonne ${String(column.index)}` : `colonne ${cut(column.header)}`;
+      return row === null ? `en-tête, ${columnText}` : `ligne ${String(row.index)}, ${columnText}`;
+    }
+    case "list": {
+      const { item, name, owner } = context;
+      const list = name || (owner?.name ?? "");
+      const position =
+        item.of === null ? `n° ${String(item.index)}` : `${String(item.index)}/${String(item.of)}`;
+      return `${list === "" ? "élément" : short(list)} ${position}`;
+    }
+    case "group":
+      return short(context.name);
+    case "dialog":
+      return short(context.name || context.heading) || "dialogue";
+    case "form":
+      return "";
+    default: {
+      const unknown: never = context;
+      throw new Error(`Unknown context: ${JSON.stringify(unknown)}`);
+    }
+  }
+}
+
+/**
+ * One place, so that the line stays one line: the innermost table cell, list item or group, else the dialog. A form
+ * is the page the tester sees.
+ */
 function placeOf(step: Step): string {
-  if (step.kind === "navigate" || step.target.context === null) {
+  if (step.kind === "navigate") {
     return "";
   }
-  const { column, row } = step.target.context;
-  const columnText =
-    column.header === "" ? `colonne ${String(column.index)}` : `colonne ${cut(column.header)}`;
-  return row === null ? `en-tête, ${columnText}` : `ligne ${String(row.index)}, ${columnText}`;
+  const { context } = step.target;
+  const place =
+    context.findLast(({ kind }) => kind !== "dialog" && kind !== "form") ??
+    context.findLast(({ kind }) => kind === "dialog");
+  return place === undefined ? "" : placeText(place);
 }
 
 function valueOf(step: Step): string {

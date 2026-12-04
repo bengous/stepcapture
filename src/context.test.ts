@@ -1,0 +1,271 @@
+import { afterAll, beforeAll, describe, expect, test } from "bun:test";
+
+import { Window } from "happy-dom";
+
+const window = new Window();
+
+let contexts: typeof import("./context.ts");
+
+beforeAll(async () => {
+  // The walk tests instances against the page's DOM classes, which happy-dom exposes only on its window.
+  Object.assign(globalThis, {
+    document: window.document,
+    Node: window.Node,
+    Element: window.Element,
+    HTMLElement: window.HTMLElement,
+    HTMLInputElement: window.HTMLInputElement,
+    HTMLSelectElement: window.HTMLSelectElement,
+    HTMLTextAreaElement: window.HTMLTextAreaElement,
+    HTMLButtonElement: window.HTMLButtonElement,
+    HTMLImageElement: window.HTMLImageElement,
+    HTMLAreaElement: window.HTMLAreaElement,
+    HTMLTableElement: window.HTMLTableElement,
+  });
+  contexts = await import("./context.ts");
+});
+afterAll(() => window.happyDOM.close());
+
+const masked = (field: Element): string | null =>
+  field instanceof HTMLInputElement ? "••••" : null;
+
+function contextAt(html: string, selector = "#t") {
+  document.body.innerHTML = html;
+  const found = document.querySelector(selector);
+  if (found === null) {
+    throw new Error(`No ${selector}`);
+  }
+  return contexts.contextOf(found, masked);
+}
+
+describe("dialogs", () => {
+  test("an Angular Material dialog gives its title by aria-labelledby", () => {
+    expect(
+      contextAt(`<div class="cdk-overlay-container"><div class="cdk-global-overlay-wrapper"><div class="cdk-overlay-pane">
+        <mat-dialog-container role="dialog" aria-modal="true" aria-labelledby="mat-mdc-dialog-title-0">
+        <h2 id="mat-mdc-dialog-title-0" mat-dialog-title>Supprimer le dossier</h2>
+        <mat-dialog-actions><button>Annuler</button><button id="t">Confirmer</button></mat-dialog-actions>
+        </mat-dialog-container></div></div></div>`),
+    ).toEqual([{ kind: "dialog", role: "dialog", name: "Supprimer le dossier", heading: "" }]);
+  });
+
+  test("a dialog without a name gives its first heading; an alertdialog and aria-modal count", () => {
+    expect(
+      contextAt(`<dialog open><p>x</p><h3>Confirmer ?</h3><button id="t">Oui</button></dialog>`),
+    ).toEqual([{ kind: "dialog", role: "dialog", name: "", heading: "Confirmer ?" }]);
+    expect(
+      contextAt(`<div role="alertdialog" aria-label="Erreur"><button id="t">OK</button></div>`),
+    ).toEqual([{ kind: "dialog", role: "alertdialog", name: "Erreur", heading: "" }]);
+    expect(contextAt(`<div aria-modal="true"><button id="t">OK</button></div>`)).toEqual([
+      { kind: "dialog", role: "dialog", name: "", heading: "" },
+    ]);
+  });
+
+  test("the target itself is never its own dialog, form or group", () => {
+    expect(contextAt(`<div role="dialog" id="t" aria-label="D">x</div>`)).toEqual([]);
+    expect(contextAt(`<form id="t" aria-label="F"><input></form>`)).toEqual([]);
+  });
+});
+
+describe("forms and groups", () => {
+  test("a form gives its accessible name, else the heading just before it", () => {
+    expect(contextAt(`<form aria-label="Recherche"><input id="t"></form>`)).toEqual([
+      { kind: "form", name: "Recherche", heading: "" },
+    ]);
+    expect(
+      contextAt(
+        `<div class="card"><h6>Informations personnelles</h6><p>Aide</p><form><div><input id="t"></div></form></div>`,
+      ),
+    ).toEqual([{ kind: "form", name: "", heading: "Informations personnelles" }]);
+  });
+
+  test("an unnamed form with no heading near it is left out", () => {
+    expect(
+      contextAt(`<h1>Loin</h1><p>1</p><p>2</p><p>3</p><p>4</p><form><input id="t"></form>`),
+    ).toEqual([]);
+  });
+
+  test("a radio says its group's question, a fieldset its legend", () => {
+    expect(
+      contextAt(`<form aria-labelledby="f"><h2 id="f">Contrat</h2>
+        <fieldset><legend>Taux</legend><input type="checkbox" id="x"></fieldset>
+        <span id="lbl">Type de contrat</span>
+        <mat-radio-group role="radiogroup" aria-labelledby="lbl"><mat-radio-button><label for="t">CDI</label>
+        <input type="radio" id="t" name="mat-radio-group-0"></mat-radio-button></mat-radio-group></form>`),
+    ).toEqual([
+      { kind: "form", name: "Contrat", heading: "" },
+      { kind: "group", role: "radiogroup", name: "Type de contrat" },
+    ]);
+    expect(contextAt(document.body.innerHTML, "#x")).toEqual([
+      { kind: "form", name: "Contrat", heading: "" },
+      { kind: "group", role: "group", name: "Taux" },
+    ]);
+  });
+
+  test("an unnamed group is left out, and a fieldset that names its form is said once", () => {
+    expect(contextAt(`<div role="group"><input id="t"></div>`)).toEqual([]);
+    expect(
+      contextAt(`<form><fieldset><legend>Adresse</legend><input id="t"></fieldset></form>`),
+    ).toEqual([{ kind: "form", name: "", heading: "Adresse" }]);
+  });
+});
+
+const virtualised = `<div role="listbox" aria-label="Communes"><div role="option" aria-posinset="40" SIZE>x</div>
+  <div role="option" aria-posinset="41" SIZE id="t">Lausanne</div></div>`;
+const virtualisedAt = (size: string) => contextAt(virtualised.replaceAll("SIZE", size))[0];
+
+describe("lists", () => {
+  test("a button inside a list item gives the list, the item's position and its text", () => {
+    expect(
+      contextAt(`<h3 id="pj">Pièces jointes</h3><ul aria-labelledby="pj"><li>a.pdf <button>Supprimer</button></li>
+        <li>contrat.pdf <button id="t">Supprimer</button></li><li>c.pdf</li></ul>`),
+    ).toEqual([
+      {
+        kind: "list",
+        role: "list",
+        name: "Pièces jointes",
+        owner: null,
+        item: { index: 2, of: 3, text: "contrat.pdf Supprimer" },
+      },
+    ]);
+  });
+
+  test("an item clicked whole gives no text of its own, and only the innermost list counts", () => {
+    expect(
+      contextAt(
+        `<ul><li>Admin<ul><li>A</li><li id="t">Utilisateurs</li></ul></li><li>Aide</li></ul>`,
+      ),
+    ).toEqual([
+      { kind: "list", role: "list", name: "", owner: null, item: { index: 2, of: 2, text: "" } },
+    ]);
+  });
+
+  test("a virtualised list gives the true position, and an unknown size is null", () => {
+    expect(virtualisedAt(`aria-setsize="312"`)).toMatchObject({ item: { index: 41, of: 312 } });
+    expect(virtualisedAt(`aria-setsize="-1"`)).toMatchObject({ item: { index: 41, of: null } });
+    expect(virtualisedAt("")).toMatchObject({ item: { index: 41, of: null } });
+    expect(
+      contextAt(`<ul><li aria-setsize="-1">a</li><li aria-setsize="-1" id="t">b</li></ul>`)[0],
+    ).toMatchObject({ item: { index: 2, of: null } });
+  });
+
+  test("Angular Material tabs give their position from aria-posinset", () => {
+    expect(
+      contextAt(`<mat-tab-header><div class="mat-mdc-tab-list" role="tablist" aria-label="Dossier"><div class="mat-mdc-tab-labels">
+        <div role="tab" id="mat-tab-group-0-label-0" aria-posinset="1" aria-setsize="3">Résumé</div>
+        <div role="tab" id="t" aria-posinset="2" aria-setsize="3"><span class="mdc-tab__content"><span class="mdc-tab__text-label">Pièces</span></span></div>
+        <div role="tab" aria-posinset="3" aria-setsize="3">Historique</div></div></div></mat-tab-header>`),
+    ).toEqual([
+      {
+        kind: "list",
+        role: "tablist",
+        name: "Dossier",
+        owner: null,
+        item: { index: 2, of: 3, text: "" },
+      },
+    ]);
+  });
+
+  test("an option is counted in its optgroup, a tree item in its level", () => {
+    expect(
+      contextAt(`<div role="listbox" aria-label="Canton"><div role="option">Aucun</div>
+        <mat-optgroup role="group"><span role="presentation">Romandie</span><mat-option role="option">Genève</mat-option>
+        <mat-option role="option" id="t">Vaud</mat-option></mat-optgroup></div>`)[0],
+    ).toMatchObject({ item: { index: 2, of: 2 } });
+    expect(
+      contextAt(`<ul role="tree" aria-label="Dossiers"><li role="treeitem">2023<ul role="group"><li role="treeitem">A</li></ul></li>
+        <li role="treeitem">2024<ul role="group"><li role="treeitem">B</li><li role="treeitem">C</li><li role="treeitem" id="t">D</li></ul></li></ul>`),
+    ).toEqual([
+      {
+        kind: "list",
+        role: "tree",
+        name: "Dossiers",
+        owner: null,
+        item: { index: 3, of: 3, text: "" },
+      },
+    ]);
+  });
+
+  test("an item's text follows the mask, a password never in clear", () => {
+    expect(
+      contextAt(
+        `<ul><li>Code <input type="password" value="s3cr3t"> <button id="t">Voir</button></li></ul>`,
+      )[0],
+    ).toMatchObject({ item: { text: "Code •••• Voir" } });
+  });
+});
+
+describe("popups and nesting", () => {
+  const select = `<div class="cdk-overlay-container"><div class="cdk-global-overlay-wrapper"><div class="cdk-overlay-pane">
+    <mat-dialog-container role="dialog" aria-modal="true" aria-labelledby="mat-mdc-dialog-title-0">
+    <h2 id="mat-mdc-dialog-title-0">Nouveau dossier</h2>
+    <form aria-label="Dossier"><fieldset><legend>Domicile</legend><mat-form-field><label id="mat-mdc-form-field-label-0">Canton</label>
+    <mat-select role="combobox" id="mat-select-0" aria-labelledby="mat-mdc-form-field-label-0 mat-select-value-0"
+      aria-controls="mat-select-0-panel" aria-expanded="true" aria-activedescendant="mat-option-1">
+    <div class="mat-mdc-select-value" id="mat-select-value-0">Genève</div></mat-select></mat-form-field></fieldset></form>
+    </mat-dialog-container></div></div>
+    <div class="cdk-overlay-connected-position-bounding-box"><div class="cdk-overlay-pane">
+    <div role="listbox" id="mat-select-0-panel" PANEL_LABEL>
+    <mat-option role="option" id="mat-option-0">Genève</mat-option><mat-option role="option" id="mat-option-1">Vaud</mat-option>
+    <mat-option role="option" id="mat-option-2">Fribourg</mat-option></div></div></div></div>`;
+
+  test("an option of a select's overlay panel follows the select back into its dialog, form and group", () => {
+    expect(
+      contextAt(
+        select.replace("PANEL_LABEL", 'aria-labelledby="mat-mdc-form-field-label-0"'),
+        "#mat-option-1",
+      ),
+    ).toEqual([
+      { kind: "dialog", role: "dialog", name: "Nouveau dossier", heading: "" },
+      { kind: "form", name: "Dossier", heading: "" },
+      { kind: "group", role: "group", name: "Domicile" },
+      {
+        kind: "list",
+        role: "listbox",
+        name: "Canton",
+        owner: { role: "combobox", name: "Canton" },
+        item: { index: 2, of: 3, text: "" },
+      },
+    ]);
+  });
+
+  test("a select's chosen value is never its name, even when its panel has none", () => {
+    const [, , , list] = contextAt(select.replace("PANEL_LABEL", ""), "#mat-option-2");
+    expect(list).toMatchObject({ name: "", owner: { role: "combobox", name: "Canton" } });
+    expect(JSON.stringify(list)).not.toContain("Genève");
+  });
+
+  test("a menu found by its trigger's aria-controls is named after the trigger", () => {
+    expect(
+      contextAt(`<button aria-haspopup="menu" aria-expanded="true" aria-controls="mat-menu-panel-0">Actions</button>
+        <div class="cdk-overlay-container"><div class="cdk-overlay-pane"><div id="mat-menu-panel-0" role="menu" class="mat-mdc-menu-panel">
+        <div class="mat-mdc-menu-content"><button role="menuitem">Modifier</button><button role="menuitem" id="t">
+        <span class="mat-mdc-menu-item-text">Archiver</span></button></div></div></div></div>`),
+    ).toEqual([
+      {
+        kind: "list",
+        role: "menu",
+        name: "",
+        owner: { role: "button", name: "Actions" },
+        item: { index: 2, of: 2, text: "" },
+      },
+    ]);
+  });
+
+  test("a table in a dialog gives both, outermost first", () => {
+    const found =
+      contextAt(`<div role="dialog" aria-label="Historique"><table><thead><tr><th>Date</th><th>Action</th></tr></thead>
+      <tbody><tr><td>1.12</td><td><button id="t">Voir</button></td></tr></tbody></table></div>`);
+    expect(found.map(({ kind }) => kind)).toEqual(["dialog", "table"]);
+    expect(found[1]).toMatchObject({
+      column: { index: 2, header: "Action" },
+      row: { index: 1, of: 1 },
+    });
+  });
+
+  test("a list inside a table cell comes after the table", () => {
+    const found = contextAt(
+      `<table><tr><th>Pièces</th></tr><tr><td><ul><li>a</li><li><a href="#" id="t">b</a></li></ul></td></tr></table>`,
+    );
+    expect(found.map(({ kind }) => kind)).toEqual(["table", "list"]);
+  });
+});

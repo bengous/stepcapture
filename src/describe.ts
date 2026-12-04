@@ -284,7 +284,7 @@ function sourcesOf(element: Element, role: string): NameSources {
   };
 }
 
-function nameOf(element: Element, role: string): string {
+export function nameOf(element: Element, role: string): string {
   return nameFrom(role, sourcesOf(element, role));
 }
 

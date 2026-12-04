@@ -1,3 +1,5 @@
+import { contextOf } from "./context.ts";
+import type { Context } from "./context.ts";
 import {
   attributesOf,
   descriptionOf,
@@ -9,8 +11,6 @@ import {
 import type { Description } from "./describe.ts";
 import { rankXPaths, xpathCandidates } from "./locators.ts";
 import type { CountXPath, LabelMode, LocatorFacts, RankedXPath, Scope } from "./locators.ts";
-import { tableContextOf } from "./table.ts";
-import type { TableContext } from "./table.ts";
 
 export interface Block {
   readonly container: string;
@@ -25,13 +25,11 @@ export interface ElementState {
   readonly visible: boolean;
 }
 
-export type Context = TableContext;
-
 export interface Target {
   readonly description: Description;
   readonly xpaths: readonly RankedXPath[];
   readonly block: Block;
-  readonly context: Context | null;
+  readonly context: readonly Context[];
   readonly state: ElementState;
 }
 
@@ -224,7 +222,7 @@ export function targetOf(element: Element, count: CountXPath, maskValues: boolea
     description,
     xpaths: rankXPaths(xpathCandidates(locatorFacts(element, description)), count),
     block: contextBlock(element),
-    context: tableContextOf(element, (field) => valueOf(field, maskValues)),
+    context: contextOf(element, (field) => valueOf(field, maskValues)),
     state: stateOf(element, maskValues),
   };
 }

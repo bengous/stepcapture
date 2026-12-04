@@ -8,6 +8,8 @@ import { chromium } from "playwright";
 import type { BrowserContext, Worker } from "playwright";
 import { z } from "zod";
 
+import { DOSSIER } from "./material-app.ts";
+
 const BrowserVersion = z.object({ webSocketDebuggerUrl: z.string() });
 const Targets = z.array(z.object({ url: z.string(), webSocketDebuggerUrl: z.string().optional() }));
 const DevtoolsReply = z.object({
@@ -101,6 +103,7 @@ const PAGES: ReadonlyMap<string, string> = new Map([
   ["/done", DONE],
   ["/late", LATE],
   ["/controls", CONTROLS],
+  ["/dossier", DOSSIER],
 ]);
 
 const EXTENSION = join(import.meta.dir, "../dist");

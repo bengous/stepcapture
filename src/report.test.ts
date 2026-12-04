@@ -43,7 +43,7 @@ const SESSION: Session = {
           container: '<div class="row">',
           html: '<div class="row"><input name="lastName" data-stepcapture-target=""></div>',
         },
-        context: null,
+        context: [],
         state: { text: "", value: "Dupont", checked: null, disabled: false, visible: true },
       },
       note: "",
@@ -71,20 +71,22 @@ const SESSION: Session = {
           container: '<div class="toast">',
           html: '<div class="toast" data-stepcapture-target="">Successfully Saved</div>',
         },
-        context: {
-          kind: "table",
-          caption: "Dossiers en cours",
-          column: { index: 3, header: "Statut" },
-          row: {
-            index: 5,
-            of: 42,
-            cells: [
-              { header: "N°", text: "2024-118" },
-              { header: "Demandeur", text: "Martin" },
-              { header: "Statut", text: "En attente" },
-            ],
+        context: [
+          {
+            kind: "table",
+            caption: "Dossiers en cours",
+            column: { index: 3, header: "Statut" },
+            row: {
+              index: 5,
+              of: 42,
+              cells: [
+                { header: "N°", text: "2024-118" },
+                { header: "Demandeur", text: "Martin" },
+                { header: "Statut", text: "En attente" },
+              ],
+            },
           },
-        },
+        ],
         state: {
           text: "Successfully Saved",
           value: null,
@@ -168,7 +170,9 @@ describe("sessionMarkdown", () => {
             ...fill,
             target: {
               ...fill.target,
-              context: { kind: "table", caption: "", column: { index: 2, header: "" }, row: null },
+              context: [
+                { kind: "table", caption: "", column: { index: 2, header: "" }, row: null },
+              ],
             },
           },
         ],
@@ -184,12 +188,14 @@ describe("sessionMarkdown", () => {
             ...fill,
             target: {
               ...fill.target,
-              context: {
-                kind: "table",
-                caption: "",
-                column: { index: 1, header: "N°" },
-                row: { index: 41, of: null, cells: [{ header: "N°", text: "2024-140" }] },
-              },
+              context: [
+                {
+                  kind: "table",
+                  caption: "",
+                  column: { index: 1, header: "N°" },
+                  row: { index: 41, of: null, cells: [{ header: "N°", text: "2024-140" }] },
+                },
+              ],
             },
           },
         ],
@@ -197,6 +203,61 @@ describe("sessionMarkdown", () => {
       [],
     );
     expect(unknownCount).toContain('- in table, row 41, column "N°"\n  - N°: 2024-140\n');
+  });
+
+  test("writes the structures around a target outermost first, one line each", () => {
+    const [, fill] = SESSION.steps;
+    if (fill === undefined || fill.kind === "navigate") {
+      throw new Error("The fixture lost its fill step.");
+    }
+    const chained = sessionMarkdown(
+      {
+        ...SESSION,
+        steps: [
+          {
+            ...fill,
+            target: {
+              ...fill.target,
+              context: [
+                { kind: "dialog", role: "dialog", name: "Nouveau dossier", heading: "" },
+                { kind: "form", name: "", heading: "Coordonnées" },
+                { kind: "group", role: "radiogroup", name: "Type de contrat" },
+                {
+                  kind: "list",
+                  role: "listbox",
+                  name: "Canton",
+                  owner: { role: "combobox", name: "Canton" },
+                  item: { index: 2, of: 3, text: "" },
+                },
+              ],
+            },
+          },
+          {
+            ...fill,
+            target: {
+              ...fill.target,
+              context: [
+                { kind: "dialog", role: "alertdialog", name: "", heading: "" },
+                {
+                  kind: "list",
+                  role: "list",
+                  name: "",
+                  owner: null,
+                  item: { index: 41, of: null, text: "contrat.pdf Supprimer" },
+                },
+              ],
+            },
+          },
+        ],
+      },
+      [],
+    );
+    expect(chained).toContain(
+      '- tag: `<input name="lastName">`\n- in dialog "Nouveau dossier"\n- in form with heading "Coordonnées"\n- in radiogroup "Type de contrat"\n- in listbox "Canton" opened from combobox "Canton", item 2 of 3\n- value:',
+    );
+    expect(chained).toContain(
+      "- in alertdialog\n- in list, item 41\n  - item: contrat.pdf Supprimer\n- value:",
+    );
   });
 
   test("shows a navigation by its path", () => {
