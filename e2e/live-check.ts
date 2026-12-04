@@ -145,7 +145,7 @@ async function clickOn(corner: Point, locator: Locator): Promise<void> {
 }
 
 async function pressInPopup(id: string): Promise<void> {
-  for (let attempt = 0; attempt < 10; attempt += 1) {
+  for (let attempt = 0; attempt < 30; attempt += 1) {
     if ((await popup.run('document.activeElement?.id ?? ""')) === id) {
       await key("-k", "Return");
       return;
@@ -194,7 +194,7 @@ try {
   await type("Créer un employé");
   await key("-k", "Return");
   const started = await popup
-    .waitText("#summary", (text) => text.includes("en cours"))
+    .waitText("#summary", (text) => text.startsWith("Enregistre ·"))
     .catch(() => "");
   check("Enter in the popup starts the recording", started !== "", started);
   await key("-k", "Escape");
@@ -232,10 +232,10 @@ try {
   await shortcut("s");
   await popup.attach();
   await pressInPopup("stop");
-  await popup.waitText("#summary", (text) => text.includes("terminé"));
+  await popup.waitText("#summary", (text) => text.startsWith("Terminé ·"));
   await pressInPopup("export");
   const exported = await popup
-    .waitText("#summary", (text) => text.startsWith("Exporté"))
+    .waitText("#notice", (text) => text.startsWith("Exporté"))
     .catch(() => "");
   check("the popup reports the export", exported !== "", exported);
   await key("-k", "Escape");

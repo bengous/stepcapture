@@ -1,12 +1,15 @@
 // The screenshot of each step, taken of the recorded tab by the service worker.
 import type { StoredShots } from "./messages.ts";
 import type { Shot, ShotKey, StepDraft } from "./session.ts";
+import { loadSettings } from "./settings.ts";
 
 // What a click or a choice sets off shows only a moment later.
 const SHOT_DELAY_MS = 350;
 // Chrome refuses more than two captureVisibleTab calls per second.
 const SHOT_SPACING_MS = 600;
 let nextShotAt = 0;
+// Ignored for PNG.
+const JPEG_QUALITY = 90;
 
 const sleep = (ms: number): Promise<void> =>
   new Promise((resolve) => {
@@ -28,8 +31,11 @@ function capture(tab: Tab): Promise<string> {
     if (!tab.active) {
       throw new Error("the recorded tab was not the visible one");
     }
-    await slot();
-    return chrome.tabs.captureVisibleTab(tab.windowId, { format: "png" });
+    const [{ imageFormat }] = await Promise.all([loadSettings(), slot()]);
+    return chrome.tabs.captureVisibleTab(tab.windowId, {
+      format: imageFormat,
+      quality: JPEG_QUALITY,
+    });
   };
   return once().catch(once);
 }

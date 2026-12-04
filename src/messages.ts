@@ -1,11 +1,10 @@
-// Every request between the popup, the recorder in each page and the service worker, with what each one answers.
-// The service worker checks a request against `RequestSchema` before acting on it: a page's process sends them too.
-import { z } from "zod";
-
+import type { Settings } from "./defaults.ts";
 import { StepDraftSchema } from "./session.ts";
 import type { Immutable, Session, ShotKey } from "./session.ts";
-
-export const PICK_COMMAND = "pick-expectation";
+import { SettingsSchema } from "./settings.ts";
+// Every request between the popup, the recorder in each page and the service worker, with what each one answers.
+// The service worker checks a request against `RequestSchema` before acting on it: a page's process sends them too.
+import { z } from "./zod.ts";
 
 export const RequestSchema = z.discriminatedUnion("type", [
   z.object({ type: z.literal("status") }),
@@ -19,6 +18,11 @@ export const RequestSchema = z.discriminatedUnion("type", [
   z.object({ type: z.literal("build") }),
   z.object({ type: z.literal("export") }),
   z.object({ type: z.literal("clear") }),
+  z.object({ type: z.literal("getSettings") }),
+  z.object({
+    type: z.literal("saveSettings"),
+    settings: SettingsSchema.extend({ folder: z.string() }),
+  }),
 ]);
 
 export type Request = Immutable<z.infer<typeof RequestSchema>>;
@@ -42,6 +46,8 @@ export interface Replies {
   readonly build: { readonly folder: string; readonly files: readonly ExportFile[] };
   readonly export: { readonly folder: string; readonly count: number };
   readonly clear: null;
+  readonly getSettings: Settings;
+  readonly saveSettings: Settings;
 }
 
 export type Answer<K extends RequestType> =

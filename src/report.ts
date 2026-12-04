@@ -1,7 +1,8 @@
+import type { ImageFormat } from "./defaults.ts";
 import type { Session, Step } from "./session.ts";
 
-export function shotFile(index: number): string {
-  return `step-${String(index + 1).padStart(2, "0")}.png`;
+export function shotFile(index: number, format: ImageFormat): string {
+  return `step-${String(index + 1).padStart(2, "0")}.${format === "png" ? "png" : "jpg"}`;
 }
 
 /** A folder name for the export: the start time and the scenario's name, safe on Windows. */
@@ -17,7 +18,7 @@ export function folderName(session: Session): string {
   return slug === "" ? stamp : `${stamp}_${slug}`;
 }
 
-function pathOf(url: string): string {
+export function pathOf(url: string): string {
   try {
     const parsed = new URL(url);
     return `${parsed.pathname}${parsed.search}${parsed.hash}`;
@@ -117,7 +118,14 @@ function blockLines(step: Step): string[] {
   ];
 }
 
-function stepMarkdown(step: Step, index: number): string {
+function imageOf(file: string | null, number: string): string {
+  if (file === null) {
+    throw new Error(`Step ${number} has a screenshot but no image file.`);
+  }
+  return file;
+}
+
+function stepMarkdown(step: Step, index: number, file: string | null): string {
   const number = String(index + 1);
   const noteLabel = step.kind === "expect" ? "expected" : "note";
   return [
@@ -129,13 +137,16 @@ function stepMarkdown(step: Step, index: number): string {
     ...targetLines(step),
     step.shot === null
       ? `- screenshot: none (${step.shotError})`
-      : `- screenshot: ![step ${number}](${shotFile(index)})`,
+      : `- screenshot: ![step ${number}](${imageOf(file, number)})`,
     ...blockLines(step),
   ].join("\n");
 }
 
-/** The scenario as an agent reads it: one section per step, in the order the tester acted. */
-export function sessionMarkdown(session: Session): string {
+/**
+ * The scenario as an agent reads it: one section per step, in the order the tester acted. `files` names each step's
+ * image as the export writes it, `null` for a step without one.
+ */
+export function sessionMarkdown(session: Session, files: readonly (string | null)[]): string {
   const header = [
     `# Scenario: ${session.name === "" ? "(unnamed)" : session.name}`,
     "",
@@ -145,5 +156,5 @@ export function sessionMarkdown(session: Session): string {
       ? "Typed values were masked at capture."
       : "Passwords were masked at capture; other values are as typed.",
   ];
-  return `${[header.join("\n"), ...session.steps.map((step, index) => stepMarkdown(step, index))].join("\n\n")}\n`;
+  return `${[header.join("\n"), ...session.steps.map((step, index) => stepMarkdown(step, index, files[index] ?? null))].join("\n\n")}\n`;
 }

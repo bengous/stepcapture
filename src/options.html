@@ -1,0 +1,70 @@
+<!doctype html>
+<html lang="fr">
+  <head>
+    <meta charset="utf-8" />
+    <title>Réglages de Stepcapture</title>
+    <link rel="stylesheet" href="theme.css" />
+    <link rel="stylesheet" href="options.css" />
+  </head>
+  <body>
+    <main>
+      <h1>Réglages de Stepcapture</h1>
+      <p id="load-error" class="error" role="alert"></p>
+      <form id="settings-form" class="settings" novalidate>
+        <h2>Export</h2>
+        <div class="row">
+          <label for="folder"
+            >Dossier d'export<small
+              >Sous le dossier Téléchargements du navigateur. Un export déjà fait reste où il
+              est.</small
+            ></label
+          >
+          <div>
+            <div class="path">
+              <span>Téléchargements /</span>
+              <input
+                id="folder"
+                autocomplete="off"
+                spellcheck="false"
+                aria-describedby="folder-error"
+              />
+            </div>
+            <p id="folder-error" class="error" role="alert"></p>
+          </div>
+        </div>
+        <h2>Capture</h2>
+        <div class="row">
+          <label for="mask"
+            >Masquer les valeurs saisies par défaut<small
+              >Coche d'avance la case du popup. Les mots de passe sont toujours masqués.</small
+            ></label
+          >
+          <div><input id="mask" type="checkbox" class="switch" /></div>
+        </div>
+        <div class="row">
+          <span id="format-label"
+            >Captures d'écran<small>PNG garde chaque pixel, JPEG pèse moins.</small></span
+          >
+          <div class="seg" role="radiogroup" aria-labelledby="format-label">
+            <label><input type="radio" name="format" value="png" />PNG</label>
+            <label><input type="radio" name="format" value="jpeg" />JPEG</label>
+          </div>
+        </div>
+        <h2>Raccourcis</h2>
+        <div id="shortcuts"></div>
+        <div class="row">
+          <span
+            >Changer un raccourci<small
+              >Le navigateur les attribue et les change dans sa propre page.</small
+            ></span
+          >
+          <div>
+            <button id="open-shortcuts" type="button">Ouvrir la page des raccourcis</button>
+          </div>
+        </div>
+      </form>
+      <p id="saved" class="saved" role="status"></p>
+    </main>
+    <script type="module" src="options.js"></script>
+  </body>
+</html>

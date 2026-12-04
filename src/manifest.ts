@@ -1,6 +1,6 @@
-import { PICK_COMMAND } from "./messages.ts";
+import { PICK_COMMAND } from "./commands.ts";
 
-const VERSION = "0.4.3";
+const VERSION = "0.6.0";
 
 /** What the build derives from the service worker's code (`scripts/worker-file.ts`). */
 export interface WorkerBuild {
@@ -32,6 +32,7 @@ export function manifestFor(worker: WorkerBuild): chrome.runtime.ManifestV3 {
       },
     ],
     action: { default_popup: "popup.html", default_title: "Stepcapture" },
+    options_page: "options.html",
     commands: {
       _execute_action: {
         suggested_key: { default: "Alt+Shift+S" },

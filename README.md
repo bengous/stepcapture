@@ -15,23 +15,32 @@ The source is TypeScript in `src/`. `bun run build` writes the extension to `dis
 - Chrome or Edge: `chrome://extensions` or `edge://extensions`, developer mode, **Load unpacked**, the `dist/` folder. On a managed workstation the IT policy decides whether unpacked extensions may load (`ExtensionInstallAllowlist`, `ExtensionSettings`, `DeveloperToolsAvailability`).
 - Brave on this machine: `bun run install:brave` after each push to `main` builds `origin/main` and copies its `dist/` to `~/.local/share/stepcapture`, which Brave loads at launch through `--load-extension` (dotfiles `dot_config/brave-flags.conf.tmpl`). The manifest's `key` keeps the extension ID `dfbdjffmipjbpnkljiabijmhmclgmdjn` wherever the directory lives.
 
-The browser assigns `Alt+Shift+S` (open the popup) and `Alt+Shift+E` (point at an expected result) only if no other extension holds them when Stepcapture is installed; a key taken then stays unassigned even once freed. Set it at `chrome://extensions/shortcuts` (`edge://`, `brave://`).
+The browser assigns `Alt+Shift+S` (open the popup) and `Alt+Shift+E` (point at an expected result) only if no other extension holds them when Stepcapture is installed; a key taken then stays unassigned even once freed. The settings page lists the keys the browser really assigned, says when one is not, and opens `chrome://extensions/shortcuts` (`edge://`, `brave://`), where they are set.
+
+## Settings
+
+The gear in the popup, or **Options** on the extension's page in the browser, opens the settings page. Each change is saved at once, in the browser's local storage beside the recording; **Effacer** leaves it.
+
+- **Dossier d'export**: the sub-folder of the browser's Downloads folder where exports land, `stepcapture` by default. It stays under Downloads, since the extension writes through the browser's downloads. A path that leaves it (`..`, a leading `/`, a drive letter) or holds what Windows or Linux refuses in a name (`<>:"|?*`, a control character, a trailing dot or space, `CON`, `NUL`, `COM1`...) is refused, and the page says why.
+- **Masquer les valeurs saisies par défaut**: ticks the popup's mask checkbox in advance. Passwords are masked either way.
+- **Captures d'écran**: PNG (default) or JPEG (quality 90). It applies to the screenshots taken from then on; each image is exported with the extension of its own format.
+- **Raccourcis**: read only, see above.
 
 ## Record
 
 1. Open the application on the page where the test starts.
-2. Open the extension (`Alt+Shift+S`, or its toolbar icon), name the scenario, tick **Masquer toutes les valeurs saisies** if typed values must not be kept, then **Démarrer l'enregistrement**.
+2. Open the extension (`Alt+Shift+S`, or its toolbar icon), name the scenario, tick **Masquer toutes les valeurs saisies** if typed values must not be kept (the settings can tick it in advance), then **Démarrer l'enregistrement**. The popup then shows the scenario's name, its state and step count, and each step on two lines: what it acted on, then its role, the value typed (masked if masked), its row and column in a table, or the expected result.
 3. Run the test by hand. Clicks, typed fields (written once the field is left or the next action starts), selects, checkboxes, form submissions and page loads, single-page route changes included, each become a step, with a screenshot of the tab taken just after it. The screenshot of a typed field is taken the moment the field is left, before what the Enter or the click that leaves it sets off.
 4. To record a check, press `Alt+Shift+E` or **Pointer un résultat attendu**, click the element that proves it (the click does not reach the application, `Esc` cancels), and write the expected result in the prompt.
 5. **Terminer**, review the list, delete a wrong step with `×`, **Reprendre** if a step is missing, then **Valider et exporter**.
 
-The export lands in `Downloads/stepcapture/<date>_<scenario>/`:
+The export lands in `Downloads/<export folder>/<date>_<scenario>/`, `Downloads/stepcapture/...` by default:
 
 - `steps.md`: the scenario for an agent, one section per step.
 - `steps.json`: the same data, structured.
-- `step-NN.png`: the screenshot after step NN.
+- `step-NN.png` or `step-NN.jpg`: the screenshot after step NN, in the format set when it was taken; `steps.md` and `steps.json` name each file as written.
 
-Exporting the same recording again replaces these files. An image of a step deleted since the previous export stays in the folder; `steps.md` and `steps.json` no longer name it.
+Exporting the same recording again replaces these files. An image of a step deleted since the previous export stays in the folder; `steps.md` and `steps.json` no longer name it. An export made before the export folder changed stays where it was written.
 
 Hand the folder to the agent writing the test, with the project's conventions (page classes, glue, XPath style).
 
@@ -72,14 +81,16 @@ What `manifest.json` asks for, and why:
 |---|---|
 | `<all_urls>` host access, content script in every frame | Listening to the tester's clicks and fields on the application under test, whatever its address; `captureVisibleTab` needs host access too |
 | `tabs` | Following the recorded tab's page loads and taking its screenshot |
-| `storage`, `unlimitedStorage` | Keeping the steps and screenshots in the browser until export or **Effacer** |
+| `storage`, `unlimitedStorage` | Keeping the steps and screenshots in the browser until export or **Effacer**, and the settings until changed |
 | `downloads` | Writing the export to the downloads folder |
 
 The extension sends nothing over the network. Its pages and service worker run under `connect-src 'none'` (`content_security_policy` in the manifest), which the browser enforces: any request from them fails. The content script (`content.js`, one self-contained file) runs under the page's own policy instead; it makes no request and loads nothing. The extension exposes no web-accessible resource, so a page cannot probe for its files. The build refuses an output that holds a network call (`fetch`, `XMLHttpRequest`, `WebSocket`, `EventSource`, `sendBeacon`).
 
-The service worker bundles one library, zod, to check every message a page sends it and every recording it reads back from storage. zod can compile its checks with `new Function`; Stepcapture turns that off (`jitless`), the browser's policy for extensions refuses it in any case, and the end-to-end check fails if the service worker reports such a refusal. The content script and the popup hold no library. Recording starts only when the tester presses **Démarrer**, and only in the tab where they pressed it.
+The service worker bundles one library, zod, to check every message a page sends it and every recording it reads back from storage. zod can compile its checks with `new Function`; Stepcapture turns that off (`jitless`), the browser's policy for extensions refuses it in any case, and the end-to-end check fails if the service worker reports such a refusal. The content script, the popup and the settings page hold no library: the settings they show are read and saved through the service worker, which checks them with zod. Recording starts only when the tester presses **Démarrer**, and only in the tab where they pressed it.
 
 ## Data
+
+The browser's local storage (`chrome.storage.local`) holds the recording, its screenshots and the settings, never its synced storage, which would send them to the browser vendor's servers.
 
 The screenshots and DOM blocks hold what the page shows. Record on a test environment with test data, and send the export only to a model the client has approved. Passwords are always masked; the mask option masks every typed and selected value. URLs are kept with their query string.
 
@@ -103,6 +114,6 @@ bun run verify:live
 
 `bun run check` runs the typecheck (`tsgo`, strict), the lint (`oxlint`), the format check (`oxfmt`), the unit tests and the end-to-end check.
 
-The unit tests cover the XPath candidates and their ranking, the element facts, the DOM block and the Markdown, on happy-dom where a DOM is needed (happy-dom has no XPath engine; the counting runs in Chromium). The end-to-end check builds `dist/`, loads it unpacked in Playwright's Chromium and drives the whole flow through the real toolbar popup, opened with `chrome.action.openPopup()` and driven over the DevTools socket (`e2e/kit.ts`), since Playwright does not list the popup as a page: start, a search submitted with Enter, a typed field with a generated id, select, checkbox, password, a click inside a frame, submit, an expected result pointed at and written, a pointing cancelled with Esc and one whose prompt is dismissed, stop, the step list, deleting a step, nothing recorded while stopped, resume, export, a replay of the export with `bun run replay` and of edited copies that show each outcome (a lost locator, a fragile one, an expectation that differs, a page on another host that `--base-url` leaves alone, and demo pages for a late target, a late state, a `confirm()`, a file input and selects), and clear. It checks the steps and their order, the masking, the XPath counts, the screenshots, and the files written to disk, which land in the test profile; nothing passes through the user's Downloads, a temporary file included. A second check (`e2e/worker-update.e2e.ts`) installs the build in a folder, lets the browser store its service worker, replaces the folder with a changed build and relaunches on the same profile: the new worker must run.
+The unit tests cover the XPath candidates and their ranking, the element facts, the DOM block and the Markdown, on happy-dom where a DOM is needed (happy-dom has no XPath engine; the counting runs in Chromium). The end-to-end check builds `dist/`, loads it unpacked in Playwright's Chromium and drives the whole flow through the real toolbar popup, opened with `chrome.action.openPopup()` and driven over the DevTools socket (`e2e/kit.ts`), since Playwright does not list the popup as a page: the popup's step lines (a table click by row and column, a password masked), start, a search submitted with Enter, a typed field with a generated id, select, checkbox, password, a click inside a frame, submit, an expected result pointed at and written, a pointing cancelled with Esc and one whose prompt is dismissed, stop, the step list, deleting a step, nothing recorded while stopped, resume, export, a replay of the export with `bun run replay` and of edited copies that show each outcome (a lost locator, a fragile one, an expectation that differs, a page on another host that `--base-url` leaves alone, and demo pages for a late target, a late state, a `confirm()`, a file input and selects), and clear. It checks the steps and their order, the masking, the XPath counts, the screenshots, and the files written to disk, which land in the test profile; nothing passes through the user's Downloads, a temporary file included. `e2e/settings.e2e.ts` drives the settings page and the popup: a refused folder says why, on the page and in the service worker; the export lands in the chosen folder; JPEG gives JPEG files that `steps.md` and `steps.json` name; the mask default ticks the popup's checkbox; the shortcuts shown are those the browser assigned; the settings survive **Effacer** and a relaunch; unreadable settings and an unreadable recording are said where the tester looks. `STEPCAPTURE_SHOTS=<folder>` makes it write screenshots of each popup and settings state there. A third check (`e2e/worker-update.e2e.ts`) installs the build in a folder, lets the browser store its service worker, replaces the folder with a changed build and relaunches on the same profile: the new worker must run.
 
 `bun run verify:live` covers what Playwright cannot press, the two keyboard shortcuts, with native keyboard and mouse in a shown Chromium.
