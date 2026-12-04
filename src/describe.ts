@@ -24,6 +24,7 @@ export interface Description {
 }
 
 export const TEXT_LIMIT = 120;
+export const MASK = "••••";
 const VALUE_LIMIT = 80;
 const TAG_LIMIT = 300;
 
@@ -182,8 +183,21 @@ function spelled([name, value]: Attribute): string {
   return `${name}="${cut(quoted(value), VALUE_LIMIT).replaceAll('"', "&quot;")}"`;
 }
 
+/** Whether the attributes are those of a password field, whose `value` the page may have written itself. */
+export function isPasswordInput(tag: string, attributes: readonly Attribute[]): boolean {
+  return (
+    tag === "input" &&
+    attributes.some(([name, value]) => name === "type" && value.toLowerCase() === "password")
+  );
+}
+
 export function openingTag(tag: string, attributes: readonly Attribute[]): string {
-  const whole = `<${[tag, ...attributes.map((attribute) => spelled(attribute))].join(" ")}>`;
+  const secret = isPasswordInput(tag, attributes);
+  const shown = attributes.map(([name, value]): Attribute => [
+    name,
+    secret && name === "value" ? MASK : value,
+  ]);
+  const whole = `<${[tag, ...shown.map((attribute) => spelled(attribute))].join(" ")}>`;
   return Array.from(whole).length > TAG_LIMIT ? `${cut(whole, TAG_LIMIT - 2)}>` : whole;
 }
 
