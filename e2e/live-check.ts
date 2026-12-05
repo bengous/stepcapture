@@ -2,15 +2,16 @@ import { mkdir, mkdtemp, readdir, rename, rm, writeFile } from "node:fs/promises
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
-// The tester's flow with native keyboard and mouse in the agentws session, in a shown Chromium: what the headless
-// check cannot press (the extension's shortcuts) and what only a real input path exercises. Prints one line per
+// The tester's flow with native keyboard and mouse in a shown Chromium: what the headless check cannot press (the
+// extension's shortcuts) and what only a real input path exercises. It runs on a seat (`e2e/seat.ts`): the agentws
+// session where `agentws` is installed, else a virtual X screen, as in a cloud session. Prints one line per
 // behavior, the export to look at (its zip, and the files extracted beside it), and with --record a video of the run.
-// Usage: bun run verify:live [-- --record FILE.mp4]
-import { $ } from "bun";
+// Usage: bun run verify:live [-- --seat agentws|x] [--record FILE.mp4]
 import type { Locator } from "playwright";
 import { z } from "zod";
 
 import { definedEnv, exportMismatch, launch, popupDriver, readExport, startApp } from "./kit.ts";
+import { seatFor } from "./seat.ts";
 
 const Exported = z.object({
   steps: z.array(
@@ -36,8 +37,12 @@ interface Point {
 
 const EXPECTED_KINDS = "navigate fill select check click click navigate expect";
 const NOTE = "Un message confirme la création";
-const recordIndex = process.argv.indexOf("--record");
-const recordTo = recordIndex === -1 ? null : (process.argv[recordIndex + 1] ?? null);
+function option(name: string): string | null {
+  const index = process.argv.indexOf(name);
+  return index === -1 ? null : (process.argv[index + 1] ?? null);
+}
+
+const recordTo = option("--record");
 
 const failures: string[] = [];
 
@@ -49,66 +54,17 @@ function check(name: string, passed: boolean, detail = ""): void {
 }
 
 const sleep = (ms: number): Promise<void> => Bun.sleep(ms);
-const key = (...args: string[]) => $`agentws key ${args}`.quiet();
-const type = (text: string) => $`agentws type ${text}`.quiet();
-const move = (x: number, y: number) => $`agentws move ${Math.round(x)} ${Math.round(y)}`.quiet();
-const click = (x: number, y: number) => $`agentws click ${Math.round(x)} ${Math.round(y)}`.quiet();
-const shortcut = (letter: string) =>
-  key("-M", "alt", "-M", "shift", "-k", letter, "-m", "shift", "-m", "alt");
 
-/** The Wayland socket of the agentws session, started when it is not running. */
-async function sessionDisplay(): Promise<string> {
-  if (!(await $`agentws status`.text()).includes("sway: running")) {
-    await $`agentws up`.quiet();
-  }
-  const display = /WAYLAND_DISPLAY=(\S+)/u.exec(await $`agentws env`.text())?.[1];
-  if (display === undefined) {
-    throw new Error("agentws gave no WAYLAND_DISPLAY.");
-  }
-  return display;
-}
-
-/**
- * Grabs the session as JPEG frames until stopped, then joins them into an MP4 at their real pace.
- */
-async function startRecording(output: string): Promise<() => Promise<void>> {
-  const frames = await mkdtemp(join(tmpdir(), "stepcapture-frames-"));
-  const grabber = Bun.spawn(
-    [
-      "bash",
-      "-c",
-      'eval "$(agentws env)"; while [ ! -f "$0/stop" ]; do grim -t jpeg -q 80 "$0/$(date +%s%N).jpg"; done',
-      frames,
-    ],
-    { env: process.env },
-  );
-  return async () => {
-    await writeFile(join(frames, "stop"), "");
-    await grabber.exited;
-    const names = (await readdir(frames)).filter((name) => name.endsWith(".jpg")).toSorted();
-    const times = names.map((name) => Number(name.slice(0, -4)) / 1e9);
-    const list = names.flatMap((name, index) => {
-      const next = times[index + 1];
-      const current = times[index] ?? 0;
-      return [
-        `file '${join(frames, name)}'`,
-        `duration ${(next === undefined ? 0.5 : next - current).toFixed(4)}`,
-      ];
-    });
-    await writeFile(join(frames, "list.txt"), `${list.join("\n")}\n`);
-    await $`ffmpeg -loglevel error -y -f concat -safe 0 -i ${join(frames, "list.txt")} -vf scale=1600:-2,fps=25,format=yuv420p -c:v libx264 -crf 24 -movflags +faststart ${output}`.quiet();
-    await rm(frames, { recursive: true, force: true });
-  };
-}
-
-const display = await sessionDisplay();
-const stopRecording = recordTo === null ? null : await startRecording(recordTo);
+const seat = await seatFor(option("--seat"));
+console.log(`Seat: ${seat.name}`);
+const { shortcut, type, move, click } = seat;
+const stopRecording = recordTo === null ? null : await seat.record(recordTo);
 const { server, origin } = startApp();
 const { context, worker, port, profile, downloads } = await launch({
   headless: false,
   viewport: null,
-  env: { ...definedEnv(), WAYLAND_DISPLAY: display, DISPLAY: "" },
-  args: ["--ozone-platform=wayland", "--lang=fr", "--no-first-run"],
+  env: { ...definedEnv(), ...seat.env },
+  args: [...seat.args, "--lang=fr", "--no-first-run"],
 });
 const popup = popupDriver(worker, port);
 const page = context.pages()[0] ?? (await context.newPage());
@@ -147,10 +103,10 @@ async function clickOn(corner: Point, locator: Locator): Promise<void> {
 async function pressInPopup(id: string): Promise<void> {
   for (let attempt = 0; attempt < 10; attempt += 1) {
     if ((await popup.run('document.activeElement?.id ?? ""')) === id) {
-      await key("-k", "Return");
+      await seat.press("Return");
       return;
     }
-    await key("-k", "Tab");
+    await seat.press("Tab");
     await sleep(250);
   }
   throw new Error(`#${id} never took the focus in the popup.`);
@@ -188,24 +144,27 @@ try {
     () => true,
     () => false,
   );
-  check(
-    "Alt+Shift+S opens the popup, the name field focused",
-    opened && (await popup.run("document.activeElement?.id")) === "name",
-  );
+  // The popup focuses the field once it has read the recording's state, a moment after its document is complete.
+  let focused = "";
+  for (let attempt = 0; attempt < 20 && focused !== "name"; attempt += 1) {
+    await sleep(100);
+    focused = opened ? String(await popup.run('document.activeElement?.id ?? ""')) : "no popup";
+  }
+  check("Alt+Shift+S opens the popup, the name field focused", focused === "name", focused);
   await type("Créer un employé");
-  await key("-k", "Return");
+  await seat.press("Return");
   const started = await popup
     .waitText("#summary", (text) => text.startsWith("Enregistre ·"))
     .catch(() => "");
   check("Enter in the popup starts the recording", started !== "", started);
-  await key("-k", "Escape");
+  await seat.press("Escape");
   await sleep(1200);
 
   await clickOn(corner, page.getByLabel("Nom"));
   await type("Dupont");
   await clickOn(corner, page.getByLabel("Canton"));
-  await key("-k", "Down");
-  await key("-k", "Return");
+  await seat.press("Down");
+  await seat.press("Return");
   await sleep(600);
   await clickOn(corner, page.getByLabel("Actif"));
   await clickOn(
@@ -238,7 +197,7 @@ try {
   const exported = await popup
     .waitText("#exported", (text) => text.startsWith("Exporté"))
     .catch(() => "");
-  await key("-k", "Escape");
+  await seat.press("Escape");
 
   const written = await exportedZip();
   check(
@@ -290,11 +249,9 @@ try {
   let types = "";
   for (let attempt = 0; attempt < 30 && !types.includes("image/png"); attempt += 1) {
     await sleep(200);
-    types = await $`bash -c ${'eval "$(agentws env)"; wl-paste -l'}`.nothrow().text();
+    types = await seat.clipboardTypes();
   }
-  const pasted = await $`bash -c ${'eval "$(agentws env)"; wl-paste -t text/plain'}`
-    .nothrow()
-    .text();
+  const pasted = await seat.clipboardText();
   check(
     "the system clipboard holds the card as text and as an image",
     types.includes("image/png") && types.includes("text/plain"),
@@ -364,6 +321,7 @@ try {
     await stopRecording();
     console.log(`Video: ${recordTo}`);
   }
+  await seat.close();
 }
 
 if (failures.length > 0) {
