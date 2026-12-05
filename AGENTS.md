@@ -33,9 +33,20 @@ A Chrome, Edge and Brave extension: what it records, the export format and the p
 - Playwright does not list the toolbar popup as a page. `e2e/kit.ts` opens it with `chrome.action.openPopup()` and drives it over its DevTools socket.
 - A test never writes to the user's real `~/Downloads`. `e2e/kit.ts` gives the test profile its own downloads folder and its own XDG download folder, where Chromium stages each download; keep both, and the two checks of `e2e/extension.e2e.ts` that hold them.
 - A Playwright connection (`launchPersistentContext`, `connectOverCDP`) takes over the browser's download behavior: files get random names or never complete. Read an export from a browser no Playwright client has touched, or from the test profile.
-- Playwright cannot press a browser command: the shortcuts are checked by `e2e/live-check.ts`, a shown Chromium in the agentws session (`--ozone-platform=wayland`) driven by `agentws key`, `type`, `move`, `click`.
+- Playwright cannot press a browser command: the shortcuts are checked by `e2e/live-check.ts` with native keys, in a shown Chromium on a seat (`e2e/seat.ts`). Where `agentws` is installed the seat is the agentws session (`--ozone-platform=wayland`, `agentws key`, `type`, `move`, `click`, the clipboard read with `wl-paste`); elsewhere it is a virtual X screen (`e2e/x-seat.ts`): `Xvfb` with no window manager, keys and pointer through the XTEST extension, the clipboard through the X selection, called with `bun:ffi` so that nothing is installed. `--seat agentws|x` chooses.
+- The kit gives the browsers it launches a UTF-8 locale when the process has none (`utf8Locale` in `e2e/kit.ts`): under a container's `POSIX`, Chromium writes a download whose name is not ASCII under another name.
+
+## Cloud sessions
+
+A Claude Code cloud session on this repository runs in the `stepcapture` environment, whose setup script is `scripts/cloud-setup.sh`. The environment keeps its own copy: a change to that file is proposed to the environment too, and reaches new sessions once the environment is built again.
+
+- There, `bun install --frozen-lockfile && bun run check` and `bun run verify:live` (on the X seat) pass with no other preparation. The script installs `bsdtar` and links the Chromium revision the pinned Playwright looks for to the one build the image holds (the image sets `PLAYWRIGHT_SKIP_BROWSER_DOWNLOAD`). After a Playwright bump, run the script again in the session, from the directory above the checkout.
+- A session started in another environment lacks the link and `bsdtar`: say so, and run the script by hand rather than work around each failure.
+- What a check needs is installed by the setup script. A session in Auto mode was refused `apt-get install`, `npm install` and `bun add` of packages outside the lockfile.
+- The network is limited to the package registries and to the third-party pages the checks record on (`e2e/site.ts`): material.angular.dev, mui.com, playground.lexical.dev, prosemirror.net, the-internet.herokuapp.com, www.saucedemo.com, demoqa.com, automationexercise.com, www.w3schools.com, datatables.net, and the hosts their pages load from. Another page needs its host added to the environment, by its owner's approval.
+- Not there: Brave, Edge, Windows, `agentws`. The skill's steps in Brave stay with the user and are reported as left to them. `e2e/download-prompt.ts --headed` answers file dialogs by hand and was not tried on the X seat.
 
 ## Live checks and demos
 
 - In the agentws Brave, extension downloads stop at their temporary name; the user's own Brave writes them. An export check in Brave runs in the user's Brave, by the user.
-- The page's `prompt()` closes on a native click under the agentws Wayland session: `e2e/live-check.ts` answers it through Playwright's `dialog` event, and a video of the run says so.
+- The page's `prompt()` closes on a native click under the agentws Wayland session: `e2e/live-check.ts` answers it through Playwright's `dialog` event on both seats, and a video of the run says so.
