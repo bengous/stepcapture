@@ -141,6 +141,7 @@ A password's repeats are masked on the password field and on every element that 
 ```sh
 bun run check
 bun run verify:live
+bun run verify:site
 ```
 
 `bun run check` runs the typecheck (`tsgo`, strict), the lint (`oxlint`), the format check (`oxfmt`), the unit tests and the end-to-end check.
@@ -150,3 +151,5 @@ The unit tests cover the XPath candidates and their ranking, the element facts, 
 `e2e/download-prompt.ts` is a probe, outside `bun run check`, of what a profile that asks where to save each file does with an export or a card, in Playwright's Chromium, Chromium or Brave, headless or shown in the agentws session where its dialogs are answered by hand: each download's progress, whether the service worker runs while a dialog is open, what the popup or the page says, and the zip checked against its `steps.md`. Edge and Windows' own save dialog are not measured there.
 
 `bun run verify:live` covers what Playwright cannot press, the three keyboard shortcuts, with native keyboard and mouse in a shown Chromium, the copied card read from the system clipboard outside the browser. It runs in the agentws session of a workstation (Wayland, `wl-paste`), or where there is none on a virtual X screen (`Xvfb`, the XTEST extension, the X selection), as a cloud session has; `--seat agentws|x` chooses.
+
+`bun run verify:site` records on a page the project does not write, the sign-in page of the-internet.herokuapp.com, headless and with values masked: the two typed fields named by the page's labels, neither typed value in the export, a screenshot per step, a card copied. It needs the network and stays outside `bun run check`; `e2e/site.ts` holds the recorder it uses, for a recording on another page.

@@ -10,7 +10,15 @@ import { z } from "zod";
 
 import { SessionSchema } from "../src/session.ts";
 import type { Session, Step } from "../src/session.ts";
-import { exportMismatch, launch, popupDriver, readExport, startApp, unzipProblem } from "./kit.ts";
+import {
+  exportMismatch,
+  launch,
+  popupDriver,
+  readExport,
+  startApp,
+  unzipProblem,
+  VALIDATION_FRAME,
+} from "./kit.ts";
 import { inkIn } from "./pixels.ts";
 
 const EditableTarget = z
@@ -187,7 +195,10 @@ try {
   await app.getByLabel("Canton").selectOption("Vaud");
   await app.getByLabel("Actif").check();
   await app.getByLabel("Mot de passe").fill("secret-value");
-  await app.frameLocator("iframe").getByRole("button", { name: "Confirmer la validation" }).click();
+  await app
+    .frameLocator(VALIDATION_FRAME)
+    .getByRole("button", { name: "Confirmer la validation" })
+    .click();
   await app.locator('form[action="/done"] button[type=submit]').click();
   await app.waitForURL(`${origin}/done`);
   await settled();

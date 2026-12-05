@@ -56,6 +56,12 @@ const FORM = `<!doctype html><html lang="fr"><head><title>Ajouter un employé</t
   <div class="card"><h6>Autre section</h6><button type="button">Enregistrer</button></div>
 </main></body></html>`;
 
+/**
+ * The frame of the form page. By its title, never by `iframe` alone: a second frame was seen on that page in a shown
+ * Chromium (`iframe[name="votingFrame"]`, which nothing here writes), and a locator that matches two elements throws.
+ */
+export const VALIDATION_FRAME = 'iframe[title="Validation"]';
+
 const FRAME = `<!doctype html><html lang="fr"><head><title>Validation</title>${STYLE}</head><body style="background:#fff;padding:12px">
 <button type="button" id="confirm">Confirmer la validation</button> <span id="state"></span>
 <script>document.querySelector('#confirm').addEventListener('click', () => { document.querySelector('#state').textContent = 'Validé'; });</script>
