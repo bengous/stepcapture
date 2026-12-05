@@ -10,7 +10,15 @@ import { join } from "node:path";
 import type { Locator } from "playwright";
 import { z } from "zod";
 
-import { definedEnv, exportMismatch, launch, popupDriver, readExport, startApp } from "./kit.ts";
+import {
+  definedEnv,
+  exportMismatch,
+  launch,
+  popupDriver,
+  readExport,
+  startApp,
+  VALIDATION_FRAME,
+} from "./kit.ts";
 import { seatFor } from "./seat.ts";
 
 const Exported = z.object({
@@ -169,7 +177,7 @@ try {
   await clickOn(corner, page.getByLabel("Actif"));
   await clickOn(
     corner,
-    page.frameLocator("iframe").getByRole("button", { name: "Confirmer la validation" }),
+    page.frameLocator(VALIDATION_FRAME).getByRole("button", { name: "Confirmer la validation" }),
   );
   await sleep(800);
   await clickOn(corner, page.locator('form[action="/done"] button[type=submit]'));

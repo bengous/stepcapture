@@ -27,7 +27,7 @@ A Chrome, Edge and Brave extension: what it records, the export format and the p
 
 ## Tests
 
-`bun run check` runs the typecheck, the lint, the format check, the unit tests and the headless flow. The behavior, from headless flow to the user's Brave, is the `verify-stepcapture` skill.
+`bun run check` runs the typecheck, the lint, the format check, the unit tests and the headless flow, on pages `e2e/kit.ts` serves on the loopback: it reaches no other host. It takes about four minutes: give the command a timeout of ten, and read its exit code, since the headless flow prints one `ok` or `FAIL` line per check and no total. The behavior, from headless flow to the user's Brave, is the `verify-stepcapture` skill.
 
 - happy-dom has no XPath engine: XPath generation and ranking are pure and take a `count` function, faked in unit tests; the real counts run in Chromium.
 - Playwright does not list the toolbar popup as a page. `e2e/kit.ts` opens it with `chrome.action.openPopup()` and drives it over its DevTools socket.
@@ -40,10 +40,11 @@ A Chrome, Edge and Brave extension: what it records, the export format and the p
 
 A Claude Code cloud session on this repository runs in the `stepcapture` environment, whose setup script is `scripts/cloud-setup.sh`. The environment keeps its own copy: a change to that file is proposed to the environment too, and reaches new sessions once the environment is built again.
 
-- There, `bun install --frozen-lockfile && bun run check` and `bun run verify:live` (on the X seat) pass with no other preparation. The script installs `bsdtar` and links the Chromium revision the pinned Playwright looks for to the one build the image holds (the image sets `PLAYWRIGHT_SKIP_BROWSER_DOWNLOAD`). After a Playwright bump, run the script again in the session, from the directory above the checkout.
+- There, `bun install --frozen-lockfile && bun run check` and `bun run verify:live` (on the X seat) pass with no other preparation. The script installs `bsdtar` and links the Chromium revision the pinned Playwright looks for to the one build the image holds (the image sets `PLAYWRIGHT_SKIP_BROWSER_DOWNLOAD`). After a Playwright bump, run the script again in the session, from the directory above the checkout: `(cd .. && bash stepcapture/scripts/cloud-setup.sh)`.
 - A session started in another environment lacks the link and `bsdtar`: say so, and run the script by hand rather than work around each failure.
 - What a check needs is installed by the setup script. A session in Auto mode was refused `apt-get install`, `npm install` and `bun add` of packages outside the lockfile.
-- The network is limited to the package registries and to the third-party pages the checks record on (`e2e/site.ts`): material.angular.dev, mui.com, playground.lexical.dev, prosemirror.net, the-internet.herokuapp.com, www.saucedemo.com, demoqa.com, automationexercise.com, www.w3schools.com, datatables.net, and the hosts their pages load from. Another page needs its host added to the environment, by its owner's approval.
+- `bun run check` and `bun run verify:live` need no network. The network is limited to the package registries and to the third-party pages a recording is tried on, outside those two: material.angular.dev, mui.com, playground.lexical.dev, prosemirror.net, the-internet.herokuapp.com, www.saucedemo.com, demoqa.com, automationexercise.com, www.w3schools.com, datatables.net, and the hosts their pages load from. Another page needs its host added to the environment, by its owner's approval.
+- `bun run verify:site` records on one of them with the extension loaded and says whether the session can (`e2e/site-check.ts`, about fifteen seconds). It is the example to copy for another page: a file anywhere, the scratchpad included, that imports `record` from the checkout's `e2e/site.ts` by its absolute path and is run with `bun FILE.ts`; `e2e/site.ts` says what the folder it fills holds.
 - Not there: Brave, Edge, Windows, `agentws`. The skill's steps in Brave stay with the user and are reported as left to them. `e2e/download-prompt.ts --headed` answers file dialogs by hand and was not tried on the X seat.
 
 ## Live checks and demos

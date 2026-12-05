@@ -25,7 +25,7 @@ What counts is what a tester gets: steps recorded once and in order, an expected
 
 Its report is not the proof. Run `bun run check` on its branch, break its code to see its checks red, then use the build as a tester would in the agentws Brave: `agentws brave --extension dist URL`, the native shortcut with `agentws key`, native clicks, `agentws shot`, on a real page as well as the demo application. Tell the agent what the earlier changes taught before it starts, and what its change will be judged on.
 
-In a cloud session there is no Brave and no agentws: the live flow on the X seat and recordings on third-party pages (`record` in `e2e/site.ts`, read against what the page holds) stand in, and the part in Brave is reported as left to the user.
+In a cloud session there is no Brave and no agentws: the live flow on the X seat and recordings on third-party pages (`bun run verify:site` for one that is ready, `record` in `e2e/site.ts` for another, read against what the page holds) stand in, and the part in Brave is reported as left to the user.
 
 A video, when the user wants to see the flow: `bun run verify:live -- --record FILE.mp4` under the scratchpad, then send it with `SendUserFile`. The run's page prompt is answered by the script: say so with the video.
 

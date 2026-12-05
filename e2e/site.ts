@@ -3,13 +3,14 @@
 // extension, starts a recording through the real toolbar popup, runs the scenario on the page, stops, exports
 // through the popup and leaves the export extracted in `out`, to be read against what the page really holds.
 //
-//   import { record } from "./e2e/site.ts";
+//   import { record } from "/abs/checkout/e2e/site.ts";
 //   await record({ mask: true, out: "/abs/dir", startUrl: "https://the-internet.herokuapp.com/login", name: "Login",
 //     scenario: async ({ page, settled }) => { await page.locator("#username").click(); … await settled(); } });
 //
-// `out` then holds steps.md, steps.json, the screenshots, popup-lines.txt (the popup's step list) and card-*.md
-// for each card copied with `copyCard`. The page's host must be one the session may reach (`AGENTS.md`).
-// Not part of `bun run check`: a third-party page changes without notice.
+// The caller is a file of its own, anywhere, run with `bun FILE.ts` after `bun run build`: `e2e/site-check.ts` is
+// one, whole. `out` then holds steps.md, steps.json, the screenshots, popup-lines.txt (the popup's step list) and card-*.md
+// for each card copied with `copyCard`. The page's host must be one the session may reach (`AGENTS.md`). Not part of
+// `bun run check`: a third-party page changes without notice.
 import { mkdir, rm, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 
