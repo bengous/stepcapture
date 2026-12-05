@@ -158,6 +158,18 @@ export function definedEnv(): Record<string, string> {
   );
 }
 
+/**
+ * A UTF-8 locale for a browser launched from a process that has none, as a container's is (`POSIX`): Chromium
+ * there writes a download whose name holds a character outside ASCII under another name.
+ */
+function utf8Locale(env: Readonly<Record<string, string>>): Record<string, string> {
+  // The first of the three that is set and not empty decides, as in the C library.
+  const named = [env["LC_ALL"], env["LC_CTYPE"], env["LANG"]].find(
+    (one) => one !== undefined && one !== "",
+  );
+  return /utf-?8/iu.test(named ?? "") ? {} : { LC_ALL: "C.UTF-8" };
+}
+
 /** One DevTools command on its own socket. */
 function send(
   socketUrl: string,
@@ -271,7 +283,7 @@ export async function launch({
     headless,
     slowMo,
     viewport,
-    env: { ...env, XDG_CONFIG_HOME: config },
+    env: { ...env, ...utf8Locale(env), XDG_CONFIG_HOME: config },
     args: [
       `--disable-extensions-except=${extension}`,
       `--load-extension=${extension}`,
