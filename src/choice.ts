@@ -33,7 +33,7 @@ export function shownEchoes(
   secret: boolean = holdsPassword(element),
 ): (attribute: Attribute) => string {
   const typedValue = isTypedInput(element);
-  const choice = maskValues ? choiceAround(element) : null;
+  const choice = maskValues ? choiceUnit(element) : null;
   return ([name, value]) => {
     if (value === "") {
       return value;
@@ -42,7 +42,7 @@ export function shownEchoes(
       return MASK;
     }
     if (choice !== null) {
-      return withoutRepeats(shownInChoice(choice, name, value));
+      return withoutRepeats(shownInChoice(choice.list, name, value));
     }
     if (!maskValues) {
       return withoutRepeats(value);
@@ -67,14 +67,66 @@ function sharedCache(): WeakMap<Element, ReadonlySet<string>> | null {
   return known;
 }
 
-/** The list `choice` sits in: the nearest `listbox` around it, else its parent; `null` for none. */
-function listOf(choice: Element): Element | null {
-  for (let current = choice.parentElement; current !== null; current = current.parentElement) {
+/** The list `element` sits in: the nearest `listbox` around it; `null` for none. */
+function listAround(element: Element): Element | null {
+  for (let current = element.parentElement; current !== null; current = current.parentElement) {
     if (roleOf(current) === "listbox") {
       return current;
     }
   }
-  return choice.parentElement;
+  return null;
+}
+
+function optionsIn(element: Element): Element[] {
+  return [element, ...element.querySelectorAll("[role]")].filter((one) => isChoice(one));
+}
+
+/**
+ * The part of `list` that is `option`'s alone: the option and what wraps it up to the first element that holds another
+ * option (`<div data-airport="…"><div role="option">…</div></div>`).
+ */
+function unitOf(option: Element, list: Element): Element {
+  let unit = option;
+  for (
+    let current = option.parentElement;
+    current !== null && current !== list && optionsIn(current).length === 1;
+    current = current.parentElement
+  ) {
+    unit = current;
+  }
+  return unit;
+}
+
+/**
+ * The option's part of a list (`unitOf`) that `element` is or sits in, with the list, or the option alone and its
+ * parent outside a `listbox`; `null` for an element of no option.
+ */
+function choiceUnit(element: Element): { readonly unit: Element; readonly list: Element } | null {
+  const list = listAround(element);
+  if (list === null) {
+    const option = choiceAround(element);
+    return option === null ? null : { unit: option, list: option.parentElement ?? option };
+  }
+  let unit: Element | null = null;
+  for (
+    let current: Element | null = element;
+    current !== null && current !== list;
+    current = current.parentElement
+  ) {
+    const count = optionsIn(current).length;
+    if (count > 1) {
+      break;
+    }
+    if (count === 1 || choiceAround(current) !== null) {
+      unit = current;
+    }
+  }
+  return unit === null ? null : { unit, list };
+}
+
+/** Whether `element` is an option built from other elements, sits in one or wraps one alone in its list. */
+export function isInChoice(element: Element): boolean {
+  return choiceUnit(element) !== null;
 }
 
 /** An attribute value's shape, its numbers left out, under its name: `id`, `mat-option-#`. */
@@ -82,10 +134,10 @@ function slotOf(name: string, value: string): string {
   return `${name}\u0000${value.replaceAll(/\d+/gu, "#")}`;
 }
 
-/** Each value `option` and the elements in it carry, a class by its names, by its shape, with the numbers in it. */
-function slotsOf(option: Element): Map<string, number[][]> {
+/** Each value `unit` and the elements in it carry, a class by its names, by its shape, with the numbers in it. */
+function slotsOf(unit: Element): Map<string, number[][]> {
   const slots = new Map<string, number[][]>();
-  for (const node of [option, ...option.querySelectorAll("*")]) {
+  for (const node of [unit, ...unit.querySelectorAll("*")]) {
     for (const { name, value } of Array.from(node.attributes)) {
       if (STATE_ATTRIBUTES.test(name)) {
         continue;
@@ -100,19 +152,23 @@ function slotsOf(option: Element): Map<string, number[][]> {
   return slots;
 }
 
-/** Whether the numbers at one place of a value are the same in every option, or count the options as they come. */
-function counts(numbers: readonly number[]): boolean {
+/**
+ * Whether the numbers at one place of a value say nothing of the option: the same in every option, or each option's
+ * own place in the list, counted from 0 or from 1 (`react-select-3-option-2`). Any other number, even one that grows
+ * by one from option to option (`year-1987`, `data-value="22"`), may be the value itself.
+ */
+function placeOnly(numbers: readonly number[]): boolean {
   const [first = 0] = numbers;
   return (
     numbers.every((number) => number === first) ||
-    numbers.every((number, index) => number - index === first)
+    [0, 1].some((base) => numbers.every((number, index) => number === index + base))
   );
 }
 
 /**
- * The values that every option of `list` carries, by their shape (`slotOf`): the same in each, or but for a number that
- * counts the options (`react-select-3-option-2`), which says their place and nothing else. None with a single option:
- * nothing then tells what names it from what names the list.
+ * The values that every option's part of `list` carries (`unitOf`), by their shape (`slotOf`): the same in each, or
+ * but for a number that is the option's place (`placeOnly`). None with a single option: nothing then tells what names
+ * it from what names the list.
  */
 function sharedIn(list: Element): ReadonlySet<string> {
   const cache = sharedCache();
@@ -120,9 +176,11 @@ function sharedIn(list: Element): ReadonlySet<string> {
   if (known !== undefined) {
     return known;
   }
-  const options = [...list.querySelectorAll("[role]")].filter((one) => isChoice(one));
+  const units = optionsIn(list)
+    .filter((option) => option !== list)
+    .map((option) => unitOf(option, list));
   const found = new Set<string>();
-  const [first, ...others] = options.map((option) => slotsOf(option));
+  const [first, ...others] = units.map((unit) => slotsOf(unit));
   if (first !== undefined && others.length > 0) {
     for (const [slot, places] of first) {
       const each = others.map((slots) => slots.get(slot));
@@ -130,7 +188,7 @@ function sharedIn(list: Element): ReadonlySet<string> {
       if (
         each.every((one) => one?.length === places.length) &&
         places.every((numbers, place) =>
-          numbers.every((_, index) => counts(all.map((one) => one?.[place]?.[index] ?? -1))),
+          numbers.every((_, index) => placeOnly(all.map((one) => one?.[place]?.[index] ?? -1))),
         )
       ) {
         found.add(slot);
@@ -142,17 +200,16 @@ function sharedIn(list: Element): ReadonlySet<string> {
 }
 
 /**
- * What to show of an attribute of an option built from other elements, or of an element in one, with the mask: what
- * says its state or its place, and what every option of its list carries; any other value is masked, a class by each
- * of its names. A code, a link, an image's `alt` would otherwise name the choice, and the same of every option around
- * it, by elimination.
+ * What to show of an attribute of an option built from other elements, of an element in one or of one that wraps it
+ * alone in its list, with the mask (`list` is the option's list): what says its state or its place, and what every
+ * option of the list carries; any other value is masked, a class by each of its names. A code, a link, an image's
+ * `alt` would otherwise name the choice, and the same of every option around it, by elimination.
  */
-function shownInChoice(choice: Element, name: string, value: string): string {
+function shownInChoice(list: Element, name: string, value: string): string {
   if (STATE_ATTRIBUTES.test(name)) {
     return value;
   }
-  const list = listOf(choice);
-  const kept = list === null ? new Set<string>() : sharedIn(list);
+  const kept = sharedIn(list);
   if (name !== "class") {
     return kept.has(slotOf(name, value)) ? value : MASK;
   }
@@ -169,8 +226,8 @@ function shownDescendant(element: Element, id: string): string {
   const root = element.getRootNode();
   // oxlint-disable-next-line unicorn/prefer-query-selector -- an id is not always a CSS identifier (`1st`).
   const named = (root instanceof ShadowRoot ? root : element.ownerDocument).getElementById(id);
-  const choice = named === null ? null : choiceAround(named);
-  return choice === null ? id : shownInChoice(choice, "id", id);
+  const found = named === null ? null : choiceUnit(named);
+  return found === null ? id : shownInChoice(found.list, "id", id);
 }
 
 // The attribute values and class names of the options chosen in this page that the mask hides in the options
@@ -187,20 +244,23 @@ const chosenAttributes = new Set<string>();
 export function rememberChoice(choice: Element): void {
   const outer = ownReading;
   ownReading = {};
+  const found = choiceUnit(choice);
   try {
-    rememberChoiceIn(choice);
+    if (found !== null) {
+      rememberChoiceIn(found.unit, found.list);
+    }
   } finally {
     ownReading = outer;
   }
 }
 
-function rememberChoiceIn(choice: Element): void {
-  rememberValue(choice.textContent, false);
-  const walker = choice.ownerDocument.createTreeWalker(choice, NodeFilter.SHOW_TEXT);
+function rememberChoiceIn(unit: Element, list: Element): void {
+  rememberValue(unit.textContent, false);
+  const walker = unit.ownerDocument.createTreeWalker(unit, NodeFilter.SHOW_TEXT);
   while (walker.nextNode() !== null) {
     rememberValue(walker.currentNode.textContent ?? "", false);
   }
-  const attributes = [choice, ...choice.querySelectorAll("*")].flatMap((node) =>
+  const attributes = [unit, ...unit.querySelectorAll("*")].flatMap((node) =>
     Array.from(node.attributes).filter(
       ({ name, value }) => name !== "style" && !name.startsWith("on") && value.trim() !== "",
     ),
@@ -210,7 +270,7 @@ function rememberChoiceIn(choice: Element): void {
     const parts = name === "class" ? value.split(/\s+/u).filter(Boolean) : [value.trim()];
     // A single character (an option's index `0`) would mask the same number everywhere.
     const hidden = parts.filter(
-      (part) => part.length > 1 && shownInChoice(choice, name, part) === MASK,
+      (part) => part.length > 1 && shownInChoice(list, name, part) === MASK,
     );
     for (const one of hidden) {
       chosenAttributes.add(one);

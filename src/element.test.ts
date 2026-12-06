@@ -755,11 +755,15 @@ describe("a choice in a select built from other elements, with the mask", () => 
   // As intl-tel-input renders its country list (`COUNTRY`); a language picker built from links, MUI's options numbered by
   // place, and options named by a code.
   const PICKERS = `<main><h2>Coordonnées</h2>
-    <div class="iti"><div role="combobox" id="cb" aria-controls="countries" aria-activedescendant="iti-0__item-ch" aria-label="Pays" tabindex="0"><div class="iti__flag iti__ch"></div></div>
+    <div class="iti"><div role="combobox" id="cb" aria-controls="countries" aria-activedescendant="iti-0__item-ch" data-country="ch" aria-label="Pays" tabindex="0"><div class="iti__flag iti__ch"></div></div>
     <ul role="listbox" id="countries" aria-label="Liste des pays">${COUNTRY("de", "49", "Allemagne", "Drapeau allemand")}${COUNTRY("ch", "41", "Suisse", "Drapeau suisse")}${COUNTRY("fr", "33", "France", "Drapeau français")}</ul></div>
     <div role="listbox" id="langs" aria-label="Langue"><a role="option" href="/lang/it" class="lang">Italiano</a><a role="option" href="/lang/rm" class="lang">Rumantsch</a></div>
     <ul role="listbox" id="ages"><li role="option" id="ages-option-0" class="MuiMenuItem-root" data-value="10">Ten</li><li role="option" id="ages-option-1" class="MuiMenuItem-root" data-value="20">Twenty</li><li role="option" id="ages-option-2" class="MuiMenuItem-root" data-value="30">Thirty</li></ul>
-    <div role="listbox" id="codes" aria-label="Indicatif"><span role="option" aria-label="CH">🇨🇭</span><span role="option" aria-label="FR">🇫🇷</span></div></main>`;
+    <div role="listbox" id="codes" aria-label="Indicatif"><span role="option" aria-label="CH">🇨🇭</span><span role="option" aria-label="FR">🇫🇷</span></div>
+    <ul role="listbox" id="floors"><li role="option" data-value="11">Étage 11</li><li role="option" data-value="12">Étage 12</li><li role="option" data-value="13">Étage 13</li></ul>
+    <div role="listbox" id="years"><div role="option" id="year-1987">Année 1987</div><div role="option" id="year-1988">Année 1988</div><div role="option" id="year-1989">Année 1989</div></div>
+    <div role="listbox" id="airports"><div class="wrap" data-airport="PANDOR"><div role="option">Pandor Field</div></div><div class="wrap" data-airport="KELSO"><div role="option">Kelso Strip</div></div></div>
+    <ul role="listbox" id="found"><li role="option" data-country-code="lt" class="match">Lituanie</li></ul></main>`;
   // What names a country or a language, and their numbers, whole or in an XPath.
   const NAMING = [
     "Suisse",
@@ -787,9 +791,23 @@ describe("a choice in a select built from other elements, with the mask", () => 
     '"CH"',
     "'CH'",
     "🇨🇭",
+    "Étage",
+    "11",
+    "12",
+    "13",
+    "198",
+    "Année",
+    "PANDOR",
+    "KELSO",
+    "Pandor",
+    "Kelso",
+    "Lituanie",
+    '"lt"',
+    "'lt'",
   ];
   const leaks = (target: unknown): string[] => {
-    const shown = JSON.stringify(target);
+    // The quotes of an attribute, unescaped: `"ch"` as the opening tag writes it.
+    const shown = JSON.stringify(target).replaceAll(String.raw`\"`, '"');
     return NAMING.filter((one) => shown.includes(one));
   };
 
@@ -802,11 +820,15 @@ describe("a choice in a select built from other elements, with the mask", () => 
       document.querySelector("[href='/lang/rm']"),
       document.querySelector("#ages-option-1"),
       document.querySelector("[aria-label='CH']"),
+      document.querySelector("#floors [data-value='12']"),
+      document.querySelector("#year-1988"),
+      document.querySelector("[data-airport='PANDOR'] [role=option]"),
+      document.querySelector("#found [role=option]"),
     ].filter((one): one is Element => one !== null);
     for (const one of chosen) {
       rememberChoice(one.closest("[role=option]") ?? one);
     }
-    expect(chosen).toHaveLength(6);
+    expect(chosen).toHaveLength(10);
     for (const one of chosen) {
       const target = element.targetOf(one, ONE, true);
       expect([one.outerHTML.slice(0, 40), leaks(target)]).toEqual([one.outerHTML.slice(0, 40), []]);
@@ -816,6 +838,9 @@ describe("a choice in a select built from other elements, with the mask", () => 
       '<li role="option" id="••••" class="iti__country iti__standard" aria-selected="false" data-country-code="••••" data-dial-code="••••">',
     );
     expect(option.description.name).toBe("••••");
+    // What wraps an option alone is masked as the option is, but for what every option's wrapper carries.
+    const airport = element.targetOf(chosen[8] as Element, ONE, true);
+    expect(airport.block.html).toContain('<div class="wrap" data-airport="••••">');
     // The place of an option stays: its rank, and an id or a class that every option carries but for its number.
     const age = element.targetOf(chosen[4] as Element, ONE, true);
     expect(age.description.openingTag).toBe(
@@ -851,6 +876,17 @@ describe("a choice in a select built from other elements, with the mask", () => 
     const target = element.targetOf(image, ONE, true);
     expect(target.block.html).toBe('<img alt="••••" src="••••" data-stepcapture-target="">');
     expect(target.description.name).toBe("••••");
+  });
+
+  test("an attribute value the mask hid in the option chosen is masked where the page writes it as text", () => {
+    document.body.innerHTML = `<ul role="listbox"><li role="option" data-value="niveau-haut">Haut</li><li role="option" data-value="niveau-bas">Bas</li></ul><p id="code">Code niveau-haut</p>`;
+    const option = document.querySelector("li");
+    const code = document.querySelector("#code");
+    if (option === null || code === null) {
+      throw new Error("No option");
+    }
+    rememberChoice(option);
+    expect(element.targetOf(code, ONE, true).state.text).toBe("Code ••••");
   });
 
   test("without the mask, every attribute reads as the page wrote it", () => {

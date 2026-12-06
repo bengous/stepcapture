@@ -1,9 +1,10 @@
+import { isInChoice } from "./choice.ts";
 // The list item or table row and the dialog around an element, by which `src/locators.ts` scopes a candidate: three
 // identical "Supprimer" buttons are told apart by the text of their list item or row, a "Confirmer" by its dialog's title.
 import { quoted, textOf } from "./describe.ts";
 import { isItem, roleAt } from "./list.ts";
 import type { Around } from "./locators.ts";
-import { choiceAround, typedTextAround } from "./mask.ts";
+import { typedTextAround } from "./mask.ts";
 
 const AROUND_DEPTH = 64;
 const TEXT_LIMIT = 80;
@@ -35,8 +36,7 @@ function itemAround(item: Element, element: Element, maskValues: boolean): Aroun
     const node = walker.currentNode;
     const blocked = node.parentElement?.closest(NOT_ITEM_TEXT) ?? null;
     const text = quoted(node.textContent ?? "");
-    const chosen =
-      maskValues && node.parentElement !== null && choiceAround(node.parentElement) !== null;
+    const chosen = maskValues && node.parentElement !== null && isInChoice(node.parentElement);
     if (
       !element.contains(node) &&
       !chosen &&
