@@ -232,6 +232,91 @@ for (const option of document.querySelectorAll('[role=option]')) {
 </script>
 </body></html>`;
 
+// What the tester types in editable elements and chooses with the keyboard, which the page then shows elsewhere: a
+// note editor whose text a button publishes as a list, emptying it; a message editor the page sends and empties on
+// Enter, as a chat does; a select built as MUI builds its own, the focus moving to its options; one built as Angular
+// Material builds its own, the focus staying on it and naming the active option; a list of options that are buttons,
+// which the browser clicks on Enter. Each choice is written again in a line of the page.
+const TYPING = `<!doctype html><html lang="fr"><head><title>Saisie libre</title>${STYLE}
+<style>.editor{border:1px solid #b8c2cc;padding:6px;min-height:24px}.editor p{margin:0 0 6px}[role=listbox]{border:1px solid #b8c2cc;margin:4px 0;padding:2px}[role=option]{padding:2px 6px}[role=option]:focus,.active{background:#cfe2ff}[role=combobox]{border:1px solid #b8c2cc;padding:6px;min-height:20px}</style></head><body>
+<main><div class="card"><h6>Saisie libre</h6>
+  <div class="row"><span>Note</span><div id="note" class="editor" contenteditable="true" role="textbox" aria-label="Note"><p><br></p></div></div>
+  <div class="row"><button type="button" id="publish">Publier</button></div>
+  <ul id="published" aria-label="Publiées"></ul>
+  <div class="row"><span>Message</span><div id="message" class="editor" contenteditable="true" aria-label="Message"></div></div>
+  <ul id="chat" aria-label="Discussion"></ul>
+  <div class="row"><span id="bureau-label">Bureau</span><div id="bureau" role="combobox" tabindex="0" aria-haspopup="listbox" aria-expanded="false" aria-labelledby="bureau-label"></div></div>
+  <ul id="bureau-list" role="listbox" aria-labelledby="bureau-label" hidden><li role="option" tabindex="-1">Bureau-Nord-2210</li><li role="option" tabindex="-1">Bureau-Sud-4432</li><li role="option" tabindex="-1">Bureau-Est-6654</li></ul>
+  <p id="bureau-picked">Aucun bureau</p>
+  <div class="row"><span id="ville-label">Ville</span><div id="ville" role="combobox" tabindex="0" aria-haspopup="listbox" aria-expanded="false" aria-controls="ville-list" aria-labelledby="ville-label"></div></div>
+  <p id="ville-picked">Aucune ville</p>
+  <div class="row"><span id="taille-label">Taille</span><button type="button" id="taille" aria-haspopup="listbox" aria-expanded="false">Choisir</button></div>
+  <div id="taille-list" role="listbox" aria-labelledby="taille-label" hidden><button type="button" role="option">Taille-Petite-1180</button><button type="button" role="option">Taille-Grande-3390</button></div>
+  <p id="taille-picked">Aucune taille</p>
+  <div class="row"><button type="button" id="done">Terminer</button></div>
+</div></main>
+<div id="overlay"><div id="ville-list" role="listbox" aria-labelledby="ville-label" hidden><div role="option" id="ville-1">Ville-Alpha-3301</div><div role="option" id="ville-2">Ville-Beta-5502</div><div role="option" id="ville-3">Ville-Gamma-7703</div></div></div>
+<script>
+const $ = (selector) => document.querySelector(selector);
+$('#publish').addEventListener('click', () => {
+  for (const line of $('#note').innerText.split('\\n').filter((one) => one.trim() !== '')) {
+    $('#published').insertAdjacentHTML('beforeend', '<li></li>');
+    $('#published').lastElementChild.textContent = line;
+  }
+  $('#note').innerHTML = '<p><br></p>';
+});
+$('#message').addEventListener('keydown', (event) => {
+  if (event.key === 'Enter' && !event.shiftKey) {
+    event.preventDefault();
+    $('#chat').insertAdjacentHTML('beforeend', '<li></li>');
+    $('#chat').lastElementChild.textContent = $('#message').textContent;
+    $('#message').textContent = '';
+  }
+});
+// Bureau: the focus moves into the list, as in MUI's menu.
+const bureau = $('#bureau'), bureauList = $('#bureau-list');
+const bureauOptions = [...bureauList.querySelectorAll('[role=option]')];
+const openBureau = () => { bureauList.hidden = false; bureau.setAttribute('aria-expanded', 'true'); bureauOptions[0].focus(); };
+const chooseBureau = (option) => {
+  bureau.textContent = option.textContent; $('#bureau-picked').textContent = 'Bureau choisi : ' + option.textContent;
+  bureauList.hidden = true; bureau.setAttribute('aria-expanded', 'false'); bureau.focus();
+};
+bureau.addEventListener('click', openBureau);
+bureau.addEventListener('keydown', (event) => { if (['Enter', ' ', 'ArrowDown'].includes(event.key)) { event.preventDefault(); openBureau(); } });
+bureauList.addEventListener('keydown', (event) => {
+  const at = bureauOptions.indexOf(document.activeElement);
+  if (event.key === 'ArrowDown') { event.preventDefault(); bureauOptions[Math.min(at + 1, bureauOptions.length - 1)].focus(); }
+  if (event.key === 'Enter') { event.preventDefault(); chooseBureau(document.activeElement); }
+});
+bureauList.addEventListener('click', (event) => { const option = event.target.closest('[role=option]'); if (option) chooseBureau(option); });
+// Ville: the focus stays on the select, which names the active option, as Angular Material's does.
+const ville = $('#ville'), villeList = $('#ville-list');
+const villeOptions = [...villeList.querySelectorAll('[role=option]')];
+let active = 0;
+const showActive = () => { villeOptions.forEach((one, index) => one.classList.toggle('active', index === active)); ville.setAttribute('aria-activedescendant', villeOptions[active].id); };
+const openVille = () => { const box = ville.getBoundingClientRect(); villeList.style.cssText = 'position:absolute;background:#fff;left:' + box.left + 'px;top:' + (box.bottom + scrollY) + 'px'; villeList.hidden = false; ville.setAttribute('aria-expanded', 'true'); active = 0; showActive(); };
+const chooseVille = (option) => {
+  ville.textContent = option.textContent; $('#ville-picked').textContent = 'Ville choisie : ' + option.textContent;
+  villeList.hidden = true; ville.setAttribute('aria-expanded', 'false'); ville.removeAttribute('aria-activedescendant');
+};
+ville.addEventListener('click', () => { if (villeList.hidden) openVille(); });
+ville.addEventListener('keydown', (event) => {
+  if (villeList.hidden) { if ([' ', 'Enter', 'ArrowDown'].includes(event.key)) { event.preventDefault(); openVille(); } return; }
+  if (event.key === 'ArrowDown') { event.preventDefault(); active = Math.min(active + 1, villeOptions.length - 1); showActive(); }
+  if (event.key === 'Enter' || event.key === ' ') { event.preventDefault(); chooseVille(villeOptions[active]); }
+});
+villeList.addEventListener('click', (event) => { const option = event.target.closest('[role=option]'); if (option) chooseVille(option); });
+// Taille: options that are buttons, which the browser clicks on Enter.
+const taille = $('#taille'), tailleList = $('#taille-list');
+taille.addEventListener('click', () => { tailleList.hidden = false; taille.setAttribute('aria-expanded', 'true'); tailleList.querySelector('button').focus(); });
+tailleList.addEventListener('keydown', (event) => { if (event.key === 'ArrowDown') { event.preventDefault(); document.activeElement.nextElementSibling?.focus(); } });
+tailleList.addEventListener('click', (event) => {
+  const option = event.target.closest('[role=option]');
+  if (option) { $('#taille-picked').textContent = 'Taille choisie : ' + option.textContent; tailleList.hidden = true; taille.setAttribute('aria-expanded', 'false'); }
+});
+</script>
+</body></html>`;
+
 const PAGES: ReadonlyMap<string, string> = new Map([
   ["/form", FORM],
   ["/frame", FRAME],
@@ -244,6 +329,7 @@ const PAGES: ReadonlyMap<string, string> = new Map([
   ["/masked", MASKED],
   ["/masked-frame", MASKED_FRAME],
   ["/widgets", WIDGETS],
+  ["/typing", TYPING],
 ]);
 
 const EXTENSION = join(import.meta.dir, "../dist");

@@ -3,6 +3,7 @@ import { contextOf } from "./context.ts";
 import type { Context } from "./context.ts";
 import { descriptionOf, isInjected, quoted, shownAttributesOf } from "./describe.ts";
 import type { Description } from "./describe.ts";
+import { editableText, isEditingHost } from "./editable.ts";
 import { rankXPaths, xpathCandidates } from "./locators.ts";
 import type {
   Candidate,
@@ -54,7 +55,10 @@ const SCOPE_DEPTH = 6;
 const DROPPED = "script, style, noscript, template, link, meta";
 const SCOPE_HEADINGS: ReadonlySet<string> = new Set(["h1", "h2", "h3", "h4", "h5", "h6", "legend"]);
 
-/** The element's value as the tester left it: a password is masked, a select gives its chosen options' text. */
+/**
+ * The element's value as the tester left it: a password is masked, a select gives its chosen options' text, an
+ * editable element's root its text (`editableText`).
+ */
 export function valueOf(element: Element, maskValues: boolean): string | null {
   if (element instanceof HTMLSelectElement) {
     const chosen = Array.from(element.selectedOptions, (option) => quoted(option.text)).join(", ");
@@ -68,6 +72,9 @@ export function valueOf(element: Element, maskValues: boolean): string | null {
   }
   if (element instanceof HTMLInputElement || element instanceof HTMLTextAreaElement) {
     return isPasswordField(element) || maskValues ? MASK : element.value;
+  }
+  if (isEditingHost(element)) {
+    return maskValues ? MASK : editableText(element);
   }
   return null;
 }
