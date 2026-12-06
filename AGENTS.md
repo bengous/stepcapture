@@ -17,7 +17,7 @@ A Chrome, Edge and Brave extension: what it records, the export format and the p
 | `src/settings/` | the settings' shape, defaults and schema, the export folder |
 | `src/pages/` | the popup and the settings page, with their html and css |
 
-`e2e/` holds the headless checks (`*.e2e.ts`) and their kit; `scripts/` the build, the e2e runner, the replay, the cloud setup and the README's demo GIF (`scripts/demo.ts`); `.github/workflows/` the CI. A new file goes in its subject's folder, and a rule that covers a whole folder names it with `/**` (`src/mask/**`); the build names the folder of each entry point (`ENTRY_FOLDERS` in `scripts/build.ts`).
+`e2e/` holds the headless checks (`*.e2e.ts`) and their kit; `bench/` the verification bench (trap pages, third-party scenarios, the comparison with main, the mutations); `scripts/` the build, the e2e runner, the replay, the cloud setup and the README's demo GIF (`scripts/demo.ts`); `.github/workflows/` the CI. A new file goes in its subject's folder, and a rule that covers a whole folder names it with `/**` (`src/mask/**`); the build names the folder of each entry point (`ENTRY_FOLDERS` in `scripts/build.ts`).
 
 This file holds what every change needs. What concerns some files only is a rule under `.claude/rules/`, which names those files in its `paths`: Claude Code loads it when it reads one of them; another agent reads it before changing them.
 
@@ -32,8 +32,9 @@ This file holds what every change needs. What concerns some files only is a rule
 | `masking.md` | what a step reads from the page (its name, its XPath candidates, the DOM block), and how a value is masked there |
 | `screenshot-covers.md` | the grey covers drawn on screenshots |
 | `tests.md` | the unit tests, how an XPath is counted, `e2e/`, the live check and its seats, the CI |
+| `bench.md` | the verification bench, `bench/` |
 
-The `verify-stepcapture` skill (`.agents/skills/`, linked from `.claude/skills/`) is how a change is shown to work: the behavior, from the headless flow to the user's Brave.
+The `verify-stepcapture` skill (`.agents/skills/`, linked from `.claude/skills/`) is how a change is shown to work: the behavior, from the headless flow to the user's Brave. Its `bench.md` is how a change is verified against main with `bun run bench`, scaled to what the change can break, and the author's checklist before handing a change over.
 
 ## What every change keeps
 
@@ -48,13 +49,14 @@ The `verify-stepcapture` skill (`.agents/skills/`, linked from `.claude/skills/`
 
 - `src/export/session.ts` holds the recording as stored and as exported, as zod schemas the types come from: its field names and values are the `steps.json` format agents read. Tighten a schema there; change a field only as an export format change, with `docs/steps-format.md` and `bun run replay` (`scripts/replay.ts`), which reads it. A schema drops the keys it does not name, so a field missing there never reaches storage.
 - `src/messages.ts` holds every request between popup, page and service worker with its reply. A new request starts in `RequestSchema` there: the service worker's `handle` then fails to compile until it answers it with the promised reply.
-- `tsconfig.json` checks the runtime (`chrome`, DOM, no Bun); `tsconfig.tools.json` checks the unit tests, `e2e/` and `scripts/` (Bun).
+- `tsconfig.json` checks the runtime (`chrome`, DOM, no Bun); `tsconfig.tools.json` checks the unit tests, `e2e/`, `bench/` and `scripts/` (Bun).
 
 ## Commands
 
 - `bun run check:fast`: typecheck, lint, format check, unit tests, in about three seconds. Run it while iterating; `bun test src/FOLDER` runs one subject's unit tests.
 - `bun run check`: `check:fast`, then the headless flow (`bun run test:e2e`, `scripts/e2e.ts`): every `e2e/*.e2e.ts`, six at a time, on pages `e2e/kit.ts` serves on the loopback, reaching no other host. About two minutes in a cloud session (1 min 48 s at 0.12.6; nine, one file at a time, before), bounded by its longest file; it ends on a total and answers by its exit code. `bun run test:e2e NAME…` runs those files only.
 - The CI (`.github/workflows/check.yml`) runs `check:fast` and the build, the headless flow, and `verify:live` on a virtual X screen, on every pull request and on `main`. Green `types, lint, format, unit tests, build` and `headless flow` on a branch's head are the proof of those: read them, do not run them again to show it. The live job does not block yet (#37). `tests.md` says how to read it and what it leaves out.
+- `bun run bench compare` records the trap pages with main's build and the working tree's, masked and not, and reports what differs: about 7 minutes in a cloud session; `bun run bench` alone lists its commands.
 - `bun run verify:live` presses the shortcuts with native keys in a shown Chromium, about thirty seconds; `bun run verify:site` records on two third-party pages, about thirty seconds. Both print `ok` or `FAIL` lines and answer by their exit code. `tests.md` says how they run.
 
 ## Cloud sessions
