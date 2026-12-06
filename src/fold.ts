@@ -7,11 +7,35 @@
 
 // What a value and the page's text are compared as (`folded`): without the characters that draw nothing (an editor's
 // fillers U+200B, CKEditor's U+2060, U+FEFF, joiners, marks of direction), each character in its compatibility
-// decomposition (NFKD: a full-width letter, a ligature, a non-breaking space, a superscript digit) without the marks
-// that combine with a letter (an accent, as NFD writes `é`, or as a title in capitals leaves it out). Two texts that
-// look the same, or differ only by their accents, then compare equal: a value typed with `é` as one character is found
-// where the page writes it as `e` and a combining accent, or as `E` alone.
-const DROPPED_IN_FOLD = /[\p{M}\p{Cf}]/gu;
+// decomposition (NFKD: a full-width letter, a ligature, a non-breaking space, a superscript digit) without the accents
+// that combine with a letter (as NFD writes `é`, or as a title in capitals leaves it out) and the optional vowel points of
+// Hebrew and Arabic. Two texts that look the same, or differ only by those, then compare equal: a value typed with `é` as
+// one character is found where the page writes it as `e` and a combining accent, or as `E` alone. Only those marks: in
+// Devanagari, Thai, Lao and the like a combining mark is a vowel or a virama, a letter of the word (`दिल्ली` without
+// them is three letters), and Japanese voicing marks tell `カ` from `ガ`.
+const INVISIBLE = /^\p{Cf}$/u;
+// The combining marks dropped, by code point: accents (U+0300 to U+036F and their extensions), Hebrew points and Arabic
+// vowel signs. A pattern of them is refused by the linter, which takes a range bound for a mark that combines.
+const DROPPED_MARKS: ReadonlyArray<readonly [number, number]> = [
+  [0x03_00, 0x03_6f],
+  [0x1a_b0, 0x1a_ff],
+  [0x1d_c0, 0x1d_ff],
+  [0x20_d0, 0x20_ff],
+  [0xfe_20, 0xfe_2f],
+  [0x05_91, 0x05_bd],
+  [0x05_bf, 0x05_bf],
+  [0x05_c1, 0x05_c2],
+  [0x05_c4, 0x05_c5],
+  [0x05_c7, 0x05_c7],
+  [0x06_4b, 0x06_5f],
+  [0x06_70, 0x06_70],
+];
+
+/** Whether the fold drops `char`, one code point (`folded`). */
+function droppedInFold(char: string): boolean {
+  const point = char.codePointAt(0) ?? 0;
+  return INVISIBLE.test(char) || DROPPED_MARKS.some(([low, high]) => point >= low && point <= high);
+}
 const NOT_ASCII = /[^\0-\u007F]/gu;
 const ASCII_ONLY = /^[\0-\u007F]*$/u;
 const SPACES = /\s+/gu;
@@ -23,7 +47,9 @@ const foldedChars = new Map<string, string>();
 function foldedChar(char: string): string {
   let fold = foldedChars.get(char);
   if (fold === undefined) {
-    fold = char.normalize("NFKD").replaceAll(DROPPED_IN_FOLD, "");
+    fold = Array.from(char.normalize("NFKD"))
+      .filter((one) => !droppedInFold(one))
+      .join("");
     foldedChars.set(char, fold);
   }
   return fold;
@@ -40,7 +66,7 @@ export interface Folded {
   readonly ends: readonly number[] | null;
 }
 
-/** `text` folded as values are compared (`DROPPED_IN_FOLD`), with the way back to it. */
+/** `text` folded as values are compared (`droppedInFold`), with the way back to it. */
 export function folded(text: string): Folded {
   if (ASCII_ONLY.test(text)) {
     return { text, starts: null, ends: null };
@@ -114,6 +140,20 @@ export function loosened(text: string): Folded {
 /** `value` as it is looked for where the page shows it as it is spaced and cased (`folded`). */
 export function exactKey(value: string): string {
   return folded(value).text;
+}
+
+/**
+ * How many characters the tester typed in `value`, as a keyboard types them (NFC), but for those that draw nothing and
+ * a run of spaces counted once: the floor below which a value is not looked for counts these, not its fold.
+ */
+export function typedLength(value: string): number {
+  return Array.from(
+    value
+      .normalize("NFC")
+      .replaceAll(/\p{Cf}/gu, "")
+      .replaceAll(/\s+/gu, " ")
+      .trim(),
+  ).length;
 }
 
 /** `value` as it is looked for whatever its case and spacing (`loosened`), without the spaces around it. */

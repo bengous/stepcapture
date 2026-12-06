@@ -4,7 +4,7 @@
 // choice in a select built from other elements; and a typed value the page shows again anywhere (`hidingRepeats`).
 // What an attribute shows, an option's included, is `src/choice.ts`'s.
 
-import { loosened, looseKey, rangesOf } from "./fold.ts";
+import { loosened, looseKey, rangesOf, typedLength } from "./fold.ts";
 import { describedAround, isChoice, roleOf } from "./option-list.ts";
 
 export { choiceAround, isChoice, roleOf } from "./option-list.ts";
@@ -236,7 +236,7 @@ let reading: object | null = null;
  */
 export function rememberValue(value: string, password: boolean): void {
   const key = looseKey(value);
-  if (Array.from(key).length >= REPEAT_FLOOR) {
+  if (key !== "" && typedLength(value) >= REPEAT_FLOOR) {
     const secret = (typedValues.get(key) ?? false) || password;
     if (typedValues.get(key) !== secret) {
       typedValues.set(key, secret);

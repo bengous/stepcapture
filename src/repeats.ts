@@ -1,7 +1,7 @@
 // The page's text that repeats a value a field holds, a summary, a greeting, a debug view of a form, found by the
 // recorder for a screenshot's covers (`src/fields.ts`): the exact text, in the document of the field or one read with
 // it, while a field holds it.
-import { exactKey, folded, loosened, looseKey, rangesOf } from "./fold.ts";
+import { exactKey, folded, loosened, looseKey, rangesOf, typedLength } from "./fold.ts";
 import { isEditable } from "./mask.ts";
 import type { FieldsReport, Rect } from "./messages.ts";
 import { intersect, moved, rectOf, visiblePart } from "./visible.ts";
@@ -118,12 +118,15 @@ const BETWEEN_NODES = "\u0000";
 
 function bySecret(
   values: Iterable<readonly [string, boolean]>,
+  keyOf: (value: string) => string,
+  floor: number,
 ): Readonly<Record<"plain" | "secret", readonly string[]>> {
   const plain = new Set<string>();
   const secret = new Set<string>();
   for (const [value, isSecret] of values) {
-    if (Array.from(value).length >= MIN_REPEAT && !value.includes(BETWEEN_NODES)) {
-      (isSecret ? secret : plain).add(value);
+    const key = keyOf(value);
+    if (typedLength(value) >= floor && key !== "" && !key.includes(BETWEEN_NODES)) {
+      (isSecret ? secret : plain).add(key);
     }
   }
   return { plain: [...plain], secret: [...secret] };
@@ -132,17 +135,17 @@ function bySecret(
 /**
  * What to search the page's text for, folded both sides as the text export compares them (`src/fold.ts`): each value a
  * field holds, as it is spaced and cased; each value the recorder remembers the tester typed or chose
- * (`rememberedValues` in `src/mask.ts`), whatever its case and spacing; from `MIN_REPEAT` characters on once folded.
+ * (`rememberedValues` in `src/mask.ts`), whatever its case and spacing. A field's value from `MIN_REPEAT` characters
+ * on as typed (`typedLength`).
  */
 export function soughtOf(
   values: ReadonlyMap<string, boolean>,
   remembered: ReadonlyMap<string, boolean>,
 ): Sought {
+  // A remembered value was kept from `REPEAT_FLOOR` characters on as typed (`rememberValue`); its key may be shorter.
   return {
-    exact: bySecret(Array.from(values, ([value, secret]) => [exactKey(value), secret] as const)),
-    loose: bySecret(
-      Array.from(remembered, ([value, secret]) => [looseKey(value), secret] as const),
-    ),
+    exact: bySecret(values, exactKey, MIN_REPEAT),
+    loose: bySecret(remembered, looseKey, 0),
   };
 }
 

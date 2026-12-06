@@ -24,6 +24,71 @@ export function choiceAround(element: Element): Element | null {
   return null;
 }
 
+/** The list `element` sits in: the nearest `listbox` around it; `null` for none. */
+export function listAround(element: Element): Element | null {
+  for (let current = element.parentElement; current !== null; current = current.parentElement) {
+    if (roleOf(current) === "listbox") {
+      return current;
+    }
+  }
+  return null;
+}
+
+// What a list's part for one option never holds beside it: a part of the page around the list (a heading, a control, a
+// link, another list). Climbing past one of them, a lone option's "list" was a whole section, and its title, the
+// button after it and every XPath through it were masked.
+const AROUND_OPTION =
+  'h1, h2, h3, h4, h5, h6, [role="heading"], button, input, select, textarea, a[href], label, [role="button"], [role="combobox"], [role="listbox"], [role="textbox"]';
+// How far a list may be above its option when no `listbox` marks it.
+const LOOSE_DEPTH = 6;
+
+/** Whether `element` holds an option other than `option`, its own options and those around it left out. */
+function holdsOtherOption(element: Element, option: Element): boolean {
+  return Array.from(element.querySelectorAll("[role]")).some(
+    (one) => isChoice(one) && !option.contains(one) && !one.contains(option),
+  );
+}
+
+const looseByReading = new WeakMap<object, WeakMap<Element, Element | null>>();
+
+/**
+ * The list of `option` when no `listbox` holds it: the nearest element around it that holds another option
+ * (`<div class="menu"><div data-airport="…"><div role="option">`), climbing at most `LOOSE_DEPTH` elements and only
+ * through elements that hold nothing of the page around a list beside the option (`AROUND_OPTION`). `null` for an
+ * option in a `listbox`, or with no other option close enough: it is then alone in its list.
+ */
+export function looseListOf(option: Element, reading: object | null): Element | null {
+  const cache = reading === null ? null : (looseByReading.get(reading) ?? new WeakMap());
+  if (reading !== null && cache !== null) {
+    looseByReading.set(reading, cache);
+  }
+  const known = cache?.get(option);
+  if (known !== undefined) {
+    return known;
+  }
+  let found: Element | null = null;
+  // An option in a `listbox` has its list: one beside it is another list.
+  let current = listAround(option) === null ? option.parentElement : null;
+  for (let depth = 0; current !== null && depth < LOOSE_DEPTH; depth += 1) {
+    if (holdsOtherOption(current, option)) {
+      found = current;
+      break;
+    }
+    if (Array.from(current.querySelectorAll(AROUND_OPTION)).some((one) => !option.contains(one))) {
+      break;
+    }
+    current = current.parentElement;
+  }
+  cache?.set(option, found);
+  return found;
+}
+
+/** Whether `option` has another option in its list (`listAround`, `looseListOf`): it can be named by elimination. */
+function hasPeers(option: Element, reading: object | null): boolean {
+  const list = listAround(option) ?? looseListOf(option, reading);
+  return list !== null && holdsOtherOption(list, option);
+}
+
 // The attributes by which an option names another element as what labels or describes it, by its `id`.
 const REFERENCES = ["aria-labelledby", "aria-describedby", "aria-details"] as const;
 
@@ -73,10 +138,14 @@ function optionsOf(element: Element, reading: object | null): OptionsOf | null {
       }
     }
   }
-  // An id that several options reference (a hint shared by the list) says nothing of one of them.
+  // An id that several options reference (a hint shared by the list) says nothing of one of them, and what an option
+  // alone in its list references names it no more than its own text, which is masked: a section's title it is labelled
+  // by stays readable.
   const referenced = new Map(
     [...referencing].flatMap(([id, [option, ...others]]) =>
-      option === undefined || others.length > 0 ? [] : [[id, option] as const],
+      option === undefined || others.length > 0 || !hasPeers(option, reading)
+        ? []
+        : [[id, option] as const],
     ),
   );
   const found = { options, referenced };
@@ -90,8 +159,8 @@ export function optionsAt(element: Element, reading: object | null): readonly El
 }
 
 /**
- * The element that `element` is or sits in that one option names as what labels or describes it
- * (`aria-describedby`), with that option: it says which option it is (`<span id="desc-bmv">About Bramvale</span>`
+ * The element that `element` is or sits in that one option, among others in its list, names as what labels or
+ * describes it (`aria-describedby`), with that option: it says which option it is (`<span id="desc-bmv">About Bramvale</span>`
  * beside the list). Only an element with an id is looked for, the page's own element, not a copy.
  */
 export function describedAround(

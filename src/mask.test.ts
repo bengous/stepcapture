@@ -132,3 +132,27 @@ describe("withoutRepeats, a value the page writes in another form", () => {
     expect(hidingRepeats(true, () => withoutRepeats("Idée, ee, éé"))).toBe("Idée, ee, éé");
   });
 });
+
+describe("withoutRepeats, scripts whose combining marks are letters", () => {
+  rememberValue("दिल्ली", false);
+  rememberValue("สุดา", false);
+  rememberValue("שָׁלוֹם רב", false);
+  rememberValue("Nguyễn Thị", false);
+  rememberValue("ガラス窓口", false);
+  // Six characters as typed, three letters without the vowel signs: the floor counts what was typed.
+  rememberValue("بَيْتٌ", false);
+
+  test("a Devanagari or Thai vowel sign is part of the word: the value is remembered and found", () => {
+    expect(hidingRepeats(true, () => withoutRepeats("नई दिल्ली शहर"))).toBe("नई •••• शहर");
+    expect(hidingRepeats(true, () => withoutRepeats("คุณสุดา"))).toBe("คุณ••••");
+    // Without its vowel signs it is another word.
+    expect(hidingRepeats(true, () => withoutRepeats("दलल सดา"))).toBe("दलल सดา");
+  });
+
+  test("Hebrew points and Vietnamese stacked accents are dropped, Japanese voicing marks kept", () => {
+    expect(hidingRepeats(true, () => withoutRepeats("שלום רב!"))).toBe("••••!");
+    expect(hidingRepeats(true, () => withoutRepeats("Mme NGUYEN THI"))).toBe("Mme ••••");
+    expect(hidingRepeats(true, () => withoutRepeats("カラス窓口"))).toBe("カラス窓口");
+    expect(hidingRepeats(true, () => withoutRepeats("في بيت"))).toBe("في ••••");
+  });
+});
