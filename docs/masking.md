@@ -6,7 +6,7 @@ How **Masquer toutes les valeurs saisies** hides what the tester types and choos
 
 A password field is an `<input>` of type `password`, one that was of that type before the page showed its value (a "show password" button makes it a field of type `text`), or one the page asks the browser to fill with the current password (`autocomplete="current-password"`). `autocomplete="new-password"` does not make one: pages put it on ordinary fields to keep the browser from filling them. The recorder notes a field's change of type in every page it runs in, recording or not, so that an element card masks it too; it keeps that in the page's memory only.
 
-A password's repeats are masked on the password field and on every element that holds one, in its children or in its open shadow root, `value` included whatever the element, whatever the mask option; with the mask option, every element's. These were measured on development builds of an Angular Material form and of a React form. A value a library copies into an attribute of another name, or into a text, is masked as a value the page shows again is ([below](#values-the-page-shows-again)).
+A password's repeats are masked on the password field and on every element that holds one, in its children or in its open shadow root, `value` included whatever the element, whatever the mask option; with the mask option, every element's. These hold on development builds of an Angular Material form and of a React form, measured by hand; `e2e/echo.e2e.ts` checks a page that imitates Angular's markup. A value a library copies into an attribute of another name, or into a text, is masked as a value the page shows again is ([below](#values-the-page-shows-again)).
 
 ## What repeats a value in the page's markup
 

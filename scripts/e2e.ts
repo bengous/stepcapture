@@ -18,7 +18,7 @@ const PARTS: Readonly<Record<string, readonly string[]>> = {
 };
 
 /**
- * Seconds each run took in a cloud session (4 CPUs, 0.12.6), so that the longest start first: a run missing here
+ * Seconds each run measured in a cloud session, used only to start the longest first: a run missing here
  * counts as half a minute. The time of the whole is about the longest run's, `extension`, once there are enough jobs.
  */
 const SECONDS: Readonly<Record<string, number>> = {
