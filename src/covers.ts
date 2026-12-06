@@ -140,14 +140,16 @@ function coversAt(measured: Measured, maskValues: boolean): Rect[] | null {
 }
 
 /**
- * What to cover of a capture, from the reports of each moment it was measured at (`extra`: the top frame's own
- * fields, said with a step, with no frame placed from them). `null` when the top frame said nothing at any moment:
- * nothing then tells where its values are.
+ * What to cover of a capture, from the reports of each moment it was measured at, and `sent`: the top frame's own
+ * fields, said with a step, with no frame placed from them, but those the top frame said at any moment the capture
+ * cannot show (`gone`, `src/sent-fields.ts`) or a later capture showed gone (`stale`, `src/stale-covers.ts`). `null` when the top frame said nothing at any moment: nothing then
+ * tells where its values are.
  */
 export function coversOf(
   moments: readonly Measured[],
   maskValues: boolean,
-  extra: readonly FieldsReport[] = [],
+  sent: FieldsReport | null = null,
+  stale: ReadonlySet<number> = new Set(),
 ): Covers | null {
   let viewportWidth = 0;
   const rects: Rect[] = [];
@@ -158,11 +160,13 @@ export function coversOf(
       rects.push(...found);
     }
   }
-  for (const report of extra) {
-    viewportWidth ||= report.viewport.width;
-    const viewport: Rect = { left: 0, top: 0, ...report.viewport };
-    for (const field of report.fields) {
-      const part = maskValues || field.secret ? intersect(field, viewport) : null;
+  if (sent !== null) {
+    const gone = new Set([...stale, ...moments.flatMap(({ top }) => top?.gone ?? [])]);
+    viewportWidth ||= sent.viewport.width;
+    const viewport: Rect = { left: 0, top: 0, ...sent.viewport };
+    for (const [index, field] of sent.fields.entries()) {
+      const part =
+        (maskValues || field.secret) && !gone.has(index) ? intersect(field, viewport) : null;
       if (part !== null) {
         rects.push(part);
       }

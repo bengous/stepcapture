@@ -3,12 +3,13 @@
 
 import { ask } from "./ask.ts";
 import { emptyFound, findIn, valueIn } from "./fields.ts";
-import type { Found } from "./fields.ts";
+import type { Found, FoundField } from "./fields.ts";
 import { rememberedValues } from "./mask.ts";
-import type { FieldsReport, Rect } from "./messages.ts";
+import type { FieldsReport, PageMessage, Rect } from "./messages.ts";
 import { repeatsIn, soughtOf } from "./repeats.ts";
 import { recentlyScrolled, recentShifts } from "./scrolled.ts";
 import type { Shift } from "./scrolled.ts";
+import { goneBefore } from "./sent-fields.ts";
 import { atPastScroll, intersect, unclippedPart } from "./visible.ts";
 
 // Past this many recent scroll positions, a field is covered over the whole band it swept, once.
@@ -42,6 +43,14 @@ function swept(
   return { x, y, width: Math.max(...xs) - x, height: Math.max(...ys) - y };
 }
 
+/** The frames whose fields cannot be placed, each whole, when its text shows a value sought. */
+function wholesShowing(found: Found, sought: ReturnType<typeof soughtOf>): FoundField[] {
+  return found.wholes.flatMap(({ field, places }) => {
+    const hits = places.flatMap((place) => repeatsIn(place, sought));
+    return hits.length === 0 ? [] : [{ ...field, secret: hits.some(({ secret }) => secret) }];
+  });
+}
+
 /**
  * The fields and repeats as a frame painted before a box of the page scrolled shows them: measured again at each
  * position the box held, when one box scrolled a few times; otherwise each box that scrolled, whole, when it holds a
@@ -60,38 +69,64 @@ function beforeBoxesScrolled(
       atPastScroll(new Map([[box, shift]]), () => {
         const then = emptyFound();
         findIn(document, { x: 0, y: 0 }, region, 0, then);
-        return [...then.fields, ...then.places.flatMap((place) => repeatsIn(place, sought))];
+        return [
+          ...then.fields,
+          ...then.places.flatMap((place) => repeatsIn(place, sought)),
+          ...wholesShowing(then, sought),
+        ];
       }),
     );
   }
   return [...scrolled.keys()].flatMap((box) => {
     const shown = valueIn(box);
     const part = intersect(unclippedPart(box, globalThis.window), region);
-    return shown === null || part === null ? [] : [{ ...part, secret: shown === "secret" }];
+    return shown === null || part === null
+      ? []
+      : [{ ...part, secret: shown === "secret", source: box }];
   });
+}
+
+/** A report, with the node that shows each of its fields' values. */
+export interface SourcedReport {
+  readonly report: FieldsReport;
+  readonly sources: readonly Node[];
 }
 
 /**
  * Where this frame shows a value, in its viewport: the visible part of each field that shows one, including the
- * fields of its frames of the same origin, and each frame of another origin, which reports for itself.
+ * fields of its frames of the same origin, and each frame of another origin, which reports for itself. The values
+ * remembered are this recorder's and those of the frames of the same origin it reads (`src/frame-memory.ts`).
  */
 export function fieldsReport(): FieldsReport {
+  return sourcedReport().report;
+}
+
+/** `fieldsReport`, with the node each field stands for. */
+export function sourcedReport(): SourcedReport {
   const viewport = { width: innerWidth, height: innerHeight };
   const shifts = recentShifts();
   // The fields are read in every part of the page a frame still painted may show, then placed where each shows it.
   const region = shownBy(shifts, viewport);
   const read = emptyFound();
   findIn(document, { x: 0, y: 0 }, region, 0, read);
-  const sought = soughtOf(read.values, rememberedValues());
+  const remembered = new Map(rememberedValues());
+  for (const [value, secret] of read.remembered) {
+    remembered.set(value, remembered.get(value) === true || secret);
+  }
+  const sought = soughtOf(read.values, remembered);
   for (const place of read.places) {
     read.fields.push(...repeatsIn(place, sought));
   }
-  read.fields.push(...beforeBoxesScrolled(region, sought, read.places[0]?.elements ?? []));
+  read.fields.push(
+    ...wholesShowing(read, sought),
+    ...beforeBoxesScrolled(region, sought, read.places[0]?.elements ?? []),
+  );
   const screen: Rect = { left: 0, top: 0, ...viewport };
   const placed =
     shifts.length > MAX_SHIFTS
       ? [swept(shifts)]
       : shifts.map((shift) => ({ ...shift, width: 0, height: 0 }));
+  const sources: Node[] = [];
   const fields = read.fields.flatMap((field) =>
     placed.flatMap(({ x, y, width, height }) => {
       const part = intersect(
@@ -103,14 +138,18 @@ export function fieldsReport(): FieldsReport {
         },
         screen,
       );
-      return part === null ? [] : [{ ...part, secret: field.secret }];
+      if (part === null) {
+        return [];
+      }
+      sources.push(field.source);
+      return [{ ...part, secret: field.secret }];
     }),
   );
   const frames = read.frames.map(({ box, clip }) => ({
     box,
     clip: clip === null ? null : intersect(clip, screen),
   }));
-  return { viewport, fields, frames };
+  return { report: { viewport, fields, frames }, sources };
 }
 
 /** Whether this frame's parent cannot read it, so that it reports for itself: the top frame, or one of another origin. */
@@ -122,9 +161,17 @@ function reportsForItself(): boolean {
  * Answers the service worker's question of round `round`, recording or not, since a card needs it too: the top frame
  * through `respond`; a frame its parent cannot read, with a report of its own.
  */
-export function answerFields(round: string, respond: (report: FieldsReport) => void): void {
+export function answerFields(
+  round: string,
+  respond: (report: FieldsReport) => void,
+  sent?: (PageMessage & { type: "fields" })["sent"],
+): void {
   if (globalThis.window === globalThis.top) {
-    respond(fieldsReport());
+    const report = fieldsReport();
+    // Only the top frame sends fields with a step.
+    respond(
+      sent === undefined ? report : { ...report, ...goneBefore(sent.key, sent.count, sent.since) },
+    );
   } else if (reportsForItself()) {
     ask({ type: "fields", round, report: fieldsReport() }).catch(() => {});
   }

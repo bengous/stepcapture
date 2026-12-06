@@ -42,6 +42,10 @@ export const FieldsReportSchema = z.object({
   viewport: z.object({ width: z.number().nonnegative(), height: z.number().nonnegative() }),
   fields: z.array(RectSchema.extend({ secret: z.boolean() })).max(20_000),
   frames: z.array(z.object({ box: RectSchema, clip: RectSchema.nullable() })).max(1000),
+  // Of the fields sent with the step being captured, by index, those the capture cannot show (`src/sent-fields.ts`).
+  gone: z.array(z.int().nonnegative()).max(20_000).optional(),
+  // Of those, the ones whose node had left the page as the top frame answered.
+  removed: z.array(z.int().nonnegative()).max(20_000).optional(),
 });
 export type FieldsReport = Immutable<z.infer<typeof FieldsReportSchema>>;
 
@@ -52,6 +56,8 @@ export const RequestSchema = z.discriminatedUnion("type", [
     type: z.literal("step"),
     step: StepDraftSchema,
     fields: FieldsReportSchema.optional(),
+    // Names `fields` for the questions of the step's capture (`goneBefore` in `src/sent-fields.ts`).
+    fieldsKey: z.string().max(100).optional(),
   }),
   // A frame of another origin than its parent says where it shows values, when the service worker asks (`round`).
   z.object({ type: z.literal("fields"), round: z.string(), report: FieldsReportSchema }),
@@ -130,7 +136,12 @@ export type PageMessage =
   | { readonly type: "pick" }
   | { readonly type: "copy" }
   /** Where the frames show values: the top frame answers with its report, a frame of another origin sends its own. */
-  | { readonly type: "fields"; readonly round: string }
+  | {
+      readonly type: "fields";
+      readonly round: string;
+      /** The fields sent with the step being captured, and when the capture started (`Date.now`). */
+      readonly sent?: { readonly key: string; readonly count: number; readonly since: number };
+    }
   | { readonly type: "card-saved"; readonly files: readonly Pick<Followed, "file" | "arrival">[] };
 
 /** What `chrome.storage.local` holds: the recording, and one data URL per screenshot. */

@@ -141,7 +141,7 @@ const MASKED = `<!doctype html><html lang="fr"><head><title>Saisie</title>${STYL
   <div class="card"><h6 id="list-heading" style="margin:0">Liste</h6>
     <div id="scroller" style="height:80px;overflow:auto;border:1px solid #b8c2cc"><div style="height:60px"></div><input id="inner" aria-label="Dans la liste"><div style="height:200px"></div></div>
   </div>
-  <div class="card"><h6>Cadres</h6><iframe id="same" src="/masked-frame" title="Même origine"></iframe><iframe id="other" title="Autre origine"></iframe></div>
+  <div class="card"><h6>Cadres</h6><iframe id="same" src="/masked-frame" title="Même origine"></iframe><iframe id="other" title="Autre origine"></iframe><iframe id="scaled" src="/masked-frame" title="Réduit" style="transform:scale(0.8);transform-origin:0 0"></iframe></div>
   <div class="card"><button type="button" id="done">Terminer</button> <button type="button" id="open">Ouvrir le dialogue</button></div>
 </main>
 <div id="backdrop" hidden style="position:fixed;inset:0;background:rgba(0,0,0,.35)">
@@ -159,7 +159,53 @@ document.querySelector('#pw').addEventListener('input', (event) => { document.qu
 </body></html>`;
 
 const MASKED_FRAME = `<!doctype html><html lang="fr"><head><title>Code</title>${STYLE}</head><body style="background:#fff;padding:8px">
-<label for="code">Code</label> <input id="code">
+<label for="code">Code</label> <input id="code"><br>
+<label for="tag">Étiquette</label> <input id="tag" size="8"> <span id="tags"></span>
+<script>
+document.querySelector('#tag').addEventListener('keydown', (event) => {
+  const field = event.target;
+  if (event.key === 'Enter' && field.value !== '') {
+    event.preventDefault();
+    const chip = document.createElement('span');
+    chip.className = 'chip';
+    chip.textContent = field.value;
+    document.querySelector('#tags').append(chip);
+    field.value = '';
+  }
+});
+</script>
+</body></html>`;
+
+// A sign-in that the page replaces with its next view as it is left, without loading a document, as saucedemo's
+// does: at once, a moment after, or holding its main thread for a while after, so that the view is drawn late; and
+// one that sends a form, which loads the next document.
+const ROUTE = `<!doctype html><html lang="fr"><head><title>Connexion</title>${STYLE}</head><body>
+<header>Gestion du personnel · Connexion</header>
+<main>
+  <div class="card"><button type="button" id="prepare">Préparer</button></div>
+  <div class="card" id="view" style="min-height:220px">
+    <form id="login" action="/route-next" method="post">
+      <div class="row"><label for="user">Utilisateur</label><input id="user" name="user"></div>
+      <div class="row"><label for="pass">Mot de passe</label><input id="pass" type="password"></div>
+      <button type="button" id="enter">Entrer</button> <button type="button" id="enter-late">Entrer, vue tardive</button> <button type="button" id="enter-after">Entrer, vue après</button> <button type="submit" id="send">Envoyer</button>
+    </form>
+  </div>
+</main>
+<script>
+function route(hold) {
+  document.querySelector('#view').innerHTML = '<div id="next" style="height:200px;background:#2f9e44"></div>';
+  const until = Date.now() + hold;
+  while (Date.now() < until) {}
+}
+document.querySelector('#enter').addEventListener('click', () => route(0));
+document.querySelector('#enter-late').addEventListener('click', () => route(1500));
+document.querySelector('#enter-after').addEventListener('click', () => setTimeout(() => route(0), 100));
+</script>
+</body></html>`;
+
+const ROUTE_NEXT = `<!doctype html><html lang="fr"><head><title>Suite</title>${STYLE}</head><body>
+<header>Gestion du personnel · Suite</header>
+<main><div class="card"><div id="next" style="height:400px;background:#2f9e44"></div></div></main>
 </body></html>`;
 
 const WIDGETS = `<!doctype html><html lang="fr"><head><title>Choix</title>${STYLE}
@@ -426,6 +472,8 @@ const PAGES: ReadonlyMap<string, string> = new Map([
   ["/sign-in", SIGN_IN],
   ["/masked", MASKED],
   ["/masked-frame", MASKED_FRAME],
+  ["/route", ROUTE],
+  ["/route-next", ROUTE_NEXT],
   ["/widgets", WIDGETS],
   ["/typing", TYPING],
   ["/choices", CHOICES],

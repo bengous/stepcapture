@@ -5,7 +5,8 @@ import { exactSource, isEditable, looseSource } from "./mask.ts";
 import type { FieldsReport, Rect } from "./messages.ts";
 import { intersect, moved, rectOf, visiblePart } from "./visible.ts";
 
-type Field = FieldsReport["fields"][number];
+/** A part of the page that shows a value, with the text node that shows it (`src/sent-fields.ts`). */
+type Field = FieldsReport["fields"][number] & { readonly source: Node };
 
 /** What a field of any realm holds. */
 export function valueOfField(element: Element): string {
@@ -146,7 +147,13 @@ export function repeatsIn(place: Place, sought: readonly Sought[]): Field[] {
         continue;
       }
       for (const { pattern, secret } of hits) {
-        repeats.push(...boxesOf(child as Text, pattern, place).map((box) => ({ ...box, secret })));
+        repeats.push(
+          ...boxesOf(child as Text, pattern, place).map((box) => ({
+            ...box,
+            secret,
+            source: child,
+          })),
+        );
       }
     }
   }

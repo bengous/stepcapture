@@ -10,8 +10,12 @@ paths:
   - "src/covers.ts"
   - "src/shots.ts"
   - "src/canvas.ts"
+  - "src/frame-memory.ts"
+  - "src/sent-fields.ts"
+  - "src/stale-covers.ts"
   - "e2e/shot-mask.e2e.ts"
   - "e2e/shot-widgets.e2e.ts"
+  - "e2e/shot-route.e2e.ts"
 ---
 
 # Covering masked values in screenshots
@@ -26,4 +30,6 @@ What is covered, and what stays visible, is the README's Data and Limits: change
 - `chrome.tabs.sendMessage` without `frameId` reaches every frame but returns the first answer only: the top frame answers, and a frame of another origin sends its report as a request of its own (`fields`).
 - Nothing maps a frame element to its `frameId` within the permissions: `chrome.runtime.getFrameId` is absent from content scripts and extension pages in Chromium 158 (measured), and `webNavigation.getAllFrames` would be a new permission. A frame of another origin is placed by matching its viewport size to its parent's frame boxes (`src/covers.ts`); when that fails, the frame boxes are covered whole.
 - The elements of a frame of the same origin, read from its parent, belong to another realm: `instanceof` fails on them; tell elements apart by `localName`.
+- The parent's recorder reads what a frame of its origin's recorder remembers through that frame's window, in the extension's isolated world (`src/frame-memory.ts`): measured in Chromium, the page's own `contentWindow` shows nothing of it. A `CustomEvent` or a `postMessage` would hand the values to the page. A frame whose fields cannot be placed (a transform, too deep) is covered whole when its text shows a value sought, not only a field (`wholes` in `src/fields.ts`).
+- A typed field's step is captured the moment it arrives, and the page it left often changes within the same few milliseconds: nothing measured then says which page the image shows. Its sent fields are dropped only by `src/stale-covers.ts`, which needs all of: the top frame saw the field's node leave the page and a frame painted after (two animation frames, so that a page holding its main thread is not taken as painted; `src/sent-fields.ts`) at least 300 ms before a later capture of the tab started, that capture covering nothing there and drawing those pixels exactly alike. A frame painted late or drawn by the compositor ahead of the main thread cannot be forced from Playwright: the pixel and paint conditions are held by `src/stale-covers.test.ts` and `src/sent-fields.test.ts`, the whole by `e2e/shot-route.e2e.ts`. A check that tells which view an image shows reads beside the field, not under it: the cover hides the next view's colour.
 - The recorder holds no zod: a report is parsed by the service worker (`FieldsReportSchema`).

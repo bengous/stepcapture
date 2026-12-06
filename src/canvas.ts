@@ -105,3 +105,68 @@ export function coverDrawing(
     }
   };
 }
+
+// Two captures of one page drawn alike differ by nothing; a channel may still differ by this much.
+const SAME_LEVELS = 2;
+
+/** The pixels of `png` inside `region`, in its pixels, widened to whole pixels; `null` for an empty region. */
+function pixelsOf(bitmap: ImageBitmap, region: Region): Uint8ClampedArray | null {
+  const left = Math.max(0, Math.floor(region.left));
+  const top = Math.max(0, Math.floor(region.top));
+  const width = Math.min(bitmap.width, Math.ceil(region.left + region.width)) - left;
+  const height = Math.min(bitmap.height, Math.ceil(region.top + region.height)) - top;
+  if (width <= 0 || height <= 0) {
+    return null;
+  }
+  const context = new OffscreenCanvas(width, height).getContext("2d");
+  if (context === null) {
+    throw new Error("no 2D canvas to read the capture");
+  }
+  context.drawImage(bitmap, left, top, width, height, 0, 0, width, height);
+  return context.getImageData(0, 0, width, height).data;
+}
+
+/**
+ * Whether two PNG captures of the same size draw each part `parts` names alike, in CSS pixels of a viewport
+ * `viewportWidth` wide. A part outside the captures, or captures of different sizes, are never alike.
+ */
+export async function drawnAlike(
+  one: string,
+  other: string,
+  parts: readonly Region[],
+  viewportWidth: number,
+): Promise<boolean[]> {
+  const [first, second] = await Promise.all(
+    [one, other].map((png) => createImageBitmap(new Blob([bytesOf(png)], { type: "image/png" }))),
+  );
+  try {
+    if (
+      first === undefined ||
+      second === undefined ||
+      first.width !== second.width ||
+      first.height !== second.height
+    ) {
+      return parts.map(() => false);
+    }
+    const scale = first.width / viewportWidth;
+    return parts.map((part) => {
+      const region = {
+        left: part.left * scale - 1,
+        top: part.top * scale - 1,
+        width: part.width * scale + 2,
+        height: part.height * scale + 2,
+      };
+      const these = pixelsOf(first, region);
+      const those = pixelsOf(second, region);
+      return (
+        these !== null &&
+        those !== null &&
+        these.length === those.length &&
+        these.every((level, index) => Math.abs(level - (those[index] ?? -999)) <= SAME_LEVELS)
+      );
+    });
+  } finally {
+    first?.close();
+    second?.close();
+  }
+}
