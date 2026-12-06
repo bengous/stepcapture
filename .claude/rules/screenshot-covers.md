@@ -9,7 +9,7 @@ paths:
 
 # Covering masked values in screenshots
 
-What is covered, and what stays visible, is the README's Data and Limits: change them with the code.
+What is covered is `docs/masking.md` ("In the screenshots"), and what stays visible the README's "What stays visible" and "Limits": change them with the code.
 
 - A cover may be too large, never too small. A box cuts a cover only where it surely clips: an ancestor a positioned element escapes, an inline box, `display: contents`, the root and the body (whose overflow is the viewport's) do not (`src/screenshots/visible.ts`). A field under a dialog is covered on top of the dialog: a dimmed backdrop lets it show through, and no measure tells an opaque cover from a translucent one.
 - The capture is never delayed for the covers: the frames are measured as `captureVisibleTab` starts and again once it returns, and both are drawn, with the top frame's fields sent with a typed field's step (the page may change right after).
