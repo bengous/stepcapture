@@ -102,7 +102,15 @@ async function whereThePageIs(): Promise<string> {
   const focus = await page
     .evaluate(() => {
       const active = document.activeElement;
-      return active === null ? "none" : `${active.tagName.toLowerCase()}#${active.id}`;
+      const open = (() => {
+        try {
+          return document.querySelectorAll("select:open").length;
+        } catch {
+          return -1;
+        }
+      })();
+      const where = active === null ? "none" : `${active.tagName.toLowerCase()}#${active.id}`;
+      return `${where}, ${String(document.querySelectorAll("label").length)} labels, ${String(open)} select open, ready ${document.readyState}`;
     })
     .catch((error: unknown) => `unreadable (${String(error)})`);
   const frames = page.frames().map((frame) => frame.url() || "(no address)");

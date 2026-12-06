@@ -30,6 +30,7 @@ const SECONDS: Readonly<Record<string, number>> = {
   typing: 43,
   echo: 35,
   "shot-route": 33,
+  "blank-frames": 35,
 };
 
 interface Options {
