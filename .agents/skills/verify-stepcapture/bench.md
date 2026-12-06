@@ -1,18 +1,18 @@
 # Verifying a change with the bench
 
-Read this before checking another agent's change, or your own before you hand it over. The bench (`bench/`, `bun run bench`) records fixed scenarios with main's build and the branch's and says what differs; what it already proves is not done again by hand. The time goes to what it cannot judge.
+Read this to prove your own change before you hand it over, or to re-test another agent's. The bench (`bench/`, `bun run bench`) records fixed scenarios with main's build and the branch's and says what differs; what it already proves is not done again by hand. The time goes to what it cannot judge.
 
-## How much to verify
+## What to run
 
-The CI (`AGENTS.md`, Commands) runs `check:fast`, the build, the headless flow and `verify:live` on every pull request: read its status on the head rather than run them again. It does not run the bench, the third-party pages or a browser other than Playwright's Chromium: that is what this guide adds. Scale the work to what the change can break, read from its diff:
+The CI runs `check:fast`, the build, the headless flow and `verify:live` on every pull request: read its status on the head rather than run them again. It does not run the bench, the third-party pages or a browser other than Playwright's Chromium: that is what the bench adds. By the depth of `SKILL.md`, read from the diff:
 
 | The change touches | Run | Then judge by hand |
 |---|---|---|
-| Docs, comments, rules only | nothing: the CI's status on the head | each sentence against the code it describes |
-| The popup, the settings, the export's files | the CI's headless flow on the head, `compare --only traps --mask off` | the popup or file as a tester sees it (the e2e check's screenshots) |
+| Docs and tooling, the build unchanged | nothing: the CI's status on the head | nothing more |
+| The popup, the settings, the export's files | `compare --only traps --mask off` | the popup or file as a tester sees it (the e2e check's screenshots) |
 | What a step says: `src/element/**`, `src/xpath/**`, `src/recorder/**` | `compare` (traps), then `compare --only sites` | each `DIFF` line: better, worse, or noise |
 | Masking or covers: `src/mask/**`, `src/screenshots/**`, frames | `compare` (traps and sites), `mutate` on each protection the PR adds | the attack around the fix (below), the images a finding points to |
-| The manifest, permissions, the export format, the network | all of the above, `dist/manifest.json` against main's | stop: it goes to Augustin, as `AGENTS.md` says |
+| The manifest, permissions, the export format, the network | all of the above, `dist/manifest.json` against main's | then stop for the user's arbitration (`SKILL.md`) |
 
 ## The commands
 
@@ -44,11 +44,6 @@ A leak found by hand becomes a case of the bench in the same PR as its fix, or i
 
 `.claude/rules/bench.md` holds what a trap page must keep.
 
-## The author's checklist
+## The author's part
 
-A verifier refuses a change on these: do them before handing over.
-
-- Attack around your fix: the same leak in the forms next to it (the value as a number, in an attribute, in a frame, in a shadow root, in another script, a text long enough to break a `RegExp`), as a trap.
-- Show each protection's mutation going red: `bun run bench mutate` with the check that holds it. A protection only another one covers is untested.
-- Run `bun run bench compare` and answer each `diff` and `FIND` line in the PR: what the change meant, and what it did not.
-- Correct what the change makes false in the README's "What stays visible" and "Limits" and in `docs/masking.md`, and add the limit you measured.
+What the author runs before handing a change over, and the proof sheet they leave: [author.md](author.md). What a change can break, by a trigger read from its diff: [checklist.md](checklist.md).
