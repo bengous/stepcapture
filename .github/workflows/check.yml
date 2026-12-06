@@ -1,6 +1,8 @@
 # The checks of `bun run check`, on every pull request and on main: a status to read instead of a run to repeat.
 # What each job proves, and what it leaves to a person: `.claude/rules/tests.md`.
-# Nothing here reaches `dist/` or the extension, and nothing needs a secret.
+# Then the release: a pull request that changes the build adds a fragment under release-notes.d/, a push to main that
+# holds fragments publishes a release, a manual run shows what it would publish. How: `.claude/rules/release.md`.
+# Nothing needs a secret: the release writes with the run's GITHUB_TOKEN.
 name: check
 
 on:
@@ -12,9 +14,11 @@ on:
 permissions:
   contents: read
 
+# A run on main in progress is never cancelled: it may be halfway through a release. One group per event, so that a
+# manual run never takes the place of a push's pending run.
 concurrency:
-  group: check-${{ github.ref }}
-  cancel-in-progress: true
+  group: check-${{ github.event_name }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
 
 env:
   BUN_VERSION: 1.4.4
@@ -84,3 +88,168 @@ jobs:
           key: playwright-${{ runner.os }}-${{ hashFiles('bun.lock') }}
       - run: bunx playwright install --with-deps --no-shell chromium
       - run: bun run verify:live -- --seat x
+
+  release-notes:
+    name: release notes
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      # The pull request merged into its base: the first parent is the base, so the comparison is the change alone.
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 2
+          persist-credentials: false
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+        with:
+          bun-version: ${{ env.BUN_VERSION }}
+      - run: bun install --frozen-lockfile
+      - run: bun run release check-pr --base HEAD^1 --head HEAD
+
+  release-dry-run:
+    name: release (dry run)
+    if: github.event_name == 'workflow_dispatch'
+    needs: [fast, e2e]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    env:
+      GIT_AUTHOR_NAME: github-actions[bot]
+      GIT_AUTHOR_EMAIL: 41898282+github-actions[bot]@users.noreply.github.com
+      GIT_COMMITTER_NAME: github-actions[bot]
+      GIT_COMMITTER_EMAIL: 41898282+github-actions[bot]@users.noreply.github.com
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          fetch-tags: true
+          persist-credentials: false
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+        with:
+          bun-version: ${{ env.BUN_VERSION }}
+      - run: bun install --frozen-lockfile
+      - id: prepare
+        run: bun run release prepare --out "$RUNNER_TEMP/release"
+      - name: what it would publish
+        env:
+          VERSION: ${{ steps.prepare.outputs.version }}
+          COMMIT: ${{ steps.prepare.outputs.commit }}
+          NOTES: ${{ steps.prepare.outputs.notes }}
+        run: |
+          {
+            echo "# Would publish v$VERSION"
+            echo
+            echo "Tag \`v$VERSION\` on the release commit \`$COMMIT\`, on top of \`$GITHUB_SHA\`. Notes:"
+            echo
+            cat "$NOTES"
+          } | tee -a "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          path: ${{ steps.prepare.outputs.zip }}
+          archive: false
+          if-no-files-found: error
+
+  release:
+    name: release
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    needs: [fast, e2e]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    permissions:
+      contents: write
+    concurrency:
+      group: release
+      cancel-in-progress: false
+    env:
+      GIT_AUTHOR_NAME: github-actions[bot]
+      GIT_AUTHOR_EMAIL: 41898282+github-actions[bot]@users.noreply.github.com
+      GIT_COMMITTER_NAME: github-actions[bot]
+      GIT_COMMITTER_EMAIL: 41898282+github-actions[bot]@users.noreply.github.com
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          fetch-tags: true
+          persist-credentials: false
+      # The run of main's last merge releases, from main's head: past this run's commit, main may hold only the bot's
+      # commits (a release, the revert of a failed one), which start no run of their own. Only fragments are released.
+      - id: pending
+        shell: bash
+        run: |
+          git fetch --quiet origin main
+          head=$(git rev-parse FETCH_HEAD)
+          others=$(git log --format=%ae "$GITHUB_SHA..$head" | grep -vxF "$GIT_AUTHOR_EMAIL" || true)
+          if ! git merge-base --is-ancestor "$GITHUB_SHA" "$head" || [ -n "$others" ]; then
+            echo "::notice::main is at $head, past another merge: the run of that merge releases."
+            exit 0
+          fi
+          git checkout --quiet --detach "$head"
+          if compgen -G "release-notes.d/*.md" >/dev/null; then
+            echo "release=true" >> "$GITHUB_OUTPUT"
+            echo "head=$head" >> "$GITHUB_OUTPUT"
+          else
+            echo "::notice::No fragment under release-notes.d/: nothing to release."
+          fi
+      - if: steps.pending.outputs.release == 'true'
+        uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+        with:
+          bun-version: ${{ env.BUN_VERSION }}
+      - if: steps.pending.outputs.release == 'true'
+        run: bun install --frozen-lockfile
+      - id: prepare
+        if: steps.pending.outputs.release == 'true'
+        run: bun run release prepare --out "$RUNNER_TEMP/release"
+      # A draft has no tag yet: its tag is made when it is published.
+      - id: draft
+        if: steps.pending.outputs.release == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          HEAD: ${{ steps.pending.outputs.head }}
+          VERSION: ${{ steps.prepare.outputs.version }}
+          NOTES: ${{ steps.prepare.outputs.notes }}
+          ZIP: ${{ steps.prepare.outputs.zip }}
+        run: |
+          id=$(gh api -X POST "repos/$GITHUB_REPOSITORY/releases" -f tag_name="v$VERSION" -f target_commitish="$HEAD" \
+            -f name="Stepcapture $VERSION" -F draft=true -F body=@"$NOTES" --jq .id)
+          echo "id=$id" >> "$GITHUB_OUTPUT"
+          gh api -X POST "https://uploads.github.com/repos/$GITHUB_REPOSITORY/releases/$id/assets?name=$(basename "$ZIP")" \
+            -H "Content-Type: application/zip" --input "$ZIP" --jq .name
+      # The release commit sets VERSION and removes the fragments; main must not have moved (no force).
+      - id: push
+        if: steps.pending.outputs.release == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          COMMIT: ${{ steps.prepare.outputs.commit }}
+        run: git push "https://x-access-token:${GH_TOKEN}@github.com/${GITHUB_REPOSITORY}.git" "$COMMIT:refs/heads/main"
+      - id: publish
+        if: steps.pending.outputs.release == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          ID: ${{ steps.draft.outputs.id }}
+          COMMIT: ${{ steps.prepare.outputs.commit }}
+        run: |
+          gh api -X PATCH "repos/$GITHUB_REPOSITORY/releases/$ID" -f target_commitish="$COMMIT" -F draft=false \
+            -f make_latest=true --jq .html_url
+      - if: steps.pending.outputs.release == 'true'
+        env:
+          VERSION: ${{ steps.prepare.outputs.version }}
+          COMMIT: ${{ steps.prepare.outputs.commit }}
+        run: |
+          tagged=$(git ls-remote origin "refs/tags/v$VERSION" | cut -f1)
+          test "$tagged" = "$COMMIT" || { echo "::error::v$VERSION points at '$tagged', not $COMMIT."; exit 1; }
+      # A failure or a cancel before the release is published leaves no draft, and no release commit on main: the revert
+      # brings the fragments back, and a re-run of this job releases them from main's head.
+      - name: undo
+        if: (failure() || cancelled()) && steps.draft.outputs.id != '' && steps.publish.outcome != 'success'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          ID: ${{ steps.draft.outputs.id }}
+          COMMIT: ${{ steps.prepare.outputs.commit }}
+          PUSHED: ${{ steps.push.outcome == 'success' }}
+        run: |
+          gh api -X DELETE "repos/$GITHUB_REPOSITORY/releases/$ID"
+          if [ "$PUSHED" = true ]; then
+            git fetch --quiet origin main
+            git checkout --quiet --detach FETCH_HEAD
+            git revert --no-edit "$COMMIT"
+            git push "https://x-access-token:${GH_TOKEN}@github.com/${GITHUB_REPOSITORY}.git" HEAD:refs/heads/main
+          fi

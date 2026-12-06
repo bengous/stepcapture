@@ -9,7 +9,7 @@
     "lint": "oxlint",
     "fmt": "oxfmt",
     "fmt:check": "oxfmt --check",
-    "test": "bun test ./src",
+    "test": "bun test ./src ./scripts",
     "test:e2e": "bun scripts/e2e.ts",
     "verify:live": "bun run build && bun e2e/live-check.ts",
     "verify:site": "bun run build && bun e2e/site-check.ts",
@@ -18,7 +18,8 @@
     "bench": "bun bench/cli.ts",
     "check:fast": "bun run typecheck && bun run lint && bun run fmt:check && bun run test",
     "check": "bun run check:fast && bun run test:e2e",
-    "install:brave": "bun scripts/install-brave.ts"
+    "install:brave": "bun scripts/install-brave.ts",
+    "release": "bun scripts/release.ts"
   },
   "dependencies": {
     "zod": "4.6.7"

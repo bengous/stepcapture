@@ -4,7 +4,7 @@ A Chrome and Edge extension that records a manual browser test as steps an agent
 
 ![A tester records a form with values masked, points at the confirmation to write the expected result, exports the zip and reads its steps.md, then copies one element for a conversation](docs/demo.gif)
 
-The demo runs on the repository's demo application, with native keys and pointer in Chromium; `scripts/demo.ts` records it again with each release that changes the popup.
+The demo runs on the repository's demo application, with native keys and pointer in Chromium; `scripts/demo.ts` records it.
 
 ## Two promises
 
@@ -14,7 +14,7 @@ The demo runs on the repository's demo application, with native keys and pointer
 
 ## Install
 
-1. Get the extension's folder: unzip a [release](https://github.com/bengous/stepcapture/releases)'s `stepcapture-<version>.zip`, or build it (`bun run build` writes `dist/`). Keep the folder in place: the browser reads it at each launch. Releases are made by hand and may lag the code here; the version shows on the extension's page.
+1. Get the extension's folder: unzip a [release](https://github.com/bengous/stepcapture/releases)'s `stepcapture-<version>.zip`, or build it (`bun run build` writes `dist/`). Keep the folder in place: the browser reads it at each launch. Each change merged here that changes the extension is released, with notes for testers on what changed; the version shows on the extension's page.
 2. Open `chrome://extensions` (`edge://extensions` in Edge), turn on developer mode, **Load unpacked**, and choose the folder. On a managed workstation the IT policy decides whether unpacked extensions may load (`ExtensionInstallAllowlist`, `ExtensionSettings`, `DeveloperToolsAvailability`).
 3. Optionally pin Stepcapture to the toolbar: its badge, which says when a page cannot be recorded, shows there.
 
@@ -59,7 +59,7 @@ Details, and what happens to settings the version cannot read: [Settings](docs/r
 
 ### What the folder holds
 
-`dist/` is a plain folder of readable JavaScript, HTML and CSS, not minified, that the browser loads as is, with nothing else installed: `manifest.json`, the popup and settings pages, `content.js` (the script that records in pages, one self-contained file) and the service worker, `background-<hash>.js`. The worker's file name and the fourth part of the version (`0.13.0.<number>`, shown as `0.13.0`) follow the worker's code. The manifest's `key` fixes the extension ID, `dfbdjffmipjbpnkljiabijmhmclgmdjn`, wherever the folder lives. The source is TypeScript, in `src/`.
+`dist/` is a plain folder of readable JavaScript, HTML and CSS, not minified, that the browser loads as is, with nothing else installed: `manifest.json`, the popup and settings pages, `content.js` (the script that records in pages, one self-contained file) and the service worker, `background-<hash>.js`. The worker's file name and the fourth part of the version (`<version>.<number>`, shown as `<version>`) follow the worker's code. The manifest's `key` fixes the extension ID, `dfbdjffmipjbpnkljiabijmhmclgmdjn`, wherever the folder lives. The source is TypeScript, in `src/`.
 
 ### Permissions
 
