@@ -183,14 +183,41 @@ const WIDGETS = `<!doctype html><html lang="fr"><head><title>Choix</title>${STYL
     <div class="row"><span>Canton</span><div id="choices" class="control" role="listbox" aria-haspopup="true" tabindex="0"><div id="choices-value">Canton-November-14</div></div></div>
     <div class="row"><span>Bureau</span><div><div id="dd-value" style="padding:4px 0">Choisir</div><ul role="listbox" aria-label="Bureau" style="margin:0;padding:0;list-style:none;display:flex;gap:12px"><li role="option" id="dd-papa">Bureau-Papa-16</li><li role="option">Bureau-Quebec-17</li></ul></div></div>
     <div class="row"><label for="haut">Plus bas</label><input id="haut"></div>
+    <div class="row"><label for="cache">Caché</label><input id="cache"></div>
+    <div class="row"><label for="saisie">Saisie</label><div class="control"><span id="saisie-chips" style="display:contents"></span><input id="saisie" style="flex:1;min-width:60px"><button type="button" id="saisie-add" style="padding:2px 8px">Ajouter</button></div></div>
+    <div class="row"><span>Code</span><textarea id="code" rows="1" aria-label="Code" style="-webkit-text-fill-color:transparent">Ligne-Muette-55</textarea></div>
+    <p id="prose">Le code dit Ligne-Muette-55 ici. <span id="cache-echo"></span></p>
     <button type="button" id="done">Terminer</button>
   </div>
   <div class="card"><h6>Zone</h6><div id="zone" style="height:160px;overflow:auto;border:1px solid #b8c2cc;padding:8px">
-    <div class="row"><label for="interne">Interne</label><input id="interne"></div><div style="height:1200px"></div><button type="button" id="zone-bas">Bas de la zone</button></div></div>
+    <div style="height:60px"></div><div class="row"><label for="interne">Interne</label><input id="interne"></div><div style="height:1200px"></div><button type="button" id="zone-bas">Bas de la zone</button></div></div>
   <div style="height:1800px"></div>
   <div class="card"><button type="button" id="bas">Tout en bas</button></div>
 </main>
 <script>
+document.querySelector('#cache').addEventListener('change', (event) => {
+  event.target.closest('.row').style.display = 'none';
+  document.querySelector('#cache-echo').textContent = 'Reçu : ' + event.target.value;
+});
+function addChip() {
+  const field = document.querySelector('#saisie');
+  const chips = document.querySelector('#saisie-chips');
+  if (field.value !== '') {
+    const chip = document.createElement('span');
+    chip.className = 'chip';
+    chip.id = 'saisie-chip-' + (chips.childElementCount + 1);
+    chip.textContent = field.value;
+    chips.append(chip);
+    field.value = '';
+  }
+}
+document.querySelector('#saisie').addEventListener('keydown', (event) => {
+  if (event.key === 'Enter') {
+    event.preventDefault();
+    addChip();
+  }
+});
+document.querySelector('#saisie-add').addEventListener('click', addChip);
 for (const option of document.querySelectorAll('[role=option]')) {
   option.addEventListener('click', () => { document.querySelector('#dd-value').textContent = option.textContent; });
 }

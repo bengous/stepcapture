@@ -124,6 +124,18 @@ function isSelectBox(element: Element): boolean {
   );
 }
 
+/** Whether `element` draws its text: shown, not transparent, its glyphs not transparent. */
+function drawsText(element: Element): boolean {
+  const style = element.ownerDocument.defaultView?.getComputedStyle(element);
+  const clear = /^(?:transparent|rgba\(.*,\s*0\))$/u;
+  return (
+    style !== undefined &&
+    element.checkVisibility({ visibilityProperty: true, opacityProperty: true }) &&
+    !clear.test(style.color) &&
+    !clear.test(style.getPropertyValue("-webkit-text-fill-color"))
+  );
+}
+
 /** Whether `element` draws a box: a border, a background or a shadow. */
 function framed(element: Element): boolean {
   const style = element.ownerDocument.defaultView?.getComputedStyle(element);
@@ -267,7 +279,10 @@ export function findIn(
       continue;
     }
     const shown = shownValue(element);
-    if (shown !== null || isPasswordField(element)) {
+    // A value is searched for in the page's text only where its field draws it, a password's wherever it is: a code
+    // editor's hidden text area would cover each word of its code in the page's prose. What the tester typed in a
+    // field the page hid since is remembered apart (`rememberValue` in `src/mask.ts`).
+    if (isPasswordField(element) || (shown !== null && drawsText(element))) {
       keepValues(element, shown !== "value", found.values);
     }
     if (shown === null || !element.checkVisibility({ visibilityProperty: true })) {

@@ -8,7 +8,7 @@ import { targetOf } from "./element.ts";
 import { answerFields, fieldsReport } from "./fields-report.ts";
 import {
   hidingRepeats,
-  isChoice,
+  choiceAround,
   isPasswordField,
   rememberPassword,
   rememberValue,
@@ -20,6 +20,7 @@ import { currentPointing, pointingNow, startPointing, stopPointing } from "./poi
 import type { Pointing } from "./pointing.ts";
 import { watchScrolls } from "./scrolled.ts";
 import type { ElementStepKind } from "./session.ts";
+import { typedLast, watchTyping } from "./typed.ts";
 
 const INTERACTIVE =
   "a[href], button, summary, label, [role=button], [role=link], [role=tab], [role=menuitem], [role=menuitemcheckbox], [role=menuitemradio], [role=option], [role=checkbox], [role=radio], [role=switch], [role=treeitem], [role=combobox], [role=slider], [role=spinbutton], input, select, textarea";
@@ -87,16 +88,6 @@ function isTyped(element: Element): boolean {
   );
 }
 
-/** The option `element` is or sits in, of a select built from other elements; `null` for none. */
-function choiceOf(element: Element): Element | null {
-  for (let current: Element | null = element; current !== null; current = current.parentElement) {
-    if (isChoice(current)) {
-      return current;
-    }
-  }
-  return null;
-}
-
 /**
  * Keeps in this page's memory the value the step masks, so that it is masked where the page shows it again: a typed
  * value, a native select's chosen options, a choice in a select built from other elements; a password always.
@@ -109,6 +100,8 @@ function remember(kind: ElementStepKind, element: Element): void {
     const password = isPasswordField(element);
     if (maskValues || password) {
       rememberValue(element.value, password);
+      // What the tester typed last, which the page may have taken: a chip input empties on Enter.
+      rememberValue(typedLast(element), password);
     }
     return;
   }
@@ -121,7 +114,7 @@ function remember(kind: ElementStepKind, element: Element): void {
     }
     return;
   }
-  const choice = choiceOf(element);
+  const choice = choiceAround(element);
   if (choice !== null) {
     rememberValue(choice.textContent, false);
     rememberValue(choice.getAttribute("aria-label") ?? "", false);
@@ -296,6 +289,12 @@ passwordsShown.observe(document, {
 });
 
 watchScrolls();
+watchTyping((field, value) => {
+  const password = isPasswordField(field);
+  if (recording && (maskValues || password)) {
+    rememberValue(value, password);
+  }
+});
 globalThis.addEventListener("pointerdown", onPointerDown, true);
 globalThis.addEventListener("click", onClick, true);
 globalThis.addEventListener("change", onChange, true);

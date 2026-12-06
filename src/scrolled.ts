@@ -101,7 +101,12 @@ export function recentShifts(): Shift[] {
 export function recentlyScrolled(elements: readonly Element[]): Map<Element, Shift[]> {
   const scrolled = new Map<Element, Shift[]>();
   for (const element of elements) {
-    if ((element.scrollTop !== 0 || element.scrollLeft !== 0) && !seen.has(element)) {
+    // The document's scrolling element scrolls the viewport: its scroll is the document's own.
+    if (
+      (element.scrollTop !== 0 || element.scrollLeft !== 0) &&
+      !seen.has(element) &&
+      element !== element.ownerDocument.scrollingElement
+    ) {
       scrolled.set(element, [{ x: element.scrollLeft, y: element.scrollTop }]);
     }
   }

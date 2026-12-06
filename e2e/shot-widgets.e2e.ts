@@ -22,6 +22,8 @@ import type { Box } from "./pixels.ts";
 
 const HAUT = "Haut-Secret-31";
 const INTERNE = "Interne-Secret-42";
+const CACHE = "Cache-Secret-66";
+const TYPED_CHIPS = ["Puce-Bouton-99", "Puce-Tapee-77", "Puce-Seconde-88"];
 
 const ExportedSteps = z.object({
   steps: z.array(
@@ -82,18 +84,26 @@ async function exported(before: number | undefined): Promise<string> {
   throw new Error("The export download did not complete.");
 }
 
-/** Where the page draws the text of `selector`, a little taller than its glyphs. */
-function textBox(app: Page, selector: string): Promise<Box | null> {
-  return app.evaluate((where) => {
-    const node = document.querySelector(where)?.firstChild;
-    if (node === null || node === undefined) {
-      return null;
-    }
-    const range = document.createRange();
-    range.selectNodeContents(node);
-    const { x, y, width, height } = range.getBoundingClientRect();
-    return { x: x - 4, y: y - 4, width: width + 8, height: height + 8 };
-  }, selector);
+/** Where the page draws the text of `selector`, or `part` of it, a little taller than its glyphs. */
+function textBox(app: Page, selector: string, part = ""): Promise<Box | null> {
+  return app.evaluate(
+    ({ where, text }) => {
+      const node = document.querySelector(where)?.firstChild;
+      if (node === null || node === undefined) {
+        return null;
+      }
+      const range = document.createRange();
+      range.selectNodeContents(node);
+      const at = text === "" ? -1 : (node.textContent ?? "").indexOf(text);
+      if (at >= 0) {
+        range.setStart(node, at);
+        range.setEnd(node, at + text.length);
+      }
+      const { x, y, width, height } = range.getBoundingClientRect();
+      return { x: x - 4, y: y - 4, width: width + 8, height: height + 8 };
+    },
+    { where: selector, text: part },
+  );
 }
 
 async function record(maskValues: boolean): Promise<void> {
@@ -106,11 +116,32 @@ async function record(maskValues: boolean): Promise<void> {
   await popup.start(`Choix ${how}`);
   await popup.waitText("#summary", (text) => text.startsWith("Enregistre ·"));
   await stepsReach(1);
+  // The box scrolls once before the steps: its later scroll is told from where it stood, not from its start.
+  await app.evaluate(() => {
+    const zone = document.querySelector("#zone");
+    if (zone !== null) {
+      zone.scrollTop = 60;
+    }
+  });
+  await Bun.sleep(700);
 
   // The page's step, the option chosen in the dropdown no role marks, then the click on the button: the widgets show
   // what was chosen before.
   await app.locator("#dd-papa").click();
   await stepsReach(2);
+  // A field the page hides once left, showing its value in its text.
+  await app.locator("#cache").fill(CACHE);
+  // Chips typed in a field that is no combobox, which the page empties on Enter.
+  // The first by the page's button, the others by Enter, which the page handles and prevents, as Angular Material's
+  // chip input does: the field is emptied before the tester types again, then before they leave it.
+  await app.locator("#saisie").click();
+  await app.keyboard.type(TYPED_CHIPS[0] ?? "");
+  await app.locator("#saisie-add").click();
+  await app.locator("#saisie").click();
+  for (const chip of TYPED_CHIPS.slice(1)) {
+    await app.keyboard.type(chip);
+    await app.keyboard.press("Enter");
+  }
   await app.locator("#done").click();
   const shown = {
     single: await textBox(app, "#single-value"),
@@ -120,15 +151,24 @@ async function record(maskValues: boolean): Promise<void> {
     ng: await textBox(app, "#ng-chip"),
     choices: await textBox(app, "#choices-value"),
     chosen: await textBox(app, "#dd-value"),
+    hidden: await textBox(app, "#cache-echo", CACHE),
+    typedByButton: await textBox(app, "#saisie-chip-1"),
+    typedThenTyping: await textBox(app, "#saisie-chip-2"),
+    typedThenLeft: await textBox(app, "#saisie-chip-3"),
   };
-  await stepsReach(3);
+  const muted = await textBox(app, "#prose", "Ligne-Muette-55");
+  await stepsReach(7);
   await Bun.sleep(700);
   // Each field is left by a click on a button far below, in its scrolling box or in the page: the browser scrolls to
   // it, and the field's step is captured at once, maybe before the page is drawn scrolled.
+  await app.evaluate(() => {
+    document.querySelector("#zone")?.scrollIntoView({ block: "center" });
+  });
+  await Bun.sleep(700);
   await app.locator("#interne").fill(INTERNE);
   const interne = await app.locator("#interne").boundingBox();
   await app.locator("#zone-bas").click();
-  await stepsReach(5);
+  await stepsReach(9);
   await Bun.sleep(700);
   await app.evaluate(() => {
     scrollTo(0, 0);
@@ -137,7 +177,7 @@ async function record(maskValues: boolean): Promise<void> {
   await app.locator("#haut").fill(HAUT);
   const haut = await app.locator("#haut").boundingBox();
   await app.locator("#bas").click();
-  await stepsReach(7);
+  await stepsReach(11);
   await Bun.sleep(1500);
 
   await popup.open();
@@ -198,6 +238,23 @@ async function record(maskValues: boolean): Promise<void> {
     `dark ${JSON.stringify(ink)}, covered ${JSON.stringify(cover)}`,
   );
   if (maskValues) {
+    const chosenOrTyped = [CACHE, ...TYPED_CHIPS, "Bureau-Papa-16"];
+    const written = chosenOrTyped.filter(
+      (value) =>
+        zip.markdown.toLowerCase().includes(value.toLowerCase()) ||
+        zip.json.toLowerCase().includes(value.toLowerCase()),
+    );
+    check(
+      `${how}: steps.md and steps.json hold no value typed or chosen, a chip typed included`,
+      written.length === 0,
+      written.join(", "),
+    );
+    const readable = await inkIn(app, done, muted);
+    check(
+      `${how}: a line of a field that does not draw its text, which the tester did not type, stays readable in the page`,
+      readable > 0,
+      `dark ${String(readable)}`,
+    );
     // Drawn before the scroll, the field is covered where it was; drawn after, it is out of the image.
     for (const [where, shot, box] of [
       ["the page", left, haut],
