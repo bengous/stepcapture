@@ -31,7 +31,9 @@ const VALUE_ROLES: ReadonlySet<string> = new Set([
 
 const NATIVE: ReadonlySet<string> = new Set(["input", "select", "textarea"]);
 
-// What ends the widget a combobox's field belongs to: another field, a label, a heading, a link, a frame.
+// What ends the widget a combobox's field belongs to: another field, a label, a heading, a link, a frame. Not when
+// the page hides it from assistive technology, as MUI's outline hides the legend it draws its notch with
+// (`endsWidget`).
 const WIDGET_ENDS =
   "input:not([type=hidden]), select, textarea, label, legend, a[href], h1, h2, h3, h4, h5, h6, iframe, [role=combobox], [role=textbox], [role=searchbox], [contenteditable]:not([contenteditable=false])";
 // A widget is taken no taller than this, or three times its field: past it, an ancestor holds more than the widget.
@@ -73,7 +75,8 @@ function widgetOf(field: Element): Element {
     }
     const inner = widget;
     const ends = Array.from(up.querySelectorAll(WIDGET_ENDS)).some(
-      (one) => one !== field && !inner.contains(one) && !one.contains(field),
+      (one) =>
+        one !== field && !inner.contains(one) && !one.contains(field) && endsWidget(one, field),
     );
     if (ends) {
       break;
@@ -86,6 +89,39 @@ function widgetOf(field: Element): Element {
     up = parentOf(up);
   }
   return widget;
+}
+
+/**
+ * Whether `element`, a field, label, heading, link or frame, ends the widget of `field`: not one hidden from assistive
+ * technology, nor the field's own label, nor a link that leads nowhere, as a chip's × button built as `<a href="javascript:void(0)">` (Tom Select).
+ */
+function endsWidget(element: Element, field: Element): boolean {
+  if (element.closest("[aria-hidden=true]") !== null) {
+    return false;
+  }
+  // The field's own label, which Angular Material floats inside the box around its chips.
+  if (
+    element.localName === "label" &&
+    field.id !== "" &&
+    element.getAttribute("for") === field.id
+  ) {
+    return false;
+  }
+  const href = element.localName === "a" ? (element.getAttribute("href") ?? "").trim() : null;
+  return href === null || !/^(?:#|javascript:)/iu.test(href);
+}
+
+/**
+ * Whether `element`, built from other elements, shows the option chosen as its text: a button that opens a listbox
+ * (Headless UI's `Listbox`), a listbox that opens one (Choices).
+ */
+function isSelectBox(element: Element): boolean {
+  const popup = element.getAttribute("aria-haspopup")?.toLowerCase() ?? "false";
+  const role = element.getAttribute("role")?.toLowerCase() ?? "";
+  return (
+    !NATIVE.has(element.localName) &&
+    (popup === "listbox" || (role === "listbox" && popup !== "false"))
+  );
 }
 
 /** Whether `element` draws a box: a border, a background or a shadow. */
@@ -126,12 +162,28 @@ function shownValue(element: Element): Shown {
   const editableRoot =
     isEditable(element) && (element.parentElement === null || !isEditable(element.parentElement));
   const role = element.getAttribute("role")?.toLowerCase() ?? "";
+  if (isSelectBox(element)) {
+    return element.textContent.trim() === "" ? null : "value";
+  }
   if (editableRoot || (VALUE_ROLES.has(role) && !NATIVE.has(tag))) {
     return element.textContent.trim() === "" && role !== "slider" && role !== "combobox"
       ? null
       : "value";
   }
   return null;
+}
+
+/** Whether a field in `root` shows a value, and whether one of them is a password. */
+export function valueIn(root: Element): Shown {
+  let found: Shown = null;
+  for (const element of [root, ...root.querySelectorAll("*")]) {
+    const shown = shownValue(element);
+    if (shown === "secret") {
+      return shown;
+    }
+    found ??= shown;
+  }
+  return found;
 }
 
 function elementsIn(root: Document | ShadowRoot): Element[] {

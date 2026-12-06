@@ -1,9 +1,13 @@
-// The mask reaches what a custom widget shows beside its field, and a field the page scrolled away an instant before
-// the capture. On the kit's `/widgets` page: a select made of an empty combobox field over the chosen option, drawn
-// in a sibling, and a tags input whose chips stand beside its field, as react-select and MUI draw them; then a field
-// left by a click on a button far below, which the browser scrolls to just before the field's step is captured, so
-// that its screenshot may still show the page as it was. Recorded masked and not masked, in Playwright's Chromium
-// with the unpacked extension, exported through the popup and the zip read from disk.
+// The mask reaches what a custom widget shows beside its field, and a field scrolled away an instant before the
+// capture. On the kit's `/widgets` page: a select made of an empty combobox field over the chosen option, drawn in a
+// sibling, as react-select draws it; a tags input whose chips stand beside its field; one whose outline is drawn by a
+// hidden fieldset and legend, as MUI's outlined field is; one whose chip holds an × link, as Tom Select's does; one
+// whose own label sits in the box around its chips, as Angular Material's does; a
+// listbox that opens a list and shows the option chosen (Choices); a dropdown no role marks, whose option the tester
+// clicks and which shows it in a plain element; then a field left by a click on a button far below in a scrolling box,
+// and one in the page, which the browser scrolls to just before the field's step is captured, so that its screenshot
+// may still show the page as it was. Recorded masked and not masked, in Playwright's Chromium with the unpacked
+// extension, exported through the popup and the zip read from disk.
 // Usage: bun e2e/shot-widgets.e2e.ts (after bun run build). `STEPCAPTURE_SHOTS=<folder>` keeps the screenshots read.
 import { mkdir, rm, writeFile } from "node:fs/promises";
 import { join } from "node:path";
@@ -17,6 +21,7 @@ import { coveredIn, inkIn } from "./pixels.ts";
 import type { Box } from "./pixels.ts";
 
 const HAUT = "Haut-Secret-31";
+const INTERNE = "Interne-Secret-42";
 
 const ExportedSteps = z.object({
   steps: z.array(
@@ -102,20 +107,37 @@ async function record(maskValues: boolean): Promise<void> {
   await popup.waitText("#summary", (text) => text.startsWith("Enregistre ·"));
   await stepsReach(1);
 
-  // The page's step, then the click on the button: the widgets show what was chosen before.
+  // The page's step, the option chosen in the dropdown no role marks, then the click on the button: the widgets show
+  // what was chosen before.
+  await app.locator("#dd-papa").click();
+  await stepsReach(2);
   await app.locator("#done").click();
   const shown = {
     single: await textBox(app, "#single-value"),
     chip: await textBox(app, "#chip-alpha"),
+    mui: await textBox(app, "#mui-chip"),
+    tom: await textBox(app, "#tom-chip"),
+    ng: await textBox(app, "#ng-chip"),
+    choices: await textBox(app, "#choices-value"),
+    chosen: await textBox(app, "#dd-value"),
   };
-  await stepsReach(2);
+  await stepsReach(3);
   await Bun.sleep(700);
-  // The field is left by a click on a button 1800 px below: the browser scrolls to it, and the field's step is
-  // captured at once, maybe before the page is drawn scrolled.
+  // Each field is left by a click on a button far below, in its scrolling box or in the page: the browser scrolls to
+  // it, and the field's step is captured at once, maybe before the page is drawn scrolled.
+  await app.locator("#interne").fill(INTERNE);
+  const interne = await app.locator("#interne").boundingBox();
+  await app.locator("#zone-bas").click();
+  await stepsReach(5);
+  await Bun.sleep(700);
+  await app.evaluate(() => {
+    scrollTo(0, 0);
+  });
+  await Bun.sleep(700);
   await app.locator("#haut").fill(HAUT);
   const haut = await app.locator("#haut").boundingBox();
   await app.locator("#bas").click();
-  await stepsReach(4);
+  await stepsReach(7);
   await Bun.sleep(1500);
 
   await popup.open();
@@ -138,12 +160,16 @@ async function record(maskValues: boolean): Promise<void> {
   const left = image(
     steps.find((step) => step.kind === "fill" && step.target?.description.name === "Plus bas"),
   );
+  const inner = image(
+    steps.find((step) => step.kind === "fill" && step.target?.description.name === "Interne"),
+  );
   const kept = process.env["STEPCAPTURE_SHOTS"];
   if (kept !== undefined && kept !== "") {
     await mkdir(kept, { recursive: true });
     for (const [label, data] of [
       ["done", done],
       ["left", left],
+      ["inner", inner],
     ] as const) {
       if (data !== null) {
         await writeFile(
@@ -153,7 +179,10 @@ async function record(maskValues: boolean): Promise<void> {
       }
     }
   }
-  check(`${how}: the export holds both screenshots`, done !== null && left !== null);
+  check(
+    `${how}: the export holds the three screenshots`,
+    done !== null && left !== null && inner !== null,
+  );
 
   const ink: Record<string, number> = {};
   const cover: Record<string, number> = {};
@@ -162,7 +191,7 @@ async function record(maskValues: boolean): Promise<void> {
     cover[name] = await coveredIn(app, done, box);
   }
   check(
-    `${how}: the option chosen and the chips ${maskValues ? "are covered" : "show"} in the screenshot`,
+    `${how}: the options chosen and the chips ${maskValues ? "are covered" : "show"} in the screenshot`,
     Object.keys(shown).every((name) =>
       maskValues ? ink[name] === 0 && (cover[name] ?? 0) > 0 : (ink[name] ?? 0) > 0,
     ),
@@ -170,12 +199,17 @@ async function record(maskValues: boolean): Promise<void> {
   );
   if (maskValues) {
     // Drawn before the scroll, the field is covered where it was; drawn after, it is out of the image.
-    const dark = await inkIn(app, left, haut);
-    check(
-      `${how}: a field the page scrolled away as it was left shows no value in its step's screenshot`,
-      dark === 0,
-      `dark ${String(dark)}, covered ${String(await coveredIn(app, left, haut))}`,
-    );
+    for (const [where, shot, box] of [
+      ["the page", left, haut],
+      ["a scrolling box", inner, interne],
+    ] as const) {
+      const dark = await inkIn(app, shot, box);
+      check(
+        `${how}: a field ${where} scrolled away as it was left shows no value in its step's screenshot`,
+        dark === 0,
+        `dark ${String(dark)}, covered ${String(await coveredIn(app, shot, box))}`,
+      );
+    }
   }
   await popup.click("#clear");
   await popup.waitText("#summary", () => true);

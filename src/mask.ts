@@ -266,6 +266,11 @@ export function rememberValue(value: string, password: boolean): void {
   }
 }
 
+/** The values remembered (`rememberValue`), lower-cased with their spaces collapsed, with whether each is a password. */
+export function rememberedValues(): ReadonlyMap<string, boolean> {
+  return typedValues;
+}
+
 /**
  * Runs `work`, during which every text read from the page (`withoutRepeats`, `quoted` in `src/describe.ts`) has each
  * remembered value masked: the passwords, and with `maskValues` every value.

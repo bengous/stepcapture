@@ -77,21 +77,17 @@ function inField(element: Element): boolean {
   return false;
 }
 
-/** The boxes of each time `value` shows in `node`'s text, cut as its element's boxes cut them. */
-function boxesOf(node: Text, value: string, place: Place): Rect[] {
+/** The boxes of each time `sought` shows in `node`'s text, cut as its element's boxes cut them. */
+function boxesOf(node: Text, sought: RegExp, place: Place): Rect[] {
   const element = node.parentElement;
   if (element === null) {
     return [];
   }
   const range = node.ownerDocument.createRange();
   const boxes: Rect[] = [];
-  for (
-    let at = node.data.indexOf(value);
-    at !== -1;
-    at = node.data.indexOf(value, at + value.length)
-  ) {
-    range.setStart(node, at);
-    range.setEnd(node, at + value.length);
+  for (const match of node.data.matchAll(sought)) {
+    range.setStart(node, match.index);
+    range.setEnd(node, match.index + match[0].length);
     for (const box of range.getClientRects()) {
       const seen = visiblePart(rectOf(box), element, null, place.view);
       const part = intersect(moved(seen, place.offset), place.clip);
@@ -103,17 +99,51 @@ function boxesOf(node: Text, value: string, place: Place): Rect[] {
   return boxes;
 }
 
-/** Where the page's text in `place` repeats one of `values`, as long as a field holds it. */
-export function repeatsIn(place: Place, values: ReadonlyMap<string, boolean>): Field[] {
+/** A value searched for in the page's text, and whether it is a password. */
+export interface Sought {
+  readonly pattern: RegExp;
+  readonly secret: boolean;
+}
+
+const escaped = (text: string): string => text.replaceAll(/[$()*+.?[\\\]^{|}]/gu, String.raw`\$&`);
+
+/**
+ * What to search the page's text for: each value a field holds, exactly; each value the recorder remembers the tester
+ * typed or chose (`rememberedValues` in `src/mask.ts`), in any case and spacing, as the text export masks it.
+ */
+export function soughtOf(
+  values: ReadonlyMap<string, boolean>,
+  remembered: ReadonlyMap<string, boolean>,
+): Sought[] {
+  return [
+    ...Array.from(values, ([value, secret]) => ({
+      pattern: new RegExp(escaped(value), "gu"),
+      secret,
+    })),
+    ...Array.from(remembered, ([value, secret]) => ({
+      pattern: new RegExp(
+        value
+          .split(" ")
+          .map((word) => escaped(word))
+          .join(String.raw`\s+`),
+        "giu",
+      ),
+      secret,
+    })),
+  ];
+}
+
+/** Where the page's text in `place` shows one of the values `sought`. */
+export function repeatsIn(place: Place, sought: readonly Sought[]): Field[] {
   const repeats: Field[] = [];
-  if (values.size === 0) {
+  if (sought.length === 0) {
     return repeats;
   }
   for (const element of place.elements) {
     for (const child of element.childNodes) {
       const hits =
         child.nodeType === Node.TEXT_NODE
-          ? [...values].filter(([value]) => (child as Text).data.includes(value))
+          ? sought.filter(({ pattern }) => (child as Text).data.search(pattern) !== -1)
           : [];
       if (
         hits.length === 0 ||
@@ -122,8 +152,8 @@ export function repeatsIn(place: Place, values: ReadonlyMap<string, boolean>): F
       ) {
         continue;
       }
-      for (const [value, secret] of hits) {
-        repeats.push(...boxesOf(child as Text, value, place).map((box) => ({ ...box, secret })));
+      for (const { pattern, secret } of hits) {
+        repeats.push(...boxesOf(child as Text, pattern, place).map((box) => ({ ...box, secret })));
       }
     }
   }

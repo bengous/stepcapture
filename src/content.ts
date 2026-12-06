@@ -5,7 +5,7 @@ import { cardSavedNotice } from "./card-saved.ts";
 import { copyCard, failed } from "./copy-card.ts";
 import { descriptionOf } from "./describe.ts";
 import { targetOf } from "./element.ts";
-import { fieldsReport, reportsForItself } from "./fields-report.ts";
+import { answerFields, fieldsReport } from "./fields-report.ts";
 import {
   hidingRepeats,
   isChoice,
@@ -305,16 +305,7 @@ globalThis.addEventListener("submit", onSubmit, true);
 chrome.runtime.onMessage.addListener(
   (message: PageMessage, _sender, respond: (report: FieldsReport) => void) => {
     if (message.type === "fields") {
-      // The top frame answers; a frame its parent cannot read sends its own report. Recording or not: a card needs it.
-      if (globalThis.window === globalThis.top) {
-        respond(fieldsReport());
-      } else if (reportsForItself()) {
-        ask({
-          type: "fields",
-          round: message.round,
-          report: fieldsReport(),
-        }).catch(() => {});
-      }
+      answerFields(message.round, respond);
     } else if (message.type === "state") {
       ({ recording, maskValues } = message);
       if (!recording && currentPointing() === "expect") {

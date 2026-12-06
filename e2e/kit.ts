@@ -175,12 +175,26 @@ const WIDGETS = `<!doctype html><html lang="fr"><head><title>Choix</title>${STYL
     <div class="row"><span id="tags-label">Étiquettes</span><div id="tags" class="control">
       <span class="chip" id="chip-alpha">Puce-Alpha-81</span><span class="chip">Puce-Beta-92</span>
       <input id="tags-input" role="combobox" aria-autocomplete="list" aria-expanded="false" aria-labelledby="tags-label" style="flex:1;min-width:60px"></div></div>
+    <div class="row"><span>Films</span><div id="mui" style="position:relative;display:flex;flex-wrap:wrap;gap:4px;padding:6px 8px">
+      <span class="chip" id="mui-chip">Film-Lima-12</span><input role="combobox" aria-autocomplete="list" aria-label="Films" style="border:0;outline:none;flex:1;min-width:40px;padding:0">
+      <fieldset aria-hidden="true" style="position:absolute;inset:-5px 0 0;margin:0;padding:0 8px;border:1px solid #b8c2cc;border-radius:4px;pointer-events:none"><legend style="font-size:11px;visibility:hidden;max-width:0.01px;padding:0"><span>Films</span></legend></fieldset></div></div>
+    <div class="row"><span>Mots-clés</span><div id="tom" class="control"><span class="chip" id="tom-chip">Puce-Mike-13 <a href="javascript:void(0)" tabindex="-1" title="Retirer">×</a></span><input role="combobox" aria-autocomplete="list" aria-label="Mots-clés" style="flex:1;min-width:40px"></div></div>
+    <div class="row"><span>Fruits</span><div id="ng" style="background:#e0e2ec;padding:2px 8px;border-radius:4px 4px 0 0;display:flex;align-items:center;gap:8px"><span class="chip" id="ng-chip">Fruit-Romeo-18</span><span><label for="ng-input" style="font-size:11px">Fruits</label> <input id="ng-input" role="combobox" aria-autocomplete="list" style="border:0;background:transparent;padding:0;width:80px"></span></div></div>
+    <div class="row"><span>Canton</span><div id="choices" class="control" role="listbox" aria-haspopup="true" tabindex="0"><div id="choices-value">Canton-November-14</div></div></div>
+    <div class="row"><span>Bureau</span><div><div id="dd-value" style="padding:4px 0">Choisir</div><ul role="listbox" aria-label="Bureau" style="margin:0;padding:0;list-style:none;display:flex;gap:12px"><li role="option" id="dd-papa">Bureau-Papa-16</li><li role="option">Bureau-Quebec-17</li></ul></div></div>
     <div class="row"><label for="haut">Plus bas</label><input id="haut"></div>
     <button type="button" id="done">Terminer</button>
   </div>
+  <div class="card"><h6>Zone</h6><div id="zone" style="height:160px;overflow:auto;border:1px solid #b8c2cc;padding:8px">
+    <div class="row"><label for="interne">Interne</label><input id="interne"></div><div style="height:1200px"></div><button type="button" id="zone-bas">Bas de la zone</button></div></div>
   <div style="height:1800px"></div>
   <div class="card"><button type="button" id="bas">Tout en bas</button></div>
 </main>
+<script>
+for (const option of document.querySelectorAll('[role=option]')) {
+  option.addEventListener('click', () => { document.querySelector('#dd-value').textContent = option.textContent; });
+}
+</script>
 </body></html>`;
 
 const PAGES: ReadonlyMap<string, string> = new Map([

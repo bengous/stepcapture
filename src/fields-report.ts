@@ -1,12 +1,15 @@
 // What a frame reports of where it shows values, as the capture will show them: its fields and their repeats, read
 // in every part of the page a frame still painted may show (`scrolled.ts`), each placed where that frame shows it.
 
-import { emptyFound, findIn } from "./fields.ts";
+import { ask } from "./ask.ts";
+import { emptyFound, findIn, valueIn } from "./fields.ts";
+import type { Found } from "./fields.ts";
+import { rememberedValues } from "./mask.ts";
 import type { FieldsReport, Rect } from "./messages.ts";
-import { repeatsIn } from "./repeats.ts";
-import { recentShifts } from "./scrolled.ts";
+import { repeatsIn, soughtOf } from "./repeats.ts";
+import { recentlyScrolled, recentShifts } from "./scrolled.ts";
 import type { Shift } from "./scrolled.ts";
-import { intersect } from "./visible.ts";
+import { atPastScroll, intersect, unclippedPart } from "./visible.ts";
 
 // Past this many recent scroll positions, a field is covered over the whole band it swept, once.
 const MAX_SHIFTS = 4;
@@ -40,6 +43,35 @@ function swept(
 }
 
 /**
+ * The fields and repeats as a frame painted before a box of the page scrolled shows them: measured again at each
+ * position the box held, when one box scrolled a few times; otherwise each box that scrolled, whole, when it holds a
+ * field that shows a value.
+ */
+function beforeBoxesScrolled(
+  region: Rect,
+  sought: ReturnType<typeof soughtOf>,
+  elements: readonly Element[],
+): Found["fields"] {
+  const scrolled = recentlyScrolled(elements);
+  const [only] = scrolled;
+  if (scrolled.size === 1 && only !== undefined && only[1].length <= MAX_SHIFTS) {
+    const [box, shifts] = only;
+    return shifts.flatMap((shift) =>
+      atPastScroll(new Map([[box, shift]]), () => {
+        const then = emptyFound();
+        findIn(document, { x: 0, y: 0 }, region, 0, then);
+        return [...then.fields, ...then.places.flatMap((place) => repeatsIn(place, sought))];
+      }),
+    );
+  }
+  return [...scrolled.keys()].flatMap((box) => {
+    const shown = valueIn(box);
+    const part = intersect(unclippedPart(box, globalThis.window), region);
+    return shown === null || part === null ? [] : [{ ...part, secret: shown === "secret" }];
+  });
+}
+
+/**
  * Where this frame shows a value, in its viewport: the visible part of each field that shows one, including the
  * fields of its frames of the same origin, and each frame of another origin, which reports for itself.
  */
@@ -47,11 +79,14 @@ export function fieldsReport(): FieldsReport {
   const viewport = { width: innerWidth, height: innerHeight };
   const shifts = recentShifts();
   // The fields are read in every part of the page a frame still painted may show, then placed where each shows it.
+  const region = shownBy(shifts, viewport);
   const read = emptyFound();
-  findIn(document, { x: 0, y: 0 }, shownBy(shifts, viewport), 0, read);
+  findIn(document, { x: 0, y: 0 }, region, 0, read);
+  const sought = soughtOf(read.values, rememberedValues());
   for (const place of read.places) {
-    read.fields.push(...repeatsIn(place, read.values));
+    read.fields.push(...repeatsIn(place, sought));
   }
+  read.fields.push(...beforeBoxesScrolled(region, sought, read.places[0]?.elements ?? []));
   const screen: Rect = { left: 0, top: 0, ...viewport };
   const placed =
     shifts.length > MAX_SHIFTS
@@ -79,6 +114,18 @@ export function fieldsReport(): FieldsReport {
 }
 
 /** Whether this frame's parent cannot read it, so that it reports for itself: the top frame, or one of another origin. */
-export function reportsForItself(): boolean {
+function reportsForItself(): boolean {
   return globalThis.window === globalThis.top || globalThis.frameElement === null;
+}
+
+/**
+ * Answers the service worker's question of round `round`, recording or not, since a card needs it too: the top frame
+ * through `respond`; a frame its parent cannot read, with a report of its own.
+ */
+export function answerFields(round: string, respond: (report: FieldsReport) => void): void {
+  if (globalThis.window === globalThis.top) {
+    respond(fieldsReport());
+  } else if (reportsForItself()) {
+    ask({ type: "fields", round, report: fieldsReport() }).catch(() => {});
+  }
 }

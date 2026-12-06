@@ -34,6 +34,39 @@ export function parentOf(element: Element): Element | null {
 
 type Escape = "fixed" | "absolute" | null;
 
+// While set (`atPastScroll`), how far each scrolling box listed moved its content since a frame still painted: parts
+// are measured where that frame shows them.
+let pastScroll: ReadonlyMap<Element, { readonly x: number; readonly y: number }> | null = null;
+
+/** Runs `work` with each part measured where it stood before the boxes of `shifts` scrolled by them. */
+export function atPastScroll<T>(
+  shifts: ReadonlyMap<Element, { readonly x: number; readonly y: number }>,
+  work: () => T,
+): T {
+  const before = pastScroll;
+  pastScroll = shifts;
+  try {
+    return work();
+  } finally {
+    pastScroll = before;
+  }
+}
+
+/** How far the scrolling boxes of `pastScroll` among `from` and its ancestors moved what `from` holds. */
+function shiftAbove(from: Element | null): { x: number; y: number } {
+  const shift = { x: 0, y: 0 };
+  const shifts = pastScroll;
+  if (shifts === null) {
+    return shift;
+  }
+  for (let current = from; current !== null; current = parentOf(current)) {
+    const by = shifts.get(current);
+    shift.x += by?.x ?? 0;
+    shift.y += by?.y ?? 0;
+  }
+  return shift;
+}
+
 /** What a positioned element escapes of its ancestors' boxes: all but a transformed one's, or those not positioned. */
 function escapeOf(style: CSSStyleDeclaration): Escape {
   return style.position === "fixed" ? "fixed" : style.position === "absolute" ? "absolute" : null;
@@ -64,9 +97,14 @@ function clipped(rect: Rect, box: Rect, style: CSSStyleDeclaration): Rect {
  * part found is never smaller than the part drawn.
  */
 export function visiblePart(rect: Rect, from: Element | null, escape: Escape, view: Window): Rect {
-  let part = rect;
+  // Before a box scrolled, what it holds stood where it scrolled from: the part and each box inside it move back.
+  const shift = shiftAbove(from);
+  let part = moved(rect, shift);
   let escaping = escape;
   for (let current = from; current !== null; current = parentOf(current)) {
+    const own = pastScroll?.get(current);
+    shift.x -= own?.x ?? 0;
+    shift.y -= own?.y ?? 0;
     const { documentElement, body } = current.ownerDocument;
     if (current === documentElement || current === body) {
       continue;
@@ -81,7 +119,7 @@ export function visiblePart(rect: Rect, from: Element | null, escape: Escape, vi
     }
     escaping = escapeOf(style);
     if (!NO_CLIP_DISPLAYS.has(style.display)) {
-      part = clipped(part, rectOf(current.getBoundingClientRect()), style);
+      part = clipped(part, moved(rectOf(current.getBoundingClientRect()), shift), style);
     }
   }
   return part;
