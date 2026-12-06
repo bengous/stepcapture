@@ -3,6 +3,7 @@
 // measures fields where the image does not show them yet. The positions the scroll events saw recently are kept, for
 // the document and for each box that scrolled, so that a report covers each field at every position a painted frame
 // may hold (`src/screenshots/fields-report.ts`).
+import { listen } from "../recorder/listen.ts";
 
 interface Seen {
   readonly x: number;
@@ -56,7 +57,7 @@ function note(scroller: Scroller): void {
 /** Starts keeping the scroll positions of the document and of the boxes that scroll in it. */
 export function watchScrolls(): void {
   note(document);
-  addEventListener(
+  listen(
     "scroll",
     (event) => {
       const { target } = event;
