@@ -3,14 +3,18 @@
 // in `designMode`, and a blank frame the page rewrites with `document.open()` after the recorder started in it
 // (CKEditor 4), which erases the recorder's listeners. The page then repeats the first frame's text, and a preview
 // frame repeats a name typed in the page: a click on either repeat is a step whose text masks the value typed in the
-// other document. Recorded masked then not, in Playwright's Chromium with the unpacked extension; each step is read
-// in storage.
+// other document, and the last screenshot covers both repeats. Recorded masked then not, in Playwright's Chromium with
+// the unpacked extension; each step and its screenshot are read in storage.
 // Usage: bun e2e/blank-frames.e2e.ts (after bun run build)
 import { rm } from "node:fs/promises";
+
+import type { Locator } from "playwright";
 
 import { SessionSchema } from "../src/session.ts";
 import type { Session } from "../src/session.ts";
 import { launch, popupDriver, startApp } from "./kit.ts";
+import { coveredIn, inkIn } from "./pixels.ts";
+import type { Box } from "./pixels.ts";
 
 const NAME = "Nom-Secret-5772";
 const SANDBOXED = "Isole-Secret-6610";
@@ -31,6 +35,43 @@ function check(name: string, passed: boolean, detail = ""): void {
   if (!passed) {
     failures.push(name);
   }
+}
+
+/** The stored screenshot of a step, as a data URL. */
+function shotOf(key: string | null | undefined): Promise<string | null> {
+  if (key === null || key === undefined) {
+    return Promise.resolve(null);
+  }
+  return worker.evaluate(async (shot) => {
+    const { [shot]: stored } = await chrome.storage.local.get(shot);
+    return typeof stored === "string" ? stored : null;
+  }, key);
+}
+
+/** Where `value` is drawn inside the element `holder` finds, in the page's viewport. */
+async function valueBox(holder: Locator, value: string): Promise<Box | null> {
+  const around = await holder.boundingBox();
+  const inside = await holder.evaluate((element, sought) => {
+    const text = element.firstChild;
+    const at = text?.textContent?.indexOf(sought) ?? -1;
+    if (text === null || at < 0) {
+      return null;
+    }
+    const range = document.createRange();
+    range.setStart(text, at);
+    range.setEnd(text, at + sought.length);
+    const drawn = range.getBoundingClientRect();
+    const box = element.getBoundingClientRect();
+    return {
+      x: drawn.left - box.left,
+      y: drawn.top - box.top,
+      width: drawn.width,
+      height: drawn.height,
+    };
+  }, value);
+  return around === null || inside === null
+    ? null
+    : { ...inside, x: around.x + inside.x, y: around.y + inside.y };
 }
 
 async function session(): Promise<Session | null> {
@@ -96,6 +137,28 @@ try {
     }
     await app.locator("#nom").click();
     const steps = (await settled())?.steps ?? [];
+    // The last screenshot shows the page's repeat of the first frame's text and the preview frame's repeat of the name.
+    const shot = await shotOf(steps.findLast((step) => typeof step.shot === "string")?.shot);
+    const shownBoxes: Record<string, Box | null> = {
+      "page repeats a frame's text": await valueBox(app.locator("#echo"), NOTES[0][1]),
+      "a frame repeats the page's name": await valueBox(
+        app.frameLocator("#apercu").locator("p"),
+        NAME,
+      ),
+    };
+    const ink: Record<string, number> = {};
+    const cover: Record<string, number> = {};
+    for (const [name, box] of Object.entries(shownBoxes)) {
+      ink[name] = await inkIn(app, shot, box);
+      cover[name] = await coveredIn(app, shot, box);
+    }
+    check(
+      `${how}: the last screenshot ${maskValues ? "covers" : "shows"} the page's repeat of a frame's text and a frame's repeat of the page's value`,
+      Object.keys(shownBoxes).every((name) =>
+        maskValues ? ink[name] === 0 && (cover[name] ?? 0) > 0 : (ink[name] ?? 0) > 0,
+      ),
+      `dark ${JSON.stringify(ink)}, covered ${JSON.stringify(cover)}`,
+    );
     // Each frame's click on its body is a step too, which may come before or after the fill of the frame left by it.
     const outside = steps
       .filter(({ kind, frameUrl }) => kind === "fill" && frameUrl !== null)

@@ -1,9 +1,11 @@
-// The values a frame's recorder remembers (`rememberedValues` in `src/mask.ts`), read by the recorder of a parent of the
-// same origin, which measures that frame's fields for a screenshot (`findInFrame` in `src/fields.ts`): a chip typed in
-// the frame, once its field is empty, is known to the frame's recorder alone. The recorders of one extension share an
-// isolated world, a global object in each frame that the page's own scripts never see: the parent reads the frame's
-// through its window (measured in Chromium: the page's `contentWindow` shows nothing of it). A `CustomEvent` or a
-// `postMessage` would hand the values to the page.
+// The values a frame's recorder remembers (`rememberedValues` in `src/mask.ts`), read by the recorders of the other
+// frames of its origin (`rememberedAround`): what is typed in a frame, a chip once its field is empty or the text of an
+// editor's frame, is known to that frame's recorder alone, and the page around it, or a frame within it, may show it
+// again. The same values are masked in the text export (`maskingAlso` in `src/mask.ts`) and covered in the
+// screenshots (`fieldsReport` in `src/fields-report.ts`). The recorders of one extension share an isolated world, a
+// global object in each frame that the page's own scripts never see: one reads another's through its window
+// (measured in Chromium: the page's `contentWindow` shows nothing of it). A `CustomEvent` or a `postMessage` would
+// hand the values to the page.
 import { rememberedValues } from "./mask.ts";
 
 const KEY = "stepcaptureRemembered";
@@ -77,7 +79,8 @@ export function rememberedAround(view: Window = globalThis.window): Map<string, 
   ) {
     outer = outer.parent;
   }
-  const into = new Map<string, boolean>();
+  // This recorder's own values, even before it shares them or where its own window cannot be read back.
+  const into = new Map(view === globalThis.window ? rememberedValues() : []);
   collect(outer, into, 0);
   return into;
 }

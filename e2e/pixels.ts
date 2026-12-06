@@ -8,7 +8,7 @@ export interface Box {
   readonly height: number;
 }
 
-type Test = "ink" | "cover";
+type Test = "ink" | "cover" | readonly [number, number, number];
 
 /**
  * How many pixels of a screenshot are as dark as typed text, inside `box` (in page pixels); -1 without a screenshot
@@ -21,6 +21,16 @@ export function inkIn(page: Page, dataUrl: string | null, box: Box | null): Prom
 /** How many pixels inside `box` have the fill of the cover drawn on a masked value (`coverDrawing` in `src/canvas.ts`). */
 export function coveredIn(page: Page, dataUrl: string | null, box: Box | null): Promise<number> {
   return pixelsIn(page, dataUrl, box, "cover");
+}
+
+/** How many pixels inside `box` are within a few levels of the colour `rgb`. */
+export function colourIn(
+  page: Page,
+  dataUrl: string | null,
+  box: Box | null,
+  rgb: readonly [number, number, number],
+): Promise<number> {
+  return pixelsIn(page, dataUrl, box, rgb);
 }
 
 function pixelsIn(
@@ -58,10 +68,11 @@ function pixelsIn(
           data[index + 2] ?? 255,
         ];
         // The cover's fill is #dee2e6, a JPEG's within a few levels of it.
+        const [r, g, b] = kind === "ink" ? [0, 0, 0] : kind === "cover" ? [0xde, 0xe2, 0xe6] : kind;
         const hit =
           kind === "ink"
             ? Math.max(red, green, blue) < 80
-            : Math.abs(red - 0xde) + Math.abs(green - 0xe2) + Math.abs(blue - 0xe6) < 12;
+            : Math.abs(red - r) + Math.abs(green - g) + Math.abs(blue - b) < 12;
         found += hit ? 1 : 0;
       }
       return found;

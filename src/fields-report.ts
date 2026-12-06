@@ -4,7 +4,7 @@
 import { ask } from "./ask.ts";
 import { emptyFound, findIn, valueIn } from "./fields.ts";
 import type { Found } from "./fields.ts";
-import { rememberedValues } from "./mask.ts";
+import { rememberedAround } from "./frame-memory.ts";
 import type { FieldsReport, Rect } from "./messages.ts";
 import { repeatsIn, soughtOf } from "./repeats.ts";
 import { recentlyScrolled, recentShifts } from "./scrolled.ts";
@@ -42,6 +42,14 @@ function swept(
   return { x, y, width: Math.max(...xs) - x, height: Math.max(...ys) - y };
 }
 
+/** The frames whose fields cannot be placed, each whole, when its text shows a value sought. */
+function wholesShowing(found: Found, sought: ReturnType<typeof soughtOf>): Found["fields"] {
+  return found.wholes.flatMap(({ field, places }) => {
+    const hits = places.flatMap((place) => repeatsIn(place, sought));
+    return hits.length === 0 ? [] : [{ ...field, secret: hits.some(({ secret }) => secret) }];
+  });
+}
+
 /**
  * The fields and repeats as a frame painted before a box of the page scrolled shows them: measured again at each
  * position the box held, when one box scrolled a few times; otherwise each box that scrolled, whole, when it holds a
@@ -60,7 +68,11 @@ function beforeBoxesScrolled(
       atPastScroll(new Map([[box, shift]]), () => {
         const then = emptyFound();
         findIn(document, { x: 0, y: 0 }, region, 0, then);
-        return [...then.fields, ...then.places.flatMap((place) => repeatsIn(place, sought))];
+        return [
+          ...then.fields,
+          ...then.places.flatMap((place) => repeatsIn(place, sought)),
+          ...wholesShowing(then, sought),
+        ];
       }),
     );
   }
@@ -73,7 +85,9 @@ function beforeBoxesScrolled(
 
 /**
  * Where this frame shows a value, in its viewport: the visible part of each field that shows one, including the
- * fields of its frames of the same origin, and each frame of another origin, which reports for itself.
+ * fields of its frames of the same origin, and each frame of another origin, which reports for itself. The values
+ * remembered are this recorder's and those of every frame of its origin around and within it (`rememberedAround` in
+ * `src/frame-memory.ts`), as the text export masks them.
  */
 export function fieldsReport(): FieldsReport {
   const viewport = { width: innerWidth, height: innerHeight };
@@ -82,11 +96,15 @@ export function fieldsReport(): FieldsReport {
   const region = shownBy(shifts, viewport);
   const read = emptyFound();
   findIn(document, { x: 0, y: 0 }, region, 0, read);
-  const sought = soughtOf(read.values, rememberedValues());
+  const remembered = rememberedAround();
+  const sought = soughtOf(read.values, remembered);
   for (const place of read.places) {
     read.fields.push(...repeatsIn(place, sought));
   }
-  read.fields.push(...beforeBoxesScrolled(region, sought, read.places[0]?.elements ?? []));
+  read.fields.push(
+    ...wholesShowing(read, sought),
+    ...beforeBoxesScrolled(region, sought, read.places[0]?.elements ?? []),
+  );
   const screen: Rect = { left: 0, top: 0, ...viewport };
   const placed =
     shifts.length > MAX_SHIFTS

@@ -223,10 +223,21 @@ export interface Found {
   /** Each value a field holds, shown or not, and whether it is a password. */
   readonly values: Map<string, boolean>;
   readonly places: Place[];
+  /** A frame whose fields cannot be placed, covered whole if its text shows a value sought (`fieldsReport`). */
+  readonly wholes: {
+    readonly field: FieldsReport["fields"][number];
+    readonly places: readonly Place[];
+  }[];
 }
 
 export function emptyFound(): Found {
-  return { fields: [], frames: [], values: new Map(), places: [] };
+  return {
+    fields: [],
+    frames: [],
+    values: new Map(),
+    places: [],
+    wholes: [],
+  };
 }
 
 /** The content box of a frame element: where its document's viewport sits, in the parent's viewport. */
@@ -322,14 +333,18 @@ function findInFrame(
     return;
   }
   if (depth >= MAX_DEPTH || transformed(frame)) {
-    // Its fields cannot be placed: the frame is covered whole if it shows any value.
+    // Its fields cannot be placed: the frame is covered whole if it shows any value, in a field or in its text.
     const within = emptyFound();
     findIn(inner, { x: 0, y: 0 }, { left: 0, top: 0, width: 1e9, height: 1e9 }, MAX_DEPTH, within);
+    for (const [value, secret] of within.values) {
+      found.values.set(value, found.values.get(value) === true || secret);
+    }
+    const field = { ...visible, secret: within.fields.some(({ secret }) => secret) };
     if (within.fields.length > 0 || within.frames.length > 0) {
-      found.fields.push({
-        ...visible,
-        secret: within.fields.some(({ secret }) => secret),
-      });
+      found.fields.push(field);
+    } else {
+      const places = [...within.places, ...within.wholes.flatMap((whole) => whole.places)];
+      found.wholes.push({ field, places });
     }
     return;
   }
