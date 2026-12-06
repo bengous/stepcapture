@@ -117,11 +117,7 @@ async function whereThePageIs(): Promise<string> {
   return `page ${page.url()}, focus ${focus}, frames ${frames.join(" ")}`;
 }
 
-/**
- * Clicks the middle of `locator` with the seat's pointer. Found by CSS, never by `getByLabel` or `getByRole`: in the
- * Chromium the pinned Playwright brings (159), shown on the X seat, those found nothing once a native select had been
- * used, while CSS found the element (issue #37).
- */
+/** Clicks the middle of `locator` with the seat's pointer. */
 async function clickOn(corner: Point, locator: Locator): Promise<void> {
   const box = await locator.boundingBox({ timeout: 15_000 }).catch(async (error: unknown) => {
     throw new Error(`${String(locator)} was not found: ${await whereThePageIs()}`, {
@@ -199,9 +195,11 @@ try {
 
   await clickOn(corner, page.locator("#mat-input-3"));
   await type("Dupont");
-  await clickOn(corner, page.locator("#canton"));
+  // The select is reached with Tab and changed with Down, its list closed: once its list had been opened and closed
+  // on the X seat, the Chromium Playwright 1.65.1 pins (159) took no more native click in the page (issue #37).
+  await seat.press("Tab");
+  await sleep(300);
   await seat.press("Down");
-  await seat.press("Return");
   await sleep(600);
   await clickOn(corner, page.locator("input[name=actif]"));
   await clickOn(corner, page.frameLocator(VALIDATION_FRAME).locator("#confirm"));
