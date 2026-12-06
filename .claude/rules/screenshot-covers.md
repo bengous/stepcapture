@@ -10,8 +10,10 @@ paths:
   - "src/covers.ts"
   - "src/shots.ts"
   - "src/canvas.ts"
+  - "src/frame-memory.ts"
   - "e2e/shot-mask.e2e.ts"
   - "e2e/shot-widgets.e2e.ts"
+  - "e2e/shot-route.e2e.ts"
 ---
 
 # Covering masked values in screenshots
@@ -26,4 +28,6 @@ What is covered, and what stays visible, is the README's Data and Limits: change
 - `chrome.tabs.sendMessage` without `frameId` reaches every frame but returns the first answer only: the top frame answers, and a frame of another origin sends its report as a request of its own (`fields`).
 - Nothing maps a frame element to its `frameId` within the permissions: `chrome.runtime.getFrameId` is absent from content scripts and extension pages in Chromium 158 (measured), and `webNavigation.getAllFrames` would be a new permission. A frame of another origin is placed by matching its viewport size to its parent's frame boxes (`src/covers.ts`); when that fails, the frame boxes are covered whole.
 - The elements of a frame of the same origin, read from its parent, belong to another realm: `instanceof` fails on them; tell elements apart by `localName`.
+- The parent's recorder reads what a frame of its origin's recorder remembers through that frame's window, in the extension's isolated world (`src/frame-memory.ts`): measured in Chromium, the page's own `contentWindow` shows nothing of it. A `CustomEvent` or a `postMessage` would hand the values to the page. A frame whose fields cannot be placed (a transform, too deep) is covered whole when its text shows a value sought, not only a field (`wholes` in `src/fields.ts`).
+- The fields a typed field's step sends stay covered on its screenshot, even where the image shows the next view (#36): never remove one. The DOM no longer holding the field does not prove that the screen no longer shows it. PR #55 tried: drop the cover once the field's node had left, a frame was painted without it 300 ms before a later capture, that capture covered nothing there and drew the same pixels. A view transition broke it (cold check of #55): the screen keeps the old view as a frozen snapshot while the document is already the new one, so the later capture had the field's very pixels and measures of a document without it, and the value came out. A check of what the image shows reads beside the field, not under it: the cover hides the colour under it.
 - The recorder holds no zod: a report is parsed by the service worker (`FieldsReportSchema`).
