@@ -4,12 +4,23 @@ import { Window } from "happy-dom";
 
 import { descriptionOf } from "./describe.ts";
 import { xpathCandidates } from "./locators.ts";
+import type { Found } from "./locators.ts";
 import { rememberPassword } from "./mask.ts";
 
 const window = new Window();
 
+/** A page where each XPath finds `count(xpath)` elements, the step's element first among them when it finds any. */
+const counted =
+  (count: (xpath: string) => number) =>
+  (xpath: string): Found => {
+    const matches = count(xpath);
+    return { matches, position: matches > 0 ? 1 : 0 };
+  };
+const ONE = counted(() => 1);
+
 let element: typeof import("./element.ts");
 let table: typeof import("./table.ts");
+let anchors: typeof import("./anchors.ts");
 
 beforeAll(async () => {
   // element.ts tests instances against the page's DOM classes, which happy-dom exposes only on its window.
@@ -30,6 +41,7 @@ beforeAll(async () => {
   });
   element = await import("./element.ts");
   table = await import("./table.ts");
+  anchors = await import("./anchors.ts");
 });
 afterAll(() => window.happyDOM.close());
 
@@ -97,13 +109,72 @@ describe("descriptionOf", () => {
   });
 });
 
+describe("absolutePath", () => {
+  test("finds an element outside HTML, an icon's path, by its local name", () => {
+    const path = render(
+      `<span><svg><path d="M0"></path><path d="M1"></path></svg></span>`,
+      "path:last-child",
+    );
+    expect(element.absolutePath(path)).toBe(
+      "/html/body/span/*[local-name()='svg']/*[local-name()='path'][2]",
+    );
+  });
+});
+
+describe("anchors", () => {
+  test("the nearest ancestor a test attribute or a stable id names, not a generated id", () => {
+    const link = render(
+      `<div data-testid="tables"><table id="table1"><tbody><tr><td><div id="mat-cell-12"><a href="#">edit</a></div></td></tr></tbody></table></div>`,
+      "a",
+    );
+    expect(anchors.anchorAbove(link)).toEqual({ tag: "table", name: "id", value: "table1" });
+  });
+
+  test("the nearest anchored element before, deepest last first, never an ancestor", () => {
+    const button = render(
+      `<div id="demo"><div><label>Password</label><div><input id="outlined-password"><span><i></i></span></div></div>
+      <div><span></span><button aria-label="display the password"></button></div></div>`,
+      "button",
+    );
+    expect(anchors.anchorBefore(button)).toEqual({
+      tag: "input",
+      name: "id",
+      value: "outlined-password",
+    });
+    const first = render(`<div id="outer"><button>x</button></div>`, "button");
+    expect(anchors.anchorBefore(first)).toBeNull();
+  });
+
+  test("the text right after an unlabelled box, not past the next control", () => {
+    document.body.innerHTML = `<form id="checkboxes"><input type="checkbox"> checkbox 1<br><!-- x --><input type="checkbox"><input type="checkbox"><span>checkbox 3</span></form>`;
+    const boxes = [...document.querySelectorAll("input")];
+    expect(boxes.map((box) => anchors.textAfter(box, false))).toEqual([
+      "checkbox 1",
+      "",
+      "checkbox 3",
+    ]);
+    expect(anchors.textAfter(boxes[0] as Element, true)).toBe("");
+  });
+
+  test("a box named by the text after it gets a candidate on it", () => {
+    document.body.innerHTML = `<form id="checkboxes"><input type="checkbox"> checkbox 1<br><input type="checkbox"> checkbox 2</form>`;
+    const box = document.querySelectorAll("input")[1] as Element;
+    const xpaths = element.targetOf(box, ONE, true).xpaths.map(({ xpath }) => xpath);
+    expect(xpaths[0]).toContain("[normalize-space()='checkbox 2']]");
+  });
+});
+
 describe("targetOf", () => {
   test("joins the description, ranked XPaths, the block and the state", () => {
     const input = render(
       '<form><label for="n">Nom</label><input id="n" name="nom"></form>',
       "input",
     );
-    const target = element.targetOf(input, (xpath) => (xpath.includes("@name") ? 1 : 2), false);
+    const target = element.targetOf(
+      input,
+      counted((xpath) => (xpath.includes("@name") ? 1 : 2)),
+      false,
+    );
     expect(target.description.name).toBe("Nom");
     expect(target.xpaths).toEqual([{ xpath: "//input[@name='nom']", basis: "name", matches: 1 }]);
     expect(target.block.container).toBe("<form>");
@@ -217,7 +288,7 @@ describe("valueOf", () => {
 
   test("a password the page wrote in the value attribute stays out of the target", () => {
     const password = render('<input type="password" value="secret">', "input");
-    const target = element.targetOf(password, () => 1, false);
+    const target = element.targetOf(password, ONE, false);
     expect(JSON.stringify(target)).not.toContain("secret");
     expect(target.description.openingTag).toBe(`<input type="password" value="${element.MASK}">`);
   });
@@ -248,7 +319,7 @@ describe("valueOf", () => {
 /** The target of `one` with every XPath candidate, ranked or not, as one text. */
 function everything(one: Element, maskValues: boolean): string {
   return JSON.stringify([
-    element.targetOf(one, () => 1, maskValues),
+    element.targetOf(one, ONE, maskValues),
     xpathCandidates(element.locatorFacts(one, descriptionOf(one, maskValues), maskValues)),
   ]);
 }
@@ -281,7 +352,7 @@ describe("echoes of a typed value", () => {
   });
 
   test("the echo keeps its name, masked, beside the bindings that name the field", () => {
-    const target = element.targetOf(render(LOGIN, "#pwd"), () => 1, false);
+    const target = element.targetOf(render(LOGIN, "#pwd"), ONE, false);
     expect(target.description.openingTag).toBe(
       `<input id="pwd" type="password" name="pwd" ng-reflect-name="pwd" ng-reflect-type="password" ng-reflect-model="${element.MASK}" value="${element.MASK}">`,
     );
@@ -295,7 +366,7 @@ describe("echoes of a typed value", () => {
       const shown = everything(render(LOGIN, selector), true);
       expect([selector, TYPED.filter((typed) => shown.includes(typed))]).toEqual([selector, []]);
     }
-    const area = element.targetOf(render(LOGIN, "textarea"), () => 1, true);
+    const area = element.targetOf(render(LOGIN, "textarea"), ONE, true);
     expect([area.description.text, area.state.text]).toEqual([element.MASK, element.MASK]);
     expect(element.contextBlock(render(LOGIN, "button"), true).html).toContain(
       `<input type="range" ng-reflect-model="${element.MASK}" aria-valuetext="${element.MASK}" aria-label="Part">`,
@@ -305,7 +376,7 @@ describe("echoes of a typed value", () => {
   test("without the mask, a field other than a password keeps its echoes", () => {
     const block = element.contextBlock(render(LOGIN, "button"), false).html;
     expect(TYPED.filter((typed) => !block.includes(typed))).toEqual([]);
-    expect(element.targetOf(render(LOGIN, "#user"), () => 1, false).description.openingTag).toBe(
+    expect(element.targetOf(render(LOGIN, "#user"), ONE, false).description.openingTag).toBe(
       '<input id="user" name="user" ng-reflect-name="user" ng-reflect-model="agent.dupont">',
     );
   });
@@ -416,11 +487,11 @@ describe("echoes of a typed value", () => {
       const shown = everything(render(EDITOR, selector), true);
       expect([selector, EDITED.filter((typed) => shown.includes(typed))]).toEqual([selector, []]);
     }
-    const editor = element.targetOf(render(EDITOR, "#editor"), () => 1, true);
+    const editor = element.targetOf(render(EDITOR, "#editor"), ONE, true);
     expect([editor.description.text, editor.state.text]).toEqual([element.MASK, element.MASK]);
-    const empty = element.targetOf(render(EDITOR, "#empty"), () => 1, true);
+    const empty = element.targetOf(render(EDITOR, "#empty"), ONE, true);
     expect([empty.description.text, empty.state.text]).toEqual(["", ""]);
-    const item = element.targetOf(render(EDITOR, "#item"), () => 1, true);
+    const item = element.targetOf(render(EDITOR, "#item"), ONE, true);
     expect(item.block.html).toContain(
       `<p>${element.MASK}</p><ul><li id="item" data-stepcapture-target=""><b>${element.MASK}</b>${element.MASK}</li></ul>`,
     );
@@ -431,7 +502,7 @@ describe("echoes of a typed value", () => {
   test("without the mask, an editable element reads as the text it is", () => {
     const shown = everything(render(EDITOR, "#item"), false);
     expect(EDITED.filter((typed) => !shown.includes(typed))).toEqual([]);
-    expect(element.targetOf(render(EDITOR, "#editor"), () => 1, false).state.text).toBe(
+    expect(element.targetOf(render(EDITOR, "#editor"), ONE, false).state.text).toBe(
       "Texte saisiPoint saisi",
     );
   });
