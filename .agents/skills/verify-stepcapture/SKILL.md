@@ -18,7 +18,7 @@ How deep each goes depends on the most sensitive thing the diff touches:
 
 | The diff touches | Author | Re-tester |
 |---|---|---|
-| **Docs and tooling**: docs, rules, skills, comments, `bench/`, `e2e/`, `scripts/`, the CI, when `bun run release check-pr` (the CI's `release notes` job) says the branch "leaves the build as it is" | the CI green on the head; a run of the tool it changes | none: an agent other than the author reads that line and the CI green on the head, and merges |
+| **Docs and tooling**: docs, rules, skills, comments, `bench/`, `e2e/`, `scripts/`, the CI, when the CI's `release notes` job, or `bun run release check-pr --head origin/BRANCH`, says the branch "leaves the build as it is" | the CI green on the head; a run of the tool it changes | none: an agent other than the author reads that line and the CI green on the head, and merges |
 | **Recording**: what a step says, the popup, the settings, the export's files, with no promise touched | the proofs below, `bun run bench compare`, a try on a third-party page | replays the sheet, applies the checklist items the diff triggers |
 | **A promise**: the mask (`src/mask/**`, `src/screenshots/**`, what frames share), the network, the extension's permissions or manifest, the export format (`src/export/session.ts`, the layout of `steps.md`) | the above, the attack around the fix as traps, `bun run bench mutate` on each protection | the above, and a few attacks of its own beside the fix; stops for the user's arbitration when a promise, a permission or the export format changes in a way not agreed |
 

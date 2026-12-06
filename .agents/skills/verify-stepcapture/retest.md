@@ -18,7 +18,7 @@ The bench records with main's scenarios whatever `--head` builds. Read this skil
 ## A round
 
 1. The head: note its sha; every verdict names it. Read the CI's status on it (`tests.md`): do not run again what it ran.
-2. The depth: the row of `SKILL.md` the diff reaches. Docs and tooling end here: `release check-pr`'s line and the CI green, then merge.
+2. The depth: the row of `SKILL.md` the diff reaches. Docs and tooling end here: the `release notes` job's line on the head, or `bun run release check-pr --head origin/BRANCH` (without `--head` it compares your checkout, main, with itself, and always says "leaves the build as it is"), and the CI green, then merge.
 3. The diff, read whole, then the items of `checklist.md` whose trigger it matches.
 4. The proof sheet, replayed: each try's gestures on its page with the branch's build, and what it says to read in `steps.md` and see in the images, read there. A result other than the sheet's is a finding.
 5. A promise: a few attacks of your own beside the fix, in forms the author did not list (`bench.md`, "What the bench does not judge"). Each one that finds something becomes a trap or a checklist item, in the author's next commit.
@@ -43,8 +43,12 @@ Merge when no `IMPORTANT` is open, the CI's required jobs are green on the head,
 
 ```sh
 gh api -X PUT repos/bengous/stepcapture/pulls/N/merge -f merge_method=squash -f sha=HEAD_SHA \
-  -f commit_title="TITLE (#N)" -f commit_message="$(printf '%s\n\nVerified: %s' "$BODY" "$STAMP")"
+  -f commit_title="TITLE (#N)" -f commit_message="SUMMARY
+
+Verified: STAMP"
 ```
+
+`N` is the pull request's number, `HEAD_SHA` the head your verdict names, `TITLE` the pull request's title, `SUMMARY` a few lines of what changes, `STAMP` the line below.
 
 The stamp is one line, kept in the squash message on main: how, on which commit, by which depth.
 

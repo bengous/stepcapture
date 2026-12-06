@@ -8,7 +8,7 @@ Read this before you open a pull request. You prove the change; the re-tester re
 2. `bun run check:fast` while iterating; `bun run test:e2e NAME` for the files the change touches.
 3. The proofs of `SKILL.md` your row asks for: the change in a check seen red without it, `bun run verify:live` when it goes through a shortcut or native typing, a tester's try on a third-party page.
 4. `bun run bench compare` (`bench.md`): answer each `diff` and `FIND` line, what the change meant and what it did not.
-5. Read [checklist.md](checklist.md) for the items your diff triggers: they are what a re-tester refused before. Do each one now.
+5. Read [checklist.md](checklist.md) for the items your diff triggers, and do each one now: a re-tester applies the same ones.
 6. For a promise:
    - Attack around your fix: the same leak in the forms next to it (the value as a number, in an attribute, in a frame, in a shadow root, in another script, a text long enough to break a `RegExp`), each kept as a trap (`bench.md`, "A new trap").
    - `bun run bench mutate` on each protection, with the check that holds it: a protection only another one covers is untested.
@@ -44,5 +44,5 @@ The pull request's description ends with it, filled in. The re-tester replays it
 
 - You do not merge your own pull request, nor run again what the CI ran to show it green.
 - Each round of the re-tester ends on findings tagged `IMPORTANT`, `NIT` or `PRE-EXISTING` (`retest.md`). Fix each `IMPORTANT`, answer each one in the pull request with the commit that fixes it, and update the proof sheet. A `NIT` you fix or answer in a line; a `PRE-EXISTING` is the re-tester's issue, not your work.
-- A miss becomes a rule: each `IMPORTANT` the re-tester found adds, in your pull request, a trap of the bench or an item of `checklist.md` (its trigger, its check, its origin), so that the next author does it before being asked.
+- A miss becomes a rule: each `IMPORTANT` the re-tester found adds, in your pull request, a trap of the bench or an item of `checklist.md` (its trigger, its check, why), so that the next author does it before being asked.
 - When main moves under the branch, merge main in; never force-push. A merge that touches the files the change touches is said in the pull request, since the re-tester's verdict is on a head, and a new head needs one.
