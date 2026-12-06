@@ -23,6 +23,7 @@ import type { Box } from "./pixels.ts";
 const HAUT = "Haut-Secret-31";
 const INTERNE = "Interne-Secret-42";
 const CACHE = "Cache-Secret-66";
+const LEFT_CHIPS = ["Puce-Clic-31", "Puce-Tab-32"];
 const TYPED_CHIPS = ["Puce-Bouton-99", "Puce-Tapee-77", "Puce-Seconde-88"];
 
 const ExportedSteps = z.object({
@@ -36,7 +37,10 @@ const ExportedSteps = z.object({
 });
 
 const { server, origin } = startApp();
-const { context, worker, port, profile } = await launch({ headless: true });
+const { context, worker, port, profile } = await launch({
+  headless: true,
+  viewport: { width: 1280, height: 1100 },
+});
 const popup = popupDriver(worker, port);
 const failures: string[] = [];
 
@@ -142,6 +146,18 @@ async function record(maskValues: boolean): Promise<void> {
     await app.keyboard.type(chip);
     await app.keyboard.press("Enter");
   }
+  // A chip left by a click on another field, and one left by Tab: neither field makes a step; between them, a field
+  // the page writes in upper case as it is typed.
+  await app.locator("#saisie2").click();
+  await app.keyboard.type(LEFT_CHIPS[0] ?? "");
+  await app.keyboard.press("Enter");
+  await app.locator("#maj").click();
+  await app.keyboard.type("Pampas");
+  await app.locator("#saisie3").click();
+  await app.keyboard.type(LEFT_CHIPS[1] ?? "");
+  await app.keyboard.press("Enter");
+  await app.keyboard.press("Tab");
+  await app.keyboard.type("suite");
   await app.locator("#done").click();
   const shown = {
     single: await textBox(app, "#single-value"),
@@ -155,9 +171,12 @@ async function record(maskValues: boolean): Promise<void> {
     typedByButton: await textBox(app, "#saisie-chip-1"),
     typedThenTyping: await textBox(app, "#saisie-chip-2"),
     typedThenLeft: await textBox(app, "#saisie-chip-3"),
+    leftByClick: await textBox(app, "#saisie2-chip-1"),
+    leftByTab: await textBox(app, "#saisie3-chip-1"),
   };
   const muted = await textBox(app, "#prose", "Ligne-Muette-55");
-  await stepsReach(7);
+  const grass = await textBox(app, "#herbe", "Pamp");
+  await stepsReach(9);
   await Bun.sleep(700);
   // Each field is left by a click on a button far below, in its scrolling box or in the page: the browser scrolls to
   // it, and the field's step is captured at once, maybe before the page is drawn scrolled.
@@ -168,7 +187,7 @@ async function record(maskValues: boolean): Promise<void> {
   await app.locator("#interne").fill(INTERNE);
   const interne = await app.locator("#interne").boundingBox();
   await app.locator("#zone-bas").click();
-  await stepsReach(9);
+  await stepsReach(11);
   await Bun.sleep(700);
   await app.evaluate(() => {
     scrollTo(0, 0);
@@ -177,7 +196,7 @@ async function record(maskValues: boolean): Promise<void> {
   await app.locator("#haut").fill(HAUT);
   const haut = await app.locator("#haut").boundingBox();
   await app.locator("#bas").click();
-  await stepsReach(11);
+  await stepsReach(13);
   await Bun.sleep(1500);
 
   await popup.open();
@@ -197,6 +216,9 @@ async function record(maskValues: boolean): Promise<void> {
   const done = image(
     steps.find((step) => step.kind === "click" && step.target?.description.name === "Terminer"),
   );
+  const bottom = image(
+    steps.find((step) => step.kind === "click" && step.target?.description.name === "Tout en bas"),
+  );
   const left = image(
     steps.find((step) => step.kind === "fill" && step.target?.description.name === "Plus bas"),
   );
@@ -210,6 +232,7 @@ async function record(maskValues: boolean): Promise<void> {
       ["done", done],
       ["left", left],
       ["inner", inner],
+      ["bottom", bottom],
     ] as const) {
       if (data !== null) {
         await writeFile(
@@ -238,7 +261,7 @@ async function record(maskValues: boolean): Promise<void> {
     `dark ${JSON.stringify(ink)}, covered ${JSON.stringify(cover)}`,
   );
   if (maskValues) {
-    const chosenOrTyped = [CACHE, ...TYPED_CHIPS, "Bureau-Papa-16"];
+    const chosenOrTyped = [CACHE, ...TYPED_CHIPS, ...LEFT_CHIPS, "Bureau-Papa-16"];
     const written = chosenOrTyped.filter(
       (value) =>
         zip.markdown.toLowerCase().includes(value.toLowerCase()) ||
@@ -248,6 +271,20 @@ async function record(maskValues: boolean): Promise<void> {
       `${how}: steps.md and steps.json hold no value typed or chosen, a chip typed included`,
       written.length === 0,
       written.join(", "),
+    );
+    // The page's scrolling element scrolls the viewport: no box of the page moved there, and nothing is covered in the
+    // empty band above the last card (whose shadow would read as cover).
+    const stray = await coveredIn(app, bottom, { x: 0, y: 0, width: 1280, height: 900 });
+    check(
+      `${how}: a page scrolled down a long way gets no cover where it shows no field`,
+      bottom !== null && stray === 0,
+      `covered ${String(stray)}`,
+    );
+    const prefix = await inkIn(app, done, grass);
+    check(
+      `${how}: the prefixes of a value the page rewrites as it is typed are not remembered`,
+      prefix > 0,
+      `dark ${String(prefix)}`,
     );
     const readable = await inkIn(app, done, muted);
     check(

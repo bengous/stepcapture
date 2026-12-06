@@ -12,24 +12,28 @@ function textFieldOf(event: Event): HTMLInputElement | HTMLTextAreaElement | nul
     : null;
 }
 
+// Letters and digits only, in one case: a page that formats what is typed (upper case, digit groups) still shows it.
+const shown = (text: string): string => text.toLowerCase().replaceAll(/[^\p{L}\p{N}]/gu, "");
+
 /**
- * Follows what the tester types: when a field no longer holds, as they type again or press Enter (Chromium sends a
- * `beforeinput` for it after the page's `keydown`, unless the page prevents the key), the value they had typed in it,
- * the page took that value, and `taken` receives it. A field the page empties on a key it prevents (Angular Material's
- * chip input) is left still empty: the step's `typedLast` says what was typed.
+ * Follows what the tester types. When a field no longer shows, in any case or format, the value they typed last in it,
+ * the page took that value, and `taken` receives it: checked as they type again or press Enter (Chromium sends a
+ * `beforeinput` for it after the page's `keydown`, unless the page prevents the key), and as the field loses focus to
+ * a click or Tab elsewhere, which may make no step. A field the page empties on a key it prevents (Angular Material's
+ * chip input) and that a step then leaves says it through `typedLast`. A value the page only reformats is not taken:
+ * its prefixes, typed one key at a time, are never remembered.
  */
 export function watchTyping(taken: (field: Element, value: string) => void): void {
-  addEventListener(
-    "beforeinput",
-    (event) => {
-      const field = textFieldOf(event);
-      const last = field === null ? undefined : typed.get(field);
-      if (field !== null && last !== undefined && last !== field.value) {
-        taken(field, last);
-      }
-    },
-    true,
-  );
+  const check = (event: Event): void => {
+    const field = textFieldOf(event);
+    const last = field === null ? undefined : typed.get(field);
+    if (field !== null && last !== undefined && !shown(field.value).includes(shown(last))) {
+      typed.set(field, field.value);
+      taken(field, last);
+    }
+  };
+  addEventListener("beforeinput", check, true);
+  addEventListener("focusout", check, true);
   addEventListener(
     "input",
     (event) => {

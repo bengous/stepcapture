@@ -185,8 +185,13 @@ const WIDGETS = `<!doctype html><html lang="fr"><head><title>Choix</title>${STYL
     <div class="row"><label for="haut">Plus bas</label><input id="haut"></div>
     <div class="row"><label for="cache">Caché</label><input id="cache"></div>
     <div class="row"><label for="saisie">Saisie</label><div class="control"><span id="saisie-chips" style="display:contents"></span><input id="saisie" style="flex:1;min-width:60px"><button type="button" id="saisie-add" style="padding:2px 8px">Ajouter</button></div></div>
+    <div class="row"><label for="saisie2">Saisie 2</label><div class="control"><span id="saisie2-chips" style="display:contents"></span><input id="saisie2" style="flex:1;min-width:60px"></div></div>
+    <div class="row"><label for="maj">Majuscules</label><input id="maj"></div>
+    <div class="row"><label for="saisie3">Saisie 3</label><div class="control"><span id="saisie3-chips" style="display:contents"></span><input id="saisie3" style="flex:1;min-width:60px"></div></div>
+    <div class="row"><label for="apres">Après</label><input id="apres"></div>
     <div class="row"><span>Code</span><textarea id="code" rows="1" aria-label="Code" style="-webkit-text-fill-color:transparent">Ligne-Muette-55</textarea></div>
     <p id="prose">Le code dit Ligne-Muette-55 ici. <span id="cache-echo"></span></p>
+    <p id="herbe">Pampa grass</p>
     <button type="button" id="done">Terminer</button>
   </div>
   <div class="card"><h6>Zone</h6><div id="zone" style="height:160px;overflow:auto;border:1px solid #b8c2cc;padding:8px">
@@ -199,25 +204,28 @@ document.querySelector('#cache').addEventListener('change', (event) => {
   event.target.closest('.row').style.display = 'none';
   document.querySelector('#cache-echo').textContent = 'Reçu : ' + event.target.value;
 });
-function addChip() {
-  const field = document.querySelector('#saisie');
-  const chips = document.querySelector('#saisie-chips');
+function addChip(name = 'saisie') {
+  const field = document.querySelector('#' + name);
+  const chips = document.querySelector('#' + name + '-chips');
   if (field.value !== '') {
     const chip = document.createElement('span');
     chip.className = 'chip';
-    chip.id = 'saisie-chip-' + (chips.childElementCount + 1);
+    chip.id = name + '-chip-' + (chips.childElementCount + 1);
     chip.textContent = field.value;
     chips.append(chip);
     field.value = '';
   }
 }
-document.querySelector('#saisie').addEventListener('keydown', (event) => {
-  if (event.key === 'Enter') {
-    event.preventDefault();
-    addChip();
-  }
-});
-document.querySelector('#saisie-add').addEventListener('click', addChip);
+for (const name of ['saisie', 'saisie2', 'saisie3']) {
+  document.querySelector('#' + name).addEventListener('keydown', (event) => {
+    if (event.key === 'Enter') {
+      event.preventDefault();
+      addChip(name);
+    }
+  });
+}
+document.querySelector('#maj').addEventListener('input', (event) => { event.target.value = event.target.value.toUpperCase(); });
+document.querySelector('#saisie-add').addEventListener('click', () => addChip());
 for (const option of document.querySelectorAll('[role=option]')) {
   option.addEventListener('click', () => { document.querySelector('#dd-value').textContent = option.textContent; });
 }
