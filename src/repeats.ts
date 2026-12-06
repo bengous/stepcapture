@@ -1,7 +1,7 @@
 // The page's text that repeats a value a field holds, a summary, a greeting, a debug view of a form, found by the
 // recorder for a screenshot's covers (`src/fields.ts`): the exact text, in the document of the field or one read with
 // it, while a field holds it.
-import { isEditable } from "./mask.ts";
+import { exactSource, isEditable, looseSource } from "./mask.ts";
 import type { FieldsReport, Rect } from "./messages.ts";
 import { intersect, moved, rectOf, visiblePart } from "./visible.ts";
 
@@ -46,7 +46,8 @@ export function keepValues(field: Element, secret: boolean, values: Map<string, 
         ? Array.from(textNodesIn(field), (node) => node.data)
         : [];
   for (const text of texts) {
-    const value = text.trim();
+    // An editor's filler (U+200B, U+2060) draws nothing: the page shows the value without it.
+    const value = text.replaceAll(/\p{Cf}/gu, "").trim();
     if (
       value.length >= MIN_REPEAT &&
       value.length <= MAX_VALUE_LENGTH &&
@@ -105,8 +106,6 @@ export interface Sought {
   readonly secret: boolean;
 }
 
-const escaped = (text: string): string => text.replaceAll(/[$()*+.?[\\\]^{|}]/gu, String.raw`\$&`);
-
 /**
  * What to search the page's text for: each value a field holds, exactly; each value the recorder remembers the tester
  * typed or chose (`rememberedValues` in `src/mask.ts`), in any case and spacing, as the text export masks it.
@@ -117,17 +116,11 @@ export function soughtOf(
 ): Sought[] {
   return [
     ...Array.from(values, ([value, secret]) => ({
-      pattern: new RegExp(escaped(value), "gu"),
+      pattern: new RegExp(exactSource(value), "gu"),
       secret,
     })),
     ...Array.from(remembered, ([value, secret]) => ({
-      pattern: new RegExp(
-        value
-          .split(" ")
-          .map((word) => escaped(word))
-          .join(String.raw`\s+`),
-        "giu",
-      ),
+      pattern: new RegExp(looseSource(value), "giu"),
       secret,
     })),
   ];

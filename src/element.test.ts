@@ -303,6 +303,17 @@ describe("valueOf", () => {
     expect(element.valueOf(select, false)).toBe("Genève");
     expect(element.valueOf(render('<input type="checkbox">', "input"), false)).toBeNull();
   });
+
+  test("gives an editable element's root its text, a line per paragraph, and a part of it no value", () => {
+    const editor =
+      '<div id="root" contenteditable="true"><p>Première ligne</p><p><br></p><p id="part">Seconde <b>ligne</b></p></div>';
+    expect(element.valueOf(render(editor, "#root"), false)).toBe("Première ligne\nSeconde ligne");
+    expect(element.valueOf(render(editor, "#root"), true)).toBe(element.MASK);
+    expect(element.valueOf(render(editor, "#part"), false)).toBeNull();
+    expect(
+      element.valueOf(render('<div contenteditable="false">Lu</div>', "div"), false),
+    ).toBeNull();
+  });
 });
 
 /** The target of `one` with every XPath candidate, ranked or not, as one text. */
