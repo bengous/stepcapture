@@ -8,8 +8,8 @@ import { dirname, join } from "node:path";
 
 import { z } from "zod";
 
-import { SessionSchema } from "../src/session.ts";
-import type { Session, Step } from "../src/session.ts";
+import { SessionSchema } from "../src/export/session.ts";
+import type { Session, Step } from "../src/export/session.ts";
 import {
   exportMismatch,
   launch,

@@ -1,14 +1,14 @@
 #!/usr/bin/env bun
 // The element card in Playwright's Chromium: everything after `Alt+Shift+F`, which Playwright cannot press, so the
-// test sends the page the message the command sends (`runShortcut` in src/shortcuts.ts; the key itself is
+// test sends the page the message the command sends (`runShortcut` in src/pages/shortcuts.ts; the key itself is
 // e2e/live-check.ts). A native click chooses the element; the clipboard is read back in the page.
 // Usage: bun run test:e2e
 import { readdir, rm, stat } from "node:fs/promises";
 import { homedir } from "node:os";
 import { join } from "node:path";
 
-import { SessionSchema } from "../src/session.ts";
-import type { Session } from "../src/session.ts";
+import { SessionSchema } from "../src/export/session.ts";
+import type { Session } from "../src/export/session.ts";
 import { launch, popupDriver } from "./kit.ts";
 
 const COPIED = "Élément copié. Collez-le dans votre conversation.";

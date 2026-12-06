@@ -11,8 +11,8 @@ import { join } from "node:path";
 
 import { z } from "zod";
 
-import { SessionSchema } from "../src/session.ts";
-import type { Session } from "../src/session.ts";
+import { SessionSchema } from "../src/export/session.ts";
+import type { Session } from "../src/export/session.ts";
 import { exportMismatch, launch, popupDriver, readExport, startApp } from "./kit.ts";
 
 const shotsFolder = process.env["STEPCAPTURE_SHOTS"] ?? null;
@@ -291,7 +291,7 @@ try {
     card,
   );
 
-  // A second click on the pointed element within GESTURE_MS (src/pointing.ts) is the rest of the pointing gesture.
+  // A second click on the pointed element within GESTURE_MS (src/recorder/pointing.ts) is the rest of the pointing gesture.
   await Bun.sleep(700);
   await app.getByRole("button", { name: "Confirmer" }).click();
   await app.getByRole("option", { name: "Lausanne" }).click();

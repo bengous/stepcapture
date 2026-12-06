@@ -2,6 +2,23 @@
 
 A Chrome, Edge and Brave extension: what it records, the export format and the permissions are in `README.md`. Built for the SCS mission (État de Vaud), whose testers run Windows with no Node or Bun and whose IT decides what the browser may load; the README is the document that IT reads.
 
+`src/` has one folder per subject, each with its unit tests; its root holds only what every context imports: the manifest, the command names, the requests (`messages.ts`, `ask.ts`) and `zod.ts`.
+
+| Folder | What it holds |
+|---|---|
+| `src/recorder/` | the content script (`content.ts`, its entry), the controls it tells apart, pointing at an element, typing |
+| `src/mask/` | what the mask hides and the values it remembers |
+| `src/element/` | what a step says of its element: role, name, label, context, DOM block |
+| `src/xpath/` | the XPath candidates and their ranking |
+| `src/screenshots/` | the capture of each step and the covers drawn on masked values |
+| `src/card/` | the element card, on the page's side and the service worker's |
+| `src/export/` | the recording's format (`session.ts`), `steps.md`, the zip, the downloads |
+| `src/worker/` | the service worker (`background.ts`, its entry), who may ask what, storage, the shortcuts |
+| `src/settings/` | the settings' shape, defaults and schema, the export folder |
+| `src/pages/` | the popup and the settings page, with their html and css |
+
+`e2e/` holds the headless checks (`*.e2e.ts`) and their kit; `scripts/` the build, the replay and the cloud setup. A new file goes in its subject's folder, and a rule that covers a whole folder names it with `/**` (`src/mask/**`); the build names the folder of each entry point (`ENTRY_FOLDERS` in `scripts/build.ts`).
+
 This file holds what every change needs. What concerns some files only is a rule under `.claude/rules/`, which names those files in its `paths`: Claude Code loads it when it reads one of them; another agent reads it before changing them.
 
 | Rule | Read it before changing |
@@ -28,7 +45,7 @@ The `verify-stepcapture` skill (`.agents/skills/`, linked from `.claude/skills/`
 
 ## Types
 
-- `src/session.ts` holds the recording as stored and as exported, as zod schemas the types come from: its field names and values are the `steps.json` format agents read. Tighten a schema there; change a field only as an export format change, with the README's "What a step holds" and `bun run replay` (`scripts/replay.ts`), which reads it. A schema drops the keys it does not name, so a field missing there never reaches storage.
+- `src/export/session.ts` holds the recording as stored and as exported, as zod schemas the types come from: its field names and values are the `steps.json` format agents read. Tighten a schema there; change a field only as an export format change, with the README's "What a step holds" and `bun run replay` (`scripts/replay.ts`), which reads it. A schema drops the keys it does not name, so a field missing there never reaches storage.
 - `src/messages.ts` holds every request between popup, page and service worker with its reply. A new request starts in `RequestSchema` there: the service worker's `handle` then fails to compile until it answers it with the promised reply.
 - `tsconfig.json` checks the runtime (`chrome`, DOM, no Bun); `tsconfig.tools.json` checks the unit tests, `e2e/` and `scripts/` (Bun).
 

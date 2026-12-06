@@ -12,7 +12,7 @@ import { join } from "node:path";
 
 import { z } from "zod";
 
-import { SessionSchema } from "../src/session.ts";
+import { SessionSchema } from "../src/export/session.ts";
 import { launch, popupDriver, readExport, startApp } from "./kit.ts";
 import { colourIn, coveredIn, inkIn } from "./pixels.ts";
 import type { Box } from "./pixels.ts";

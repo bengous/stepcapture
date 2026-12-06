@@ -12,7 +12,7 @@ import { join } from "node:path";
 
 import type { Page } from "playwright";
 
-import { SessionSchema } from "../src/session.ts";
+import { SessionSchema } from "../src/export/session.ts";
 import { exportMismatch, launch, popupDriver, readExport, startApp, unzipProblem } from "./kit.ts";
 import type { Launched, PopupDriver } from "./kit.ts";
 

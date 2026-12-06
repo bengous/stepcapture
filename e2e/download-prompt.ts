@@ -25,8 +25,8 @@ import { join, relative, resolve } from "node:path";
 import { chromium } from "playwright";
 import { z } from "zod";
 
-import { folderName } from "../src/report.ts";
-import { SessionSchema } from "../src/session.ts";
+import { folderName } from "../src/export/report.ts";
+import { SessionSchema } from "../src/export/session.ts";
 import { exportMismatch, launch, popupDriver, readExport, startApp } from "./kit.ts";
 
 const EXTENSION = resolve(import.meta.dir, "..", "dist");

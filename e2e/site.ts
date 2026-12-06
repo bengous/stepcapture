@@ -25,7 +25,7 @@ export interface SiteTools {
   /** How many steps the recording holds now. */
   readonly stepCount: () => Promise<number>;
   /**
-   * The steps the recording holds now, as stored (`src/session.ts`): to evaluate a step's XPath candidates on the
+   * The steps the recording holds now, as stored (`src/export/session.ts`): to evaluate a step's XPath candidates on the
    * page while it is still the page they were counted on.
    */
   readonly steps: () => Promise<unknown[]>;

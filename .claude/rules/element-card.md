@@ -1,10 +1,7 @@
 ---
 paths:
-  - "src/copy-card.ts"
-  - "src/element-card.ts"
-  - "src/card-region.ts"
-  - "src/card-saved.ts"
-  - "src/pointing.ts"
+  - "src/card/**"
+  - "src/recorder/pointing.ts"
   - "e2e/copy-element.e2e.ts"
 ---
 
