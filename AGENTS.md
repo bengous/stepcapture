@@ -17,7 +17,7 @@ A Chrome, Edge and Brave extension: what it records, the export format and the p
 | `src/settings/` | the settings' shape, defaults and schema, the export folder |
 | `src/pages/` | the popup and the settings page, with their html and css |
 
-`e2e/` holds the headless checks (`*.e2e.ts`) and their kit; `scripts/` the build, the replay and the cloud setup. A new file goes in its subject's folder, and a rule that covers a whole folder names it with `/**` (`src/mask/**`); the build names the folder of each entry point (`ENTRY_FOLDERS` in `scripts/build.ts`).
+`e2e/` holds the headless checks (`*.e2e.ts`) and their kit; `bench/` the verification bench (trap pages, third-party scenarios, the comparison with main, the mutations); `scripts/` the build, the replay and the cloud setup. A new file goes in its subject's folder, and a rule that covers a whole folder names it with `/**` (`src/mask/**`); the build names the folder of each entry point (`ENTRY_FOLDERS` in `scripts/build.ts`).
 
 This file holds what every change needs. What concerns some files only is a rule under `.claude/rules/`, which names those files in its `paths`: Claude Code loads it when it reads one of them; another agent reads it before changing them.
 
@@ -31,8 +31,9 @@ This file holds what every change needs. What concerns some files only is a rule
 | `masking.md` | what a step reads from the page (its name, its XPath candidates, the DOM block), and how a value is masked there |
 | `screenshot-covers.md` | the grey covers drawn on screenshots |
 | `tests.md` | the unit tests, how an XPath is counted, `e2e/`, the live check and its seats |
+| `bench.md` | the verification bench, `bench/` |
 
-The `verify-stepcapture` skill (`.agents/skills/`, linked from `.claude/skills/`) is how a change is shown to work: the behavior, from the headless flow to the user's Brave.
+The `verify-stepcapture` skill (`.agents/skills/`, linked from `.claude/skills/`) is how a change is shown to work: the behavior, from the headless flow to the user's Brave. Its `bench.md` is how a change is verified against main with `bun run bench`, scaled to what the change can break, and the author's checklist before handing a change over.
 
 ## What every change keeps
 
@@ -47,11 +48,12 @@ The `verify-stepcapture` skill (`.agents/skills/`, linked from `.claude/skills/`
 
 - `src/export/session.ts` holds the recording as stored and as exported, as zod schemas the types come from: its field names and values are the `steps.json` format agents read. Tighten a schema there; change a field only as an export format change, with the README's "What a step holds" and `bun run replay` (`scripts/replay.ts`), which reads it. A schema drops the keys it does not name, so a field missing there never reaches storage.
 - `src/messages.ts` holds every request between popup, page and service worker with its reply. A new request starts in `RequestSchema` there: the service worker's `handle` then fails to compile until it answers it with the promised reply.
-- `tsconfig.json` checks the runtime (`chrome`, DOM, no Bun); `tsconfig.tools.json` checks the unit tests, `e2e/` and `scripts/` (Bun).
+- `tsconfig.json` checks the runtime (`chrome`, DOM, no Bun); `tsconfig.tools.json` checks the unit tests, `e2e/`, `bench/` and `scripts/` (Bun).
 
 ## Commands
 
 - `bun run check` runs the typecheck, the lint, the format check, the unit tests and the headless flow, on pages `e2e/kit.ts` serves on the loopback: it reaches no other host. It takes about four minutes on a workstation and about nine in a cloud session (8 min 41 s and 9 min 14 s at 0.12.1), too close to what a foreground command may wait there (ten): run it in the background, wait for it, and read its exit code, since the headless flow prints one `ok` or `FAIL` line per check and no total. A file of `e2e/` runs alone with `bun e2e/NAME.e2e.ts` after `bun run build`.
+- `bun run bench compare` records the trap pages with main's build and the working tree's, masked and not, and reports what differs: about 6 minutes in a cloud session; `bun run bench` alone lists its commands.
 - `bun run verify:live` presses the shortcuts with native keys in a shown Chromium, about thirty seconds; `bun run verify:site` records on two third-party pages, about thirty seconds. Both print `ok` or `FAIL` lines and answer by their exit code. `tests.md` says how they run.
 
 ## Cloud sessions

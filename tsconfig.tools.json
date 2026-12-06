@@ -4,5 +4,11 @@
     "lib": ["ESNext", "DOM", "DOM.Iterable"],
     "types": ["bun", "chrome"]
   },
-  "include": ["src/**/*.test.ts", "e2e/**/*.ts", "scripts/**/*.ts", "oxlint.config.ts"]
+  "include": [
+    "src/**/*.test.ts",
+    "e2e/**/*.ts",
+    "scripts/**/*.ts",
+    "bench/**/*.ts",
+    "oxlint.config.ts"
+  ]
 }

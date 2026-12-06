@@ -23,7 +23,7 @@ What counts is what a tester gets: steps recorded once and in order, an expected
 
 ## Checking another agent's change
 
-Its report is not the proof. Run `bun run check` on its branch, break its code to see its checks red, then use the build as a tester would in the agentws Brave: `agentws brave --extension dist URL`, the native shortcut with `agentws key`, native clicks, `agentws shot`, on a real page as well as the demo application. Tell the agent what the earlier changes taught before it starts, and what its change will be judged on.
+Start with the bench: [bench.md](bench.md) says what to run for the change's risk, what `bun run bench compare` already proves against main, and what is left to judge. Its report is not the proof. Run `bun run check` on its branch, break its code to see its checks red, then use the build as a tester would in the agentws Brave: `agentws brave --extension dist URL`, the native shortcut with `agentws key`, native clicks, `agentws shot`, on a real page as well as the demo application. Tell the agent what the earlier changes taught before it starts, and what its change will be judged on.
 
 In a cloud session there is no Brave and no agentws: the live flow on the X seat and recordings on third-party pages (`bun run verify:site` for one that is ready, `record` in `e2e/site.ts` for another, read against what the page holds) stand in, and the part in Brave is reported as left to the user. The pages a cloud session reaches: material.angular.dev, mui.com, playground.lexical.dev, prosemirror.net, the-internet.herokuapp.com, www.saucedemo.com, demoqa.com, automationexercise.com, www.w3schools.com, datatables.net, and the hosts their pages load from.
 
