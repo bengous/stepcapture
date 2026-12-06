@@ -116,6 +116,8 @@ const SHADOW_EXPECTED: readonly (readonly [string, readonly unknown[]])[] = [
     ],
   ],
   ["click an icon drawn in SVG, outside any structure", []],
+  ["click a chart's bar", []],
+  ["click a chip's ×", []],
 ];
 
 /** What each step's `context` must be, by the order of the steps. */
@@ -491,6 +493,9 @@ try {
   await app.getByRole("option", { name: "Deutsch" }).click();
   // The icon's path is what the pointer hits, as on demoqa's web tables.
   await app.locator("#edit-record-2 path").click();
+  // A chart's bar and a chip's ×: parts of a drawing whose container holds more than the part clicked.
+  await app.locator("#chart rect").nth(1).click();
+  await app.locator(".chip path").click();
   const shadowSteps = (await settled())?.steps ?? [];
   checkContexts(shadowSteps, SHADOW_EXPECTED);
   const headings = shadowSteps.slice(1, 4).map((step) => step.target?.description.heading);
@@ -506,6 +511,32 @@ try {
       icon.description.heading === "Historique" &&
       icon.xpaths[0]?.xpath === "//span[@id='edit-record-2']",
     JSON.stringify(icon?.description) + JSON.stringify(icon?.xpaths[0]),
+  );
+  // Each part's first XPath, evaluated on the page, must find the part clicked, not the box around the drawing.
+  const found = await app.evaluate(
+    (xpaths) =>
+      xpaths.map((xpath) => {
+        const hit = document.evaluate(
+          xpath,
+          document,
+          null,
+          XPathResult.FIRST_ORDERED_NODE_TYPE,
+          null,
+        ).singleNodeValue;
+        return hit === document.querySelectorAll("#chart rect")[1]
+          ? "bar 2"
+          : hit === document.querySelector(".chip path")
+            ? "chip ×"
+            : String(hit?.nodeName);
+      }),
+    shadowSteps.slice(5, 7).map((step) => step.target?.xpaths[0]?.xpath ?? ""),
+  );
+  check(
+    "a click on a chart's bar, or on a chip's × beside its label, stays on the part clicked",
+    shadowSteps[5]?.target?.description.tag === "rect" &&
+      shadowSteps[6]?.target?.description.tag === "path" &&
+      found.join(",") === "bar 2,chip ×",
+    `${JSON.stringify(shadowSteps.slice(5, 7).map((step) => step.target?.description.tag))} ${found.join(",")}`,
   );
 } finally {
   await context.close();

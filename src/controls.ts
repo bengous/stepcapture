@@ -38,10 +38,24 @@ const UNTYPED_INPUTS: ReadonlySet<string> = new Set([
 
 // What names a part of a drawing as the page means it: an icon's `path` carries none of these, a chart's bar may.
 const NAMING = ["id", "aria-label", "aria-labelledby"] as const;
+// An icon is drawn small; a chart or a map, whose parts are what the tester clicks, is not.
+const ICON_PX = 64;
+
+/** Whether `drawing` is all `container` holds, but for blank text and comments: an icon is its container's content. */
+function holdsOnly(container: ParentNode, drawing: Element): boolean {
+  return [...container.childNodes].every(
+    (node) =>
+      node === drawing ||
+      node.nodeType === Node.COMMENT_NODE ||
+      (node.nodeType === Node.TEXT_NODE && (node.textContent ?? "").trim() === ""),
+  );
+}
 
 /**
- * The element a click on `clicked` acts on: the control around it; else, for a part of an SVG drawing that nothing
- * names (an icon's `path`), the HTML element around the drawing, which carries what the tester meant (an id, a title).
+ * The element a click on `clicked` acts on: the control around it; else, for a part of an icon drawn in SVG that
+ * nothing names (its `path`), the HTML element the icon is the whole content of, which carries what the tester meant
+ * (an id, a title). A part of a larger drawing (a chart's bar, a map's region) or of an icon beside other content (a
+ * chip's ×) stays the target: the step and its XPath point at what was clicked, not at the middle of what holds it.
  */
 export function clickTargetOf(clicked: Element): Element {
   const control = clicked.closest(INTERACTIVE);
@@ -55,8 +69,19 @@ export function clickTargetOf(clicked: Element): Element {
     }
     drawing = part;
   }
+  // A drawing at the top of a shadow root is the content of the root's host.
   const root = drawing.getRootNode();
-  return drawing.parentElement ?? (root instanceof ShadowRoot ? root.host : clicked);
+  const [home, container] =
+    drawing.parentElement === null
+      ? root instanceof ShadowRoot
+        ? [root, root.host]
+        : [null, null]
+      : [drawing.parentElement, drawing.parentElement];
+  const box = drawing.getBoundingClientRect();
+  const icon = box.width <= ICON_PX && box.height <= ICON_PX;
+  return home !== null && container !== null && icon && holdsOnly(home, drawing)
+    ? container
+    : clicked;
 }
 
 /** Whether the tester types in `element`: a text area, or an input that takes text. */

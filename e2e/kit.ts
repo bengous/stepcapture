@@ -105,10 +105,13 @@ const CONTROLS = `<!doctype html><html lang="fr"><head><title>Contrôles</title>
 </body></html>`;
 
 // A web component whose open shadow root holds a list and a popup listbox with its trigger, inside a dialog of the page,
-// under a heading of the page, another heading after it; and an icon drawn in SVG in an element with no role.
+// under a heading of the page, another heading after it; an icon drawn in SVG in an element with no role, a chart
+// drawn in SVG, and a chip whose × is an SVG icon beside its label.
 const SHADOW = `<!doctype html><html lang="fr"><head><title>Réglages</title>${STYLE}</head><body>
 <main><div class="card" role="dialog" aria-label="Réglages"><h2>Préférences</h2><app-preferences></app-preferences></div>
-<div class="card"><h2>Historique</h2><span id="edit-record-2" title="Modifier"><svg viewBox="0 0 10 10" width="24" height="24"><path d="M0 0h10v10H0z"></path></svg></span></div></main>
+<div class="card"><h2>Historique</h2><span id="edit-record-2" title="Modifier"><svg viewBox="0 0 10 10" width="24" height="24"><path d="M0 0h10v10H0z"></path></svg></span>
+<div id="chart"><svg width="300" height="120"><rect x="20" y="20" width="60" height="100" fill="#4a7"></rect><rect x="120" y="50" width="60" height="70" fill="#47a"></rect></svg></div>
+<span class="chip">Lausanne <svg viewBox="0 0 10 10" width="12" height="12"><path d="M0 0L10 10M10 0L0 10" stroke="#000"></path></svg></span></div></main>
 <script>
 customElements.define('app-preferences', class extends HTMLElement {
   connectedCallback() {
