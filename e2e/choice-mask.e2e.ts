@@ -43,9 +43,17 @@ const NAMING = [
   "niveau-moyen",
   "niveau-eleve",
   "Élevé",
+  "Italie",
+  "Autriche",
+  "Belgique",
+  "item-at",
+  "iti__at",
+  "+43",
+  "+39",
+  "flags/at",
 ];
 // The page's load, then each action.
-const STEPS = 9;
+const STEPS = 11;
 
 const shotsFolder = process.env["STEPCAPTURE_SHOTS"] ?? null;
 const { server, origin } = startApp();
@@ -115,6 +123,12 @@ async function record(app: Page, masked: boolean): Promise<Session | null> {
   await stepsReach(7);
   await app.getByRole("option", { name: "Élevé" }).click();
   await stepsReach(8);
+  // A country chosen with the keyboard: the list takes the focus as it opens, an arrow moves it, Enter chooses.
+  await app.locator("#livraison").click();
+  await stepsReach(9);
+  await app.keyboard.press("ArrowDown");
+  await app.keyboard.press("Enter");
+  await stepsReach(10);
   return settled();
 }
 
@@ -185,9 +199,16 @@ try {
     JSON.stringify([3, 5, 7].map((index) => steps[index]?.target?.description.openingTag)),
   );
   check(
+    "a country chosen with the keyboard is a click on its option, its codes masked as a click's are",
+    steps[9]?.kind === "click" &&
+      steps[9].target?.description.openingTag.includes('data-country-code="••••"') === true &&
+      steps[9].target.block.html.includes('alt="••••"'),
+    JSON.stringify(steps[9]?.target?.description),
+  );
+  check(
     "a country chosen is masked where the page shows it again, in the summary",
-    steps[8]?.target?.block.html.includes("Pays choisi : ••••") === true,
-    steps[8]?.target?.block.html ?? "",
+    steps[10]?.target?.block.html.includes("Pays choisi : ••••") === true,
+    steps[10]?.target?.block.html ?? "",
   );
   check(
     "the page title that repeats the name typed is masked, in each step after it",
