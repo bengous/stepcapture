@@ -40,7 +40,10 @@ function headline(step: Step): string {
     return `navigate to ${pathOf(step.url)}`;
   }
   const what = whatOf(step.target.description);
-  return what === "" ? step.kind : `${step.kind} ${what}`;
+  // `kind` is `check` either way in steps.json, where `checked` says the outcome.
+  const action =
+    step.kind === "check" && step.target.state.checked === false ? "uncheck" : step.kind;
+  return what === "" ? action : `${action} ${what}`;
 }
 
 function valueLines(kind: ElementStepKind, { state }: StepTarget): string[] {

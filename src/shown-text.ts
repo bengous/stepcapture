@@ -1,9 +1,10 @@
 import { cut, quoted } from "./describe.ts";
-import { isEditable, typedTextAround } from "./mask.ts";
+import { isValueText, valueTextAround } from "./mask.ts";
 
 /**
- * A field's value as the step keeps it, masked or not; `null` for a field without one. An editable element is asked
- * too: its text when masked, else `null`, and it reads as the text it is.
+ * A field's value as the step keeps it, masked or not; `null` for a field without one. An editable element, a combobox
+ * and an option built from other elements are asked too: their text when masked, else `null`, and they read as the
+ * text they are.
  */
 export type FieldValue = (field: Element) => string | null;
 
@@ -67,7 +68,8 @@ function shownText(node: Node, fieldValue: FieldValue | null, leftOut: LeftOut |
   if (node.localName === "br") {
     return " ";
   }
-  const typed = fieldValue !== null && isEditable(node) ? fieldValue(node) : null;
+  const typed =
+    fieldValue !== null && !node.matches(FIELDS) && isValueText(node) ? fieldValue(node) : null;
   const own =
     typed ??
     (node.matches(FIELDS)
@@ -82,8 +84,9 @@ export function shownTextOf(
   fieldValue: FieldValue | null,
   leftOut: LeftOut | null = null,
 ): string {
-  // A part of an editable element, a paragraph or a list item of it, is typed text as the whole is.
-  const around = fieldValue === null ? null : typedTextAround(element);
+  // A part of an editable element, a paragraph or a list item of it, is typed text as the whole is; a part of a combobox
+  // or of an option, its value, as well.
+  const around = fieldValue === null ? null : valueTextAround(element);
   const typed = around === null || around === element ? null : fieldValue?.(around);
   return typed ?? cut(quoted(shownText(element, fieldValue, leftOut)), SHOWN_TEXT_LIMIT);
 }

@@ -1,6 +1,7 @@
 // What Stepcapture masks of a value the tester typed or chose: the value itself (`valueOf` in `src/element.ts`), and
 // what the page repeats of it in attributes and in a text area's text, which would otherwise reach the opening tag, the
-// locators, the DOM block and the element card; and the text typed in an element the page makes editable.
+// locators, the DOM block and the element card; the text typed in an element the page makes editable; the text of a
+// choice in a select built from other elements; and a typed value the page shows again anywhere (`hidingRepeats`).
 import type { Attribute } from "./describe.ts";
 
 export const MASK = "••••";
@@ -25,7 +26,16 @@ const STATED_INPUTS: ReadonlySet<string> = new Set([
   "submit",
 ]);
 
-const TYPED_TEXT = "textarea, [contenteditable]";
+// What may hold a value as its text: `isValueText` decides.
+const VALUE_TEXT = "textarea, [contenteditable], select, [role]";
+
+// Attributes by which a page names an option it built from other elements: its label, its title, the value it stands
+// for (MUI's `data-value`). Of the option chosen they say the choice.
+const NAMING =
+  /^(?:aria-label|title|label|value|data-(?:[a-z\d-]+-)?(?:value|label|text|name|title))$/u;
+
+/** The shortest typed value whose repeats are masked: a shorter one would mask ordinary words everywhere. */
+export const REPEAT_FLOOR = 4;
 
 // The fields that were of type `password` and no longer are: a "show password" button turns the field into one of
 // type `text`, and what the tester typed in it is the password still.
@@ -111,10 +121,19 @@ export function shownEchoes(
   secret: boolean = holdsPassword(element),
 ): (attribute: Attribute) => string {
   const typedValue = element.localName === "input" && !STATED_INPUTS.has(typeOf(element));
-  return ([name, value]) =>
-    value !== "" && isEcho(name) && (secret || (maskValues && (name !== "value" || typedValue)))
-      ? MASK
-      : value;
+  const choice = maskValues && isChoice(element);
+  return ([name, value]) => {
+    if (value === "") {
+      return value;
+    }
+    if (
+      (isEcho(name) && (secret || (maskValues && (name !== "value" || typedValue)))) ||
+      (choice && NAMING.test(name))
+    ) {
+      return MASK;
+    }
+    return withoutRepeats(value);
+  };
 }
 
 /** Whether the page makes `element` editable: the tester types its text, as in a rich text editor. */
@@ -127,6 +146,42 @@ function isTypedText(element: Element): boolean {
   return element.localName === "textarea" || isEditable(element);
 }
 
+function roleOf(element: Element): string {
+  return (element.getAttribute("role") ?? "").trim().split(/\s+/u)[0]?.toLowerCase() ?? "";
+}
+
+/**
+ * Whether `element` is an option of a select built from other elements, as MUI and Angular Material build theirs: its
+ * text is a value the tester chooses, as a native select's chosen option is. A native `<option>` is told by its select.
+ */
+export function isChoice(element: Element): boolean {
+  return element.localName !== "option" && roleOf(element) === "option";
+}
+
+/**
+ * Whether the text of `element` is a value the tester typed or chose, masked with the mask option: a text area's or an
+ * editable element's; a native select's, its options, one of which is chosen; an option's of a select built from other
+ * elements; a combobox's built from other elements, which shows the option chosen.
+ */
+export function isValueText(element: Element): boolean {
+  return (
+    isTypedText(element) ||
+    element.localName === "select" ||
+    isChoice(element) ||
+    roleOf(element) === "combobox"
+  );
+}
+
+/** The element `element` is or sits in whose text is a value (`isValueText`); `null` for none. */
+export function valueTextAround(element: Element): Element | null {
+  for (let current: Element | null = element; current !== null; current = current.parentElement) {
+    if (isValueText(current)) {
+      return current;
+    }
+  }
+  return null;
+}
+
 /** The typed text `element` is or sits in, as a paragraph of an editable element does; `null` for none. */
 export function typedTextAround(element: Element): Element | null {
   for (let current: Element | null = element; current !== null; current = current.parentElement) {
@@ -137,8 +192,9 @@ export function typedTextAround(element: Element): Element | null {
   return null;
 }
 
+// A select built from other elements shows a zero-width space when nothing is chosen (MUI): blank too.
 function blank(text: string): boolean {
-  return text.trim() === "";
+  return text.replaceAll(/[\s\u200B-\u200D\uFEFF]/gu, "") === "";
 }
 
 function maskTextNodes(node: Node): void {
@@ -154,13 +210,13 @@ function maskTextNodes(node: Node): void {
 }
 
 /**
- * Masks the typed text in `root`, a copy of a part of the page: each text of a text area and of an editable element,
- * the elements in it kept. `within` says that the part itself sat in typed text.
+ * Masks the value text in `root`, a copy of a part of the page (`isValueText`): each text of a text area, an editable
+ * element, a select, an option or a combobox, the elements in it kept. `within` says that the part itself sat in one.
  */
 export function maskTypedText(root: Element, within: boolean): void {
   const typed = within
     ? [root]
-    : [root, ...root.querySelectorAll(TYPED_TEXT)].filter((one) => isTypedText(one));
+    : [root, ...root.querySelectorAll(VALUE_TEXT)].filter((one) => isValueText(one));
   for (const one of typed) {
     maskTextNodes(one);
   }
@@ -170,19 +226,112 @@ function shownContent(node: Node): string {
   if (!(node instanceof Element)) {
     return node.nodeType === Node.TEXT_NODE ? (node.textContent ?? "") : "";
   }
-  if (isTypedText(node)) {
+  if (isValueText(node)) {
     return blank(node.textContent) ? "" : MASK;
   }
   return Array.from(node.childNodes, (child) => shownContent(child)).join("");
 }
 
-/** The element's text; with `maskValues`, the typed text in it masked: a text area's, an editable element's. */
+/** The element's text; with `maskValues`, the value text in it masked (`isValueText`). */
 export function shownContentOf(element: Element, maskValues: boolean): string {
   if (!maskValues) {
     return element.textContent;
   }
-  if (typedTextAround(element) !== null) {
+  if (valueTextAround(element) !== null) {
     return blank(element.textContent) ? "" : MASK;
   }
-  return element.querySelector(TYPED_TEXT) === null ? element.textContent : shownContent(element);
+  return [...element.querySelectorAll(VALUE_TEXT)].some((one) => isValueText(one))
+    ? shownContent(element)
+    : element.textContent;
+}
+
+// The values the tester typed or chose in this page, kept in the page's memory only, never sent: the page may show
+// one again anywhere (a confirmation, a dialog's title, a table row), where no attribute's name says it is a value.
+// Each is kept lower-cased with its spaces collapsed, with whether it is a password.
+const typedValues = new Map<string, boolean>();
+// Which of them the text read now hides: none outside `hidingRepeats`.
+let hiding: "none" | "passwords" | "all" = "none";
+let pattern: { readonly key: string; readonly regex: RegExp | null } = { key: "", regex: null };
+
+const normal = (text: string): string => text.replaceAll(/\s+/gu, " ").trim();
+
+/**
+ * Keeps `value` to mask where the page shows it again, from `REPEAT_FLOOR` characters on: a password whatever the mask
+ * option, any other value with it (`hidingRepeats`).
+ */
+export function rememberValue(value: string, password: boolean): void {
+  const key = normal(value).toLowerCase();
+  if (Array.from(key).length >= REPEAT_FLOOR) {
+    typedValues.set(key, (typedValues.get(key) ?? false) || password);
+  }
+}
+
+/**
+ * Runs `work`, during which every text read from the page (`withoutRepeats`, `quoted` in `src/describe.ts`) has each
+ * remembered value masked: the passwords, and with `maskValues` every value.
+ */
+export function hidingRepeats<T>(maskValues: boolean, work: () => T): T {
+  const before = hiding;
+  hiding = maskValues ? "all" : "passwords";
+  try {
+    return work();
+  } finally {
+    hiding = before;
+  }
+}
+
+function hiddenNow(): RegExp | null {
+  const values = [...typedValues]
+    .filter(([, password]) => hiding === "all" || (hiding === "passwords" && password))
+    .map(([value]) => value)
+    .toSorted((left, right) => right.length - left.length);
+  const key = `${hiding}\u0000${values.join("\u0000")}`;
+  if (pattern.key !== key) {
+    const alternatives = values.map((value) =>
+      value
+        .split(" ")
+        .map((word) => word.replaceAll(/[$()*+.?[\\\]^{|}]/gu, String.raw`\$&`))
+        .join(String.raw`\s+`),
+    );
+    pattern = {
+      key,
+      regex: values.length === 0 ? null : new RegExp(alternatives.join("|"), "giu"),
+    };
+  }
+  return pattern.regex;
+}
+
+/** `text` with each remembered value that `hidingRepeats` hides now masked, whatever its case and spacing. */
+export function withoutRepeats(text: string): string {
+  const regex = hiding === "none" ? null : hiddenNow();
+  return regex === null ? text : text.replace(regex, MASK);
+}
+
+/** Whether `text` shows a value that `hidingRepeats` hides now. */
+export function showsRepeat(text: string): boolean {
+  return withoutRepeats(text) !== text;
+}
+
+/**
+ * Masks the remembered values in each text of `root`, a copy of a part of the page; its attributes are `shownEchoes`'
+ * work. A value the page splits across elements (a search match highlighted in it) masks the whole text of the
+ * smallest element holding it.
+ */
+export function maskRepeats(root: Element): void {
+  if (hiding === "none" || hiddenNow() === null) {
+    return;
+  }
+  const elements = [root, ...root.querySelectorAll("*")];
+  for (const element of elements) {
+    for (const child of element.childNodes) {
+      if (child.nodeType === Node.TEXT_NODE) {
+        child.textContent = withoutRepeats(child.textContent ?? "");
+      }
+    }
+  }
+  for (const element of elements.toReversed()) {
+    if (showsRepeat(normal(element.textContent))) {
+      maskTextNodes(element);
+    }
+  }
 }
