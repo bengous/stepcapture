@@ -4,7 +4,7 @@ A Chrome and Edge extension that records a manual browser test as steps an agent
 
 ![A tester records a form with values masked, points at the confirmation to write the expected result, exports the zip and reads its steps.md, then copies one element for a conversation](docs/demo.gif)
 
-The demo runs version 0.13.0 on the repository's demo application, with native keys and pointer in Chromium; `scripts/demo.ts` records it again.
+The demo runs on the repository's demo application, with native keys and pointer in Chromium; `scripts/demo.ts` records it again with each release that changes the popup.
 
 ## Two promises
 
@@ -14,7 +14,7 @@ The demo runs version 0.13.0 on the repository's demo application, with native k
 
 ## Install
 
-1. Get the extension's folder: unzip a [release](https://github.com/bengous/stepcapture/releases)'s `stepcapture-<version>.zip`, or build it (`bun run build` writes `dist/`). Keep the folder in place: the browser reads it at each launch. Releases are made by hand and may be older than the code here; the version shows on the extension's page.
+1. Get the extension's folder: unzip a [release](https://github.com/bengous/stepcapture/releases)'s `stepcapture-<version>.zip`, or build it (`bun run build` writes `dist/`). Keep the folder in place: the browser reads it at each launch. Releases are made by hand and may lag the code here; the version shows on the extension's page.
 2. Open `chrome://extensions` (`edge://extensions` in Edge), turn on developer mode, **Load unpacked**, and choose the folder. On a managed workstation the IT policy decides whether unpacked extensions may load (`ExtensionInstallAllowlist`, `ExtensionSettings`, `DeveloperToolsAvailability`).
 3. Optionally pin Stepcapture to the toolbar: its badge, which says when a page cannot be recorded, shows there.
 
@@ -101,9 +101,9 @@ With the mask option, the recorder remembers each value the tester types or choo
 - an option a key chooses without Enter or Space on it (Tab in react-select, an arrow key on Angular Material's closed select), which makes no step ([Limits](#limits));
 - what is typed in a field or an editable element inside a closed shadow root, which the recorder cannot see: it makes no step and is not remembered, so the page's repeats of it stay, in the text and in the screenshots.
 
-What else the mask was measured to leave:
+What else the mask is measured to leave:
 
-- What repeats a typed value is known by its attribute's name ([masking](docs/masking.md)): Angular, Angular Material and React were measured, other libraries were not. Without the mask option, a password the page copies into an attribute of another name or into a text is masked as a remembered value is, from 4 characters on; with it, every typed value is (the list above).
+- What repeats a typed value is known by its attribute's name ([masking](docs/masking.md)): Angular, Angular Material and React are measured by hand, other libraries are not. Without the mask option, a password the page copies into an attribute of another name or into a text is masked as a remembered value is, from 4 characters on; with it, every typed value is (the list above).
 - A screenshot covers a value where a field or the page's text shows it as the field holds it or as the tester typed or chose it, its accents and the Unicode form of its letters aside. A value the page writes otherwise (reformatted, cut, split across elements: the month and year a date picker shows for the date typed, a total, the bare digits of a phone number the field shows as `079 123 45 67`), in an image or a canvas, or after the page is loaded again stays visible in the image; so does a value with no letter or digit (`$$$$-$$$$`) where the page repeats it once no field holds it; so does a field inside a closed shadow root, and a value a custom widget draws beside a field it marks neither as a combobox (`role="combobox"`, `aria-autocomplete`, `aria-haspopup`) nor as opening a listbox, unless the tester chose it as an option in this document, by a click or with Enter or Space on it (a value the page fills in is not remembered). A field under a dialog or a menu is covered on top of it where they overlap: its value would show through a dimmed backdrop.
 - A password the page shows in a field that never was of type `password` while the page was open, as a page that replaces the field by another one to show it does, and that carries no `autocomplete="current-password"`, is a typed value like any other: masked with the mask option only. A field in a shadow root is known to have been a password field once the tester has typed in it as one.
 
@@ -117,7 +117,7 @@ What else the mask was measured to leave:
 - A recording follows the tab it started in. It ends when that tab is closed or the browser restarts; **Reprendre** then continues it in the active tab.
 - A field left by the Enter that submits it is captured as the page starts to change: on an application that answers at once, its screenshot may show the next page. The step's value is exact either way.
 - Such a screenshot keeps the field's grey box where the field stood, over the next view when the image shows it (saucedemo's sign-in). It is never removed: the screen may still show the field after the page dropped it (a view transition draws the old view over the new document), and nothing the recorder can measure tells the two apart.
-- The attributes of other extensions are known by their prefix: Dashlane's were seen on a real recording, the others come from common practice. An extension outside that list still shows in the export.
+- The attributes of other extensions are known by their prefix: Dashlane's come from a real recording, the others from common practice. An extension outside that list still shows in the export.
 - The XPath kinds and the generated-id pattern come from common practice, not from the client's markup: check them on the first real scenarios.
 
 ## More

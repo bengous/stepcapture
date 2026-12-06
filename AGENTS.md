@@ -53,27 +53,29 @@ The `verify-stepcapture` skill (`.agents/skills/`, linked from `.claude/skills/`
 
 ## Commands
 
-- `bun run check:fast`: typecheck, lint, format check, unit tests, in about three seconds. Run it while iterating; `bun test src/FOLDER` runs one subject's unit tests.
-- `bun run check`: `check:fast`, then the headless flow (`bun run test:e2e`, `scripts/e2e.ts`): every `e2e/*.e2e.ts`, six at a time, on pages `e2e/kit.ts` serves on the loopback, reaching no other host. About two minutes in a cloud session (1 min 48 s at 0.12.6; nine, one file at a time, before), bounded by its longest file; it ends on a total and answers by its exit code. `bun run test:e2e NAME…` runs those files only.
-- The CI (`.github/workflows/check.yml`) runs `check:fast` and the build, the headless flow, and `verify:live` on a virtual X screen, on every pull request and on `main`. Green `types, lint, format, unit tests, build` and `headless flow` on a branch's head are the proof of those: read them, do not run them again to show it. The live job does not block yet (#37). `tests.md` says how to read it and what it leaves out.
-- `bun run bench compare` records the trap pages with main's build and the working tree's, masked and not, and reports what differs: about 7 minutes in a cloud session; `bun run bench` alone lists its commands.
-- `bun run verify:live` presses the shortcuts with native keys in a shown Chromium, about thirty seconds; `bun run verify:site` records on two third-party pages, about thirty seconds. Both print `ok` or `FAIL` lines and answer by their exit code. `tests.md` says how they run.
+- `bun run check:fast`: typecheck, lint, format check, unit tests. Run it while iterating; `bun test src/FOLDER` runs one subject's unit tests.
+- `bun run check`: `check:fast`, then the headless flow (`bun run test:e2e`, `scripts/e2e.ts`): every `e2e/*.e2e.ts`, several at a time (`jobs` in `scripts/e2e.ts`), on pages `e2e/kit.ts` serves on the loopback, reaching no other host. With enough jobs, it lasts about as long as its longest file; it ends on a total and answers by its exit code. `bun run test:e2e NAME…` runs those files only.
+- The CI (`.github/workflows/check.yml`) runs `check:fast` and the build, the headless flow, and `verify:live` on a virtual X screen, on every pull request and on `main`. Green `types, lint, format, unit tests, build` and `headless flow` on a branch's head are the proof of those: read them, do not run them again to show it. The live job does not block (`continue-on-error`). `tests.md` says how to read it and what it leaves out.
+- `bun run bench compare` records the trap pages with main's build and the working tree's, masked and not, and reports what differs; `bun run bench` alone lists its commands.
+- `bun run verify:live` presses the shortcuts with native keys in a shown Chromium; `bun run verify:site` records on two third-party pages. Both print `ok` or `FAIL` lines and answer by their exit code. `tests.md` says how they run.
 
 ## Cloud sessions
 
 A Claude Code cloud session on this repository runs in the `stepcapture` environment, whose setup script is `scripts/cloud-setup.sh`. The environment keeps its own copy: a change to that file is proposed to the environment too, and reaches new sessions once the environment is built again.
 
-- There, `bun install --frozen-lockfile && bun run check` and `bun run verify:live` (on the X seat) pass with no other preparation. The script installs `bsdtar` and links the Chromium revision the pinned Playwright looks for to the one build the image holds (the image sets `PLAYWRIGHT_SKIP_BROWSER_DOWNLOAD`). After a Playwright bump, run the script again in the session, from the directory above the checkout: `(cd .. && bash stepcapture/scripts/cloud-setup.sh)`. The build there is not the pinned one (Chromium 158 under revision 1255, which Playwright 1.65.1 pins as 159); the CI runs the pinned one, and a check has passed in a session and failed there (#37).
+- There, `bun install --frozen-lockfile && bun run check` and `bun run verify:live` (on the X seat) pass with no other preparation. The script installs `bsdtar` and links the Chromium revision the pinned Playwright looks for to the one build the image holds (the image sets `PLAYWRIGHT_SKIP_BROWSER_DOWNLOAD`). After a Playwright bump, run the script again in the session, from the directory above the checkout: `(cd .. && bash stepcapture/scripts/cloud-setup.sh)`. The build there is not the one Playwright pins; the CI runs the pinned one, and a check can pass in a session and fail on the CI.
 - A session started in another environment lacks the link and `bsdtar`: say so, and run the script by hand rather than work around each failure.
-- What a check needs is installed by the setup script. A session in Auto mode was refused `apt-get install`, `npm install` and `bun add` of packages outside the lockfile.
+- What a check needs is installed by the setup script. A session in Auto mode is refused `apt-get install`, `npm install` and `bun add` of packages outside the lockfile.
 - `bun run check` and `bun run verify:live` need no network. The network is limited to the package registries and to the third-party pages the `verify-stepcapture` skill lists; another page needs its host added to the environment, by its owner's approval.
 - Not there: Brave, Edge, Windows, `agentws`. The skill's steps in Brave stay with the user and are reported as left to them.
 
 ## Keeping these instructions true
 
-This file, the rules and the skill are loaded into sessions on the repository, and what they say is acted on without being checked again. Whoever changes the code keeps them true in the same pull request, without being asked; so with `README.md` and `docs/`.
+This file, the rules and the skill are loaded into sessions on the repository, and what they say is acted on without being checked again. Whoever changes the code keeps them true in the same change, without being asked; so with `README.md` and `docs/`.
 
-- A sentence the change makes false is corrected or removed: a command, a duration, a file name, a limit that no longer holds.
-- What cost time to find and the code does not show is added: a browser limit that was measured, a command that was refused, a check that fails for another reason than the code. The fact and its measure, not the account of how it was found.
-- What the code or a test already says stays out, and so does the state of the work: issues and pull requests hold that.
+- A sentence the change makes false is corrected or removed: a command, a file name, a limit that no longer holds.
+- What the code does not show and an agent needs is added, as a fact of the product or its tools in the present tense: a browser limit, a command the environment refuses, a check that fails for another reason than the code, and the constraint each sets.
+- The text speaks of the product as it is. Its past is git's history, its future the issues: no account of how something was found, tried or broken.
+- What the code or a test already says stays out, and so does the state of the work.
+- No duration, version number, date, pull request or issue number: they go stale and tell an agent nothing it can act on. A figure the code holds is named by its constant; a measured browser limit is stated as the limit, not as its measure. Two kinds stay: a version that gates an action (the browser the extension needs, `VERSION` in `src/manifest.ts`) and the measures `README.md` and `docs/` give the client's IT.
 - A rule that concerns some files only goes in `.claude/rules/`, with the paths it applies to, and a line in the table above, rather than lengthen this file.
