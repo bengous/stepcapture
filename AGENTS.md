@@ -11,6 +11,7 @@ This file holds what every change needs. What concerns some files only is a rule
 | `export-downloads.md` | the export zip, the card files, what the popup says of a download |
 | `element-card.md` | the element card and its clipboard write |
 | `settings.md` | the settings, the popup and options pages, who may ask what |
+| `recorder.md` | the frames the recorder runs in, its window listeners, a frame's address in a step, what frames share of the mask |
 | `masking.md` | what a step reads from the page (its name, its XPath candidates, the DOM block), and how a value is masked there |
 | `screenshot-covers.md` | the grey covers drawn on screenshots |
 | `tests.md` | the unit tests, how an XPath is counted, `e2e/`, the live check and its seats |

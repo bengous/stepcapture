@@ -8,10 +8,18 @@ import { descriptionOf } from "./describe.ts";
 import { editableText, editingHostOf, isEditingHost } from "./editable.ts";
 import { targetOf } from "./element.ts";
 import { answerFields, fieldsReport } from "./fields-report.ts";
+import { pageAddress, shownAddress } from "./frame-address.ts";
+import { rememberedAround, shareRemembered } from "./frame-memory.ts";
 import { watchKeyChoices } from "./key-choice.ts";
 import { listen } from "./listen.ts";
 import { locator } from "./locate.ts";
-import { hidingRepeats, isPasswordField, rememberPassword, withoutRepeats } from "./mask.ts";
+import {
+  hidingRepeats,
+  isPasswordField,
+  maskingAlso,
+  rememberPassword,
+  withoutRepeats,
+} from "./mask.ts";
 import type { FieldsReport, PageMessage } from "./messages.ts";
 import { hideNotice, showNotice } from "./notice.ts";
 import { currentPointing, pointingNow, startPointing, stopPointing } from "./pointing.ts";
@@ -38,18 +46,6 @@ let lastFill: { readonly element: Element | null; readonly value: string } = {
 };
 let pressed: { readonly element: Element; readonly at: number } | null = null;
 
-/**
- * The address of the page the step is on: a frame with no address of its own (about:blank, srcdoc) is part of the
- * page that made it, whose address it can read, being of its origin.
- */
-function pageUrl(): string {
-  let shown: Window = globalThis.window;
-  while (shown.location.protocol === "about:" && shown !== shown.parent) {
-    shown = shown.parent;
-  }
-  return shown.location.href;
-}
-
 function emit(kind: ElementStepKind, element: Element, note: string): void {
   hideNotice();
   keyChoices.stepped();
@@ -62,9 +58,9 @@ function emit(kind: ElementStepKind, element: Element, note: string): void {
     type: "step",
     step: {
       kind,
-      url: pageUrl(),
+      url: pageAddress(globalThis.window),
       title: hidingRepeats(maskValues, () => withoutRepeats(document.title)),
-      frameUrl: top ? null : location.href,
+      frameUrl: top ? null : shownAddress(location.href),
       target: targetOf(element, locator(element), maskValues),
       note,
     },
@@ -246,6 +242,8 @@ passwordsShown.observe(document, {
 });
 
 watchScrolls();
+shareRemembered();
+maskingAlso(() => rememberedAround());
 const keyChoices = watchKeyChoices({
   active: (event) => recording && !pointingNow(event),
   types: (element) => isTyped(element) || editingHostOf(element) !== null,

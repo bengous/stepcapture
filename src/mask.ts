@@ -282,6 +282,16 @@ export function rememberValue(value: string, password: boolean): void {
   }
 }
 
+// What the recorders of the frames of this one's origin remember (`rememberedAround` in `src/frame-memory.ts`), read once
+// for each reading of the page: a text typed in a frame and shown by its page, or the other way round.
+let others: () => ReadonlyMap<string, boolean> = () => new Map();
+let othersNow: ReadonlyMap<string, boolean> | null = null;
+
+/** Lets every text read from the page mask what the recorders of the frames around read by `read` remember too. */
+export function maskingAlso(read: () => ReadonlyMap<string, boolean>): void {
+  others = read;
+}
+
 /** The values remembered (`rememberValue`), lower-cased with their spaces collapsed, with whether each is a password. */
 export function rememberedValues(): ReadonlyMap<string, boolean> {
   return typedValues;
@@ -294,13 +304,16 @@ export function rememberedValues(): ReadonlyMap<string, boolean> {
 export function hidingRepeats<T>(maskValues: boolean, work: () => T): T {
   const before = hiding;
   const outer = reading;
+  const outerOthers = othersNow;
   hiding = maskValues ? "all" : "passwords";
   reading = {};
+  othersNow = null;
   try {
     return work();
   } finally {
     hiding = before;
     reading = outer;
+    othersNow = outerOthers;
   }
 }
 
@@ -310,7 +323,12 @@ export function currentReading(): object | null {
 }
 
 function hiddenNow(): RegExp | null {
-  const values = [...typedValues]
+  othersNow ??= others();
+  const all = new Map(typedValues);
+  for (const [value, password] of othersNow) {
+    all.set(value, all.get(value) === true || password);
+  }
+  const values = [...all]
     .filter(([, password]) => hiding === "all" || (hiding === "passwords" && password))
     .map(([value]) => value)
     .toSorted((left, right) => right.length - left.length);
