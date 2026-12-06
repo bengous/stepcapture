@@ -900,6 +900,61 @@ describe("a choice in a select built from other elements, with the mask", () => 
     expect(element.targetOf(code, ONE, true).state.text).toBe("Code ••••");
   });
 
+  test("with no listbox, the list is the nearest element that holds another option: what wraps the option alone is masked", () => {
+    document.body.innerHTML = `<main><div class="menu" id="menu"><div class="slot" data-airport="QOVRAN"><div role="option">Qovran Field</div></div><div class="slot" data-airport="TELMIK"><div role="option">Telmik Field</div></div></div><p id="after">Gate QOVRAN</p></main>`;
+    const option = document.querySelector("[data-airport='QOVRAN'] [role=option]");
+    if (option === null) {
+      throw new Error("No option");
+    }
+    rememberChoice(option);
+    const target = element.targetOf(option, ONE, true);
+    expect(target.block.html).toContain(
+      '<div class="slot" data-airport="••••"><div role="option" data-stepcapture-target="">••••</div></div>',
+    );
+    expect(target.block.html).toContain(
+      '<div class="slot" data-airport="••••"><div role="option">••••</div></div>',
+    );
+    expect(target.block.html).toContain('<div class="menu" id="menu">');
+    expect(JSON.stringify(target)).not.toMatch(/QOVRAN|TELMIK|Qovran|Telmik/u);
+    // The wrapper's code is remembered as the option's own attributes are.
+    const after = document.querySelector("#after");
+    expect(after === null ? "" : element.targetOf(after, ONE, true).state.text).toBe("Gate ••••");
+    // An option alone, with no other option on the page, is its own list: its wrapper is the page's.
+    document.body.innerHTML = `<div class="slot" data-airport="ZEPHOR"><div role="option">Zephor Field</div></div>`;
+    const alone = document.querySelector("[role=option]");
+    expect(alone === null ? "" : element.targetOf(alone, ONE, true).block.html).toBe(
+      '<div class="slot" data-airport="ZEPHOR"><div role="option" data-stepcapture-target="">••••</div></div>',
+    );
+  });
+
+  test("what labels or describes an option outside the list is masked as the option is, the neighbours' too", () => {
+    document.body.innerHTML = `<section><div role="listbox"><div role="option" id="o-1" aria-describedby="desc-hxq hint">Hexaquill</div><div role="option" id="o-2" aria-describedby="desc-bmv hint">Bramvale</div><div role="option" id="o-3" aria-labelledby="lab-trq" aria-describedby="hint">Torquay</div></div><span id="desc-hxq" class="sr" hidden>About Hexaquill</span><span id="desc-bmv" class="sr" hidden>About <b>Bramvale</b></span><span id="lab-trq" hidden>Port of Torquay</span><span id="hint" hidden>Press Enter to choose</span></section>`;
+    const option = document.querySelector("#o-1");
+    if (option === null) {
+      throw new Error("No option");
+    }
+    rememberChoice(option);
+    const target = element.targetOf(option, ONE, true);
+    expect(target.block.html).toContain(
+      '<span id="••••" class="••••" hidden="">••••</span><span id="••••" class="••••" hidden="">••••<b>••••</b></span><span id="••••" hidden="">••••</span>',
+    );
+    // A hint every option names says nothing of one of them.
+    expect(target.block.html).toContain('<span id="hint" hidden="">Press Enter to choose</span>');
+    expect(JSON.stringify(target)).not.toMatch(/Hexaquill|Bramvale|Torquay|hxq|bmv|trq/u);
+    // The description itself, clicked or read, says nothing of its option.
+    const neighbour = document.querySelector("#desc-bmv b");
+    const described = neighbour === null ? null : element.targetOf(neighbour, ONE, true);
+    expect(JSON.stringify(described)).not.toMatch(/Bramvale|bmv/u);
+    const section = document.querySelector("section");
+    expect(section === null ? "" : element.targetOf(section, ONE, true).state.text).not.toMatch(
+      /Bramvale|Torquay/u,
+    );
+    // Without the mask, it reads as the page wrote it.
+    expect(element.targetOf(option, ONE, false).block.html).toContain(
+      '<span id="desc-bmv" class="sr" hidden="">About <b>Bramvale</b></span>',
+    );
+  });
+
   test("without the mask, every attribute reads as the page wrote it", () => {
     document.body.innerHTML = PICKERS;
     const option = document.querySelector("#iti-0__item-ch .iti__country-name");

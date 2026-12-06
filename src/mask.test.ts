@@ -93,3 +93,42 @@ describe("withoutRepeats", () => {
     ).toBe(true);
   });
 });
+
+describe("withoutRepeats, a value the page writes in another form", () => {
+  rememberValue("Café-Crème-1004", false);
+  rememberValue("ｆｕｌｌ-ｗｉｄｔｈ-2002", false);
+  rememberValue("Œuvre ﬁnale 3003", false);
+  // Four characters as typed, two once its accents are dropped: below the floor.
+  rememberValue("éé", false);
+
+  test("finds a value typed with precomposed accents where the page decomposes them (NFD), and the other way round", () => {
+    const nfd = "Voir Café-Crème-1004".normalize("NFD");
+    expect(hidingRepeats(true, () => withoutRepeats(nfd))).toBe("Voir ••••");
+    expect(hidingRepeats(true, () => withoutRepeats(`${nfd}́!`))).toBe("Voir ••••!");
+    rememberValue("Zoé-Décomposé-5005".normalize("NFD"), false);
+    expect(hidingRepeats(true, () => withoutRepeats("Merci Zoé-Décomposé-5005"))).toBe(
+      "Merci ••••",
+    );
+  });
+
+  test("finds it without its accents, in capitals, in full-width letters, with ligatures and a non-breaking space", () => {
+    expect(hidingRepeats(true, () => withoutRepeats("Titre: CAFE-CREME-1004."))).toBe(
+      "Titre: ••••.",
+    );
+    expect(
+      hidingRepeats(true, () => withoutRepeats("full-width-2002 / ＣＡＦÉ-ＣＲÈＭＥ-１００４")),
+    ).toBe("•••• / ••••");
+    expect(hidingRepeats(true, () => withoutRepeats("Œuvre finale 3003"))).toBe("••••");
+    expect(hidingRepeats(true, () => withoutRepeats("Œuvre ﬁnale​ 3003, fin"))).toBe("••••, fin");
+  });
+
+  test("leaves the text around a match as the page wrote it", () => {
+    const around = "Résumé: été ﬃ café-crème-1004 ﬀ, Noël".normalize("NFD");
+    const shown = hidingRepeats(true, () => withoutRepeats(around));
+    expect(shown).toBe(`${"Résumé: été ﬃ".normalize("NFD")} •••• ${"ﬀ, Noël".normalize("NFD")}`);
+  });
+
+  test("the floor counts the value once folded", () => {
+    expect(hidingRepeats(true, () => withoutRepeats("Idée, ee, éé"))).toBe("Idée, ee, éé");
+  });
+});

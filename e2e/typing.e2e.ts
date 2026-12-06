@@ -4,9 +4,11 @@
 // editor (no second step), then published as a list by a button that empties the editor; a message typed after a
 // zero-width space the editor holds, which the page sends and empties on Enter, as a chat does, and names in a button
 // the tester clicks without the editor losing the focus; an editor in an open shadow root, whose text the page copies
-// into a button's name and a line outside it; a title the page takes from its editor as it loses the focus to Tab; a
+// into a button's name and a line outside it; a title the page takes from its editor as it loses the focus to Tab and
+// shows again with its accents decomposed (NFD), in capitals without them and in a button's title; a
 // select whose options take the focus (MUI's), opened and chosen with keys; one that keeps the focus and names its active option (Angular Material's, react-select),
 // opened with Space and chosen with Enter; options that are buttons, which the browser clicks on Enter, chosen once.
+// Then a text of 4000 words pasted in a text area, remembered whole, after which the last step is still recorded.
 // Recorded masked and not masked, in Playwright's Chromium with the unpacked extension, exported through the popup,
 // the zip read from disk; the unmasked export is replayed with `scripts/replay.ts`, but for the steps in the shadow
 // root, which an XPath does not reach.
@@ -26,11 +28,17 @@ import type { Box } from "./pixels.ts";
 const NOTE = ["Note-Secrete-4417", "Ligne-Deux-5528"];
 const MESSAGE = "Message-Chat-6639";
 const OMBRE = "Ombre-Secret-8801";
-const TITRE = "Titre-Secret-9902";
+const TITRE = "Titre-Été-Crème-9902";
+// The title as the page shows it again: its accents decomposed (NFD), and in capitals without them.
+const TITRE_NFD = TITRE.normalize("NFD");
+const TITRE_CAPS = TITRE_NFD.replaceAll(/\p{M}/gu, "").toUpperCase();
 const BUREAU = "Bureau-Sud-4432";
 const VILLE = "Ville-Beta-5502";
 const TAILLE = "Taille-Grande-3390";
-const SECRETS = [...NOTE, MESSAGE, OMBRE, TITRE, BUREAU, VILLE, TAILLE];
+// A text of thousands of words, pasted in a text area: remembered whole, it must not keep the steps after it from
+// being recorded (Chromium refused it as a pattern).
+const LONG = Array.from({ length: 4000 }, (_, index) => `mot${String(index)}`).join(" ");
+const SECRETS = [...NOTE, MESSAGE, OMBRE, TITRE, BUREAU, VILLE, TAILLE, LONG];
 
 // The steps, in order: what each acted on, as its kind and its name or role.
 const EXPECTED = [
@@ -53,6 +61,7 @@ const EXPECTED = [
   `click ${VILLE}`,
   "click Choisir",
   `click ${TAILLE}`,
+  "fill Long",
   "click Terminer",
 ];
 
@@ -224,13 +233,16 @@ async function record(maskValues: boolean): Promise<void> {
   await app.keyboard.press("Enter");
   await stepsReach(19);
   await Bun.sleep(700);
+  await app.locator("#long").click();
+  await app.keyboard.insertText(LONG);
   await app.locator("#done").click();
   const shown = {
     published: await textBox(app, "#published li", NOTE[0] ?? ""),
     publishedSecond: await textBox(app, "#published li", NOTE[1] ?? ""),
     chat: await textBox(app, "#chat li", MESSAGE),
     shadow: await textBox(app, "#shadow-shown", OMBRE),
-    title: await textBox(app, "#title-shown", TITRE),
+    title: await textBox(app, "#title-shown", TITRE_NFD),
+    titleCaps: await textBox(app, "#title-shown", TITRE_CAPS),
     bureau: await textBox(app, "#bureau-picked", BUREAU),
     ville: await textBox(app, "#ville-picked", VILLE),
     taille: await textBox(app, "#taille-picked", TAILLE),
@@ -263,10 +275,12 @@ async function record(maskValues: boolean): Promise<void> {
     .filter(({ kind }) => kind === "fill")
     .map(({ target }) => target?.state.value);
   check(
-    `${how}: each editor's step holds its text${maskValues ? " masked" : ""}: the note's two lines, the message's editor emptied, the shadow root's, the title's before the page took it`,
+    `${how}: each editor's step holds its text${maskValues ? " masked" : ""}: the note's two lines, the message's editor emptied, the shadow root's, the title's before the page took it, the long text's`,
     JSON.stringify(values) ===
       JSON.stringify(
-        maskValues ? ["••••", "••••", "••••", "••••"] : [NOTE.join("\n"), "", OMBRE, TITRE],
+        maskValues
+          ? ["••••", "••••", "••••", "••••", "••••"]
+          : [NOTE.join("\n"), "", OMBRE, TITRE, LONG],
       ),
     JSON.stringify(values),
   );
@@ -295,7 +309,7 @@ async function record(maskValues: boolean): Promise<void> {
     `dark ${JSON.stringify(ink)}, covered ${JSON.stringify(cover)}`,
   );
   if (maskValues) {
-    const written = SECRETS.filter(
+    const written = [...SECRETS, TITRE_NFD, TITRE_CAPS].filter(
       (value) =>
         zip.markdown.toLowerCase().includes(value.toLowerCase()) ||
         zip.json.toLowerCase().includes(value.toLowerCase()),
