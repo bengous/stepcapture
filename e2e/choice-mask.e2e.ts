@@ -12,8 +12,8 @@ import { join } from "node:path";
 
 import type { Page } from "playwright";
 
-import { SessionSchema } from "../src/session.ts";
-import type { Session } from "../src/session.ts";
+import { SessionSchema } from "../src/export/session.ts";
+import type { Session } from "../src/export/session.ts";
 import { exportMismatch, launch, popupDriver, readExport, startApp } from "./kit.ts";
 
 const NAME = "Nom-Titre-6021";
@@ -174,7 +174,7 @@ try {
   const app = await context.newPage();
   await record(app, true);
   const card = await copiedCard(app);
-  // A second click on the pointed element within GESTURE_MS (src/pointing.ts) is the rest of the pointing gesture.
+  // A second click on the pointed element within GESTURE_MS (src/recorder/pointing.ts) is the rest of the pointing gesture.
   await Bun.sleep(700);
   await app.getByRole("button", { name: "Valider" }).click();
   const recorded = await settled();

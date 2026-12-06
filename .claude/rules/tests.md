@@ -2,14 +2,14 @@
 paths:
   - "e2e/**"
   - "src/**/*.test.ts"
-  - "src/locate.ts"
-  - "src/locators.ts"
+  - "src/xpath/locate.ts"
+  - "src/xpath/locators.ts"
 ---
 
 # Tests, the headless flow and the live check
 
 - A check that reads a step's image waits until the recording holds that step before acting again (`stepsReach` in `e2e/shot-mask.e2e.ts`): captures are spaced 600 ms apart, and Playwright, faster than a tester, outruns them, so the screenshot would show a later state.
-- happy-dom has no XPath engine: XPath generation and ranking are pure and take a `locate` function (how many elements an XPath finds and where the step's element is among them), faked in unit tests; the real evaluation runs in Chromium (`src/locate.ts`). A third-party page's own candidates are checked by evaluating them on it while it is still the page they were counted on: `steps` in `e2e/site.ts` gives the recording as stored, mid-scenario.
+- happy-dom has no XPath engine: XPath generation and ranking are pure and take a `locate` function (how many elements an XPath finds and where the step's element is among them), faked in unit tests; the real evaluation runs in Chromium (`src/xpath/locate.ts`). A third-party page's own candidates are checked by evaluating them on it while it is still the page they were counted on: `steps` in `e2e/site.ts` gives the recording as stored, mid-scenario.
 - Playwright does not list the toolbar popup as a page. `e2e/kit.ts` opens it with `chrome.action.openPopup()` and drives it over its DevTools socket.
 - A test never writes to the user's real `~/Downloads`. `e2e/kit.ts` gives the test profile its own downloads folder and its own XDG download folder, where Chromium stages each download; keep both, and the two checks of `e2e/extension.e2e.ts` that hold them.
 - A Playwright connection (`launchPersistentContext`, `connectOverCDP`) takes over the browser's download behavior: files get random names or never complete. Read an export from a browser no Playwright client has touched, or from the test profile.

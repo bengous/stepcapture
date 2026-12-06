@@ -16,9 +16,17 @@ const output = join(root, "dist");
 const FORBIDDEN =
   /\b(?:eval|fetch|importScripts)\s*\(|\bnew\s+(?:Function|XMLHttpRequest|WebSocket|EventSource)\b|\bsendBeacon\b/u;
 
-async function bundle(entry: string, format: "esm" | "iife"): Promise<string> {
+// Each entry point's folder under src/; its bundle keeps the entry's name at the root of dist/.
+const ENTRY_FOLDERS = {
+  background: "worker",
+  content: "recorder",
+  popup: "pages",
+  options: "pages",
+} as const;
+
+async function bundle(entry: keyof typeof ENTRY_FOLDERS, format: "esm" | "iife"): Promise<string> {
   const result = await Bun.build({
-    entrypoints: [join(source, `${entry}.ts`)],
+    entrypoints: [join(source, `${ENTRY_FOLDERS[entry]}/${entry}.ts`)],
     outdir: output,
     target: "browser",
     format,
@@ -44,7 +52,7 @@ const [worker] = await Promise.all([
   // A manifest content script is a classic script: one file, no import.
   bundle("content", "iife"),
   ...["popup.html", "popup.css", "options.html", "options.css", "theme.css"].map((file) =>
-    cp(join(source, file), join(output, file)),
+    cp(join(source, "pages", file), join(output, file)),
   ),
 ]);
 const build = workerBuild(worker);

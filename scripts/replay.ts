@@ -7,8 +7,8 @@ import { parseArgs } from "node:util";
 import { chromium } from "playwright";
 import { z } from "zod";
 
-import { StepDraftSchema } from "../src/session.ts";
-import type { StepDraft } from "../src/session.ts";
+import { StepDraftSchema } from "../src/export/session.ts";
+import type { StepDraft } from "../src/export/session.ts";
 import { exportedJson } from "./read-zip.ts";
 import { errorText, navigate, replayElement } from "./replay-step.ts";
 import type { Line, Outcome, Replay, Skip } from "./replay-step.ts";

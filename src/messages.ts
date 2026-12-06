@@ -1,12 +1,12 @@
 // Every request between the popup, the recorder in each page and the service worker, with what each one answers.
 // The service worker checks a request against `RequestSchema` before acting on it: a page's process sends them too.
 
-import type { Settings, SettingsRead } from "./defaults.ts";
-import type { Followed } from "./downloads.ts";
-import type { ExportState } from "./export.ts";
-import { StepDraftSchema, TargetSchema } from "./session.ts";
-import type { Immutable, Session, ShotKey } from "./session.ts";
-import { SettingsSchema } from "./settings.ts";
+import type { Followed } from "./export/downloads.ts";
+import type { ExportState } from "./export/export.ts";
+import { StepDraftSchema, TargetSchema } from "./export/session.ts";
+import type { Immutable, Session, ShotKey } from "./export/session.ts";
+import type { Settings, SettingsRead } from "./settings/defaults.ts";
+import { SettingsSchema } from "./settings/settings.ts";
 import { z } from "./zod.ts";
 
 /** One element described for a conversation, outside any recording: the element card. */
@@ -34,7 +34,7 @@ export type Rect = z.infer<typeof RectSchema>;
 
 /**
  * Where a frame shows a value, measured by its recorder as the tab is captured, so that the screenshot covers it
- * (`src/fields.ts`, `src/covers.ts`): the visible part of each field that shows one, `secret` for a password shown in
+ * (`src/screenshots/fields.ts`, `src/screenshots/covers.ts`): the visible part of each field that shows one, `secret` for a password shown in
  * clear, including the fields of the frames of its own origin; and each frame of another origin, which measures
  * itself, by its content box and the part of it that is visible.
  */

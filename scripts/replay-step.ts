@@ -1,8 +1,8 @@
 // One recorded step replayed in a Playwright page: its frame, its locator, its action and what the line says.
 import type { Frame, Locator, Page } from "playwright";
 
-import { MASK } from "../src/element.ts";
-import type { ElementDraft } from "../src/session.ts";
+import { MASK } from "../src/element/element.ts";
+import type { ElementDraft } from "../src/export/session.ts";
 
 const POLL_MS = 100;
 // A lower-ranked candidate can match a moment before the first one during a view change; waiting this long for the
@@ -145,7 +145,7 @@ function liveState(locator: Locator): Promise<LiveState> {
     ) {
       ({ value } = element);
     } else if (element instanceof HTMLElement && element.isContentEditable) {
-      // The root of an editable element: its text as `editableText` in `src/editable.ts` reads it.
+      // The root of an editable element: its text as `editableText` in `src/recorder/editable.ts` reads it.
       const parent = element.parentElement;
       if (parent === null || !parent.isContentEditable) {
         value = element.innerText

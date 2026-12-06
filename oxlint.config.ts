@@ -40,7 +40,7 @@ export default defineConfig({
     {
       // The service worker has no page: a DOM global there type-checks (one `lib` for all of
       // src/) and throws at run time.
-      files: ["src/background.ts"],
+      files: ["src/worker/background.ts"],
       rules: { "no-restricted-globals": ["error", "document", "window", "localStorage"] },
     },
   ],

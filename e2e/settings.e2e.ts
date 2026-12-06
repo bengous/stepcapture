@@ -10,7 +10,7 @@ import { join } from "node:path";
 import type { Page } from "playwright";
 import { z } from "zod";
 
-import { checkFolder } from "../src/folder.ts";
+import { checkFolder } from "../src/settings/folder.ts";
 import { exportMismatch, launch, popupDriver, readExport, startApp } from "./kit.ts";
 import type { Launched } from "./kit.ts";
 import { coveredIn, inkIn } from "./pixels.ts";
