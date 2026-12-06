@@ -1,6 +1,6 @@
 # Stepcapture: a manual browser test recorded for agents
 
-A Chrome, Edge and Brave extension: what it records, the export format and the permissions are in `README.md`. Built for the SCS mission (État de Vaud), whose testers run Windows with no Node or Bun and whose IT decides what the browser may load; the README is the document that IT reads.
+A Chrome, Edge and Brave extension: what it records, the export format and the permissions are in `README.md` and the pages under `docs/` it links to. Built for the SCS mission (État de Vaud), whose testers run Windows with no Node or Bun and whose IT decides what the browser may load; the README is the document that IT reads.
 
 `src/` has one folder per subject, each with its unit tests; its root holds only what every context imports: the manifest, the command names, the requests (`messages.ts`, `ask.ts`) and `zod.ts`.
 
@@ -17,7 +17,7 @@ A Chrome, Edge and Brave extension: what it records, the export format and the p
 | `src/settings/` | the settings' shape, defaults and schema, the export folder |
 | `src/pages/` | the popup and the settings page, with their html and css |
 
-`e2e/` holds the headless checks (`*.e2e.ts`) and their kit; `scripts/` the build, the e2e runner, the replay and the cloud setup; `.github/workflows/` the CI. A new file goes in its subject's folder, and a rule that covers a whole folder names it with `/**` (`src/mask/**`); the build names the folder of each entry point (`ENTRY_FOLDERS` in `scripts/build.ts`).
+`e2e/` holds the headless checks (`*.e2e.ts`) and their kit; `scripts/` the build, the e2e runner, the replay, the cloud setup and the README's demo GIF (`scripts/demo.ts`); `.github/workflows/` the CI. A new file goes in its subject's folder, and a rule that covers a whole folder names it with `/**` (`src/mask/**`); the build names the folder of each entry point (`ENTRY_FOLDERS` in `scripts/build.ts`).
 
 This file holds what every change needs. What concerns some files only is a rule under `.claude/rules/`, which names those files in its `paths`: Claude Code loads it when it reads one of them; another agent reads it before changing them.
 
@@ -41,12 +41,12 @@ The `verify-stepcapture` skill (`.agents/skills/`, linked from `.claude/skills/`
 - The runtime sends nothing over the network. The README promises it to the client's IT and `connect-src 'none'` enforces it for the popup and the service worker only; the content script runs under the page's policy, so that promise rests on its code. The build refuses an output that holds a network call (`FORBIDDEN` in `scripts/build.ts`): a runtime dependency must pass it.
 - The MV3 CSP forbids `eval` and `new Function`. zod, the one runtime dependency, runs `jitless` (`src/zod.ts`, which every schema imports `z` from); the proof is the end-to-end check that the service worker logs no CSP refusal.
 - zod stays out of the content script, which runs in every frame of every page: no module it imports reaches `src/zod.ts`, it takes only types from the schema modules (`import type`) and asks through `src/ask.ts`, and the service worker alone parses (`RequestSchema`, `SessionSchema`).
-- What the tester asks to mask does not come out, in the export, the popup or an element card. The README's Data and Limits say what is masked and what stays visible, for the client's IT: they change with the code. How it is done is in `masking.md` and `screenshot-covers.md`.
+- What the tester asks to mask does not come out, in the export, the popup or an element card. The README's "What stays visible" and "Limits", and `docs/masking.md`, say what is masked and what stays visible, for the client's IT: they change with the code. How it is done is in `masking.md` and `screenshot-covers.md`.
 - `src/manifest.ts` is the manifest. Bump its `VERSION` with each change that ships; its `key` fixes the ID `dfbdjffmipjbpnkljiabijmhmclgmdjn`, on which the user's toolbar pin and shortcuts depend.
 
 ## Types
 
-- `src/export/session.ts` holds the recording as stored and as exported, as zod schemas the types come from: its field names and values are the `steps.json` format agents read. Tighten a schema there; change a field only as an export format change, with the README's "What a step holds" and `bun run replay` (`scripts/replay.ts`), which reads it. A schema drops the keys it does not name, so a field missing there never reaches storage.
+- `src/export/session.ts` holds the recording as stored and as exported, as zod schemas the types come from: its field names and values are the `steps.json` format agents read. Tighten a schema there; change a field only as an export format change, with `docs/steps-format.md` and `bun run replay` (`scripts/replay.ts`), which reads it. A schema drops the keys it does not name, so a field missing there never reaches storage.
 - `src/messages.ts` holds every request between popup, page and service worker with its reply. A new request starts in `RequestSchema` there: the service worker's `handle` then fails to compile until it answers it with the promised reply.
 - `tsconfig.json` checks the runtime (`chrome`, DOM, no Bun); `tsconfig.tools.json` checks the unit tests, `e2e/` and `scripts/` (Bun).
 
@@ -69,7 +69,7 @@ A Claude Code cloud session on this repository runs in the `stepcapture` environ
 
 ## Keeping these instructions true
 
-This file, the rules and the skill are loaded into sessions on the repository, and what they say is acted on without being checked again. Whoever changes the code keeps them true in the same pull request, without being asked; so with `README.md`.
+This file, the rules and the skill are loaded into sessions on the repository, and what they say is acted on without being checked again. Whoever changes the code keeps them true in the same pull request, without being asked; so with `README.md` and `docs/`.
 
 - A sentence the change makes false is corrected or removed: a command, a duration, a file name, a limit that no longer holds.
 - What cost time to find and the code does not show is added: a browser limit that was measured, a command that was refused, a check that fails for another reason than the code. The fact and its measure, not the account of how it was found.
