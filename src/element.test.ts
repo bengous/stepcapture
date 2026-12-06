@@ -900,6 +900,124 @@ describe("a choice in a select built from other elements, with the mask", () => 
     expect(element.targetOf(code, ONE, true).state.text).toBe("Code ••••");
   });
 
+  test("with no listbox, the list is the nearest element that holds another option: what wraps the option alone is masked", () => {
+    document.body.innerHTML = `<main><div class="menu" id="menu"><div class="slot" data-airport="QOVRAN"><div role="option">Qovran Field</div></div><div class="slot" data-airport="TELMIK"><div role="option">Telmik Field</div></div></div><p id="after">Gate QOVRAN</p></main>`;
+    const option = document.querySelector("[data-airport='QOVRAN'] [role=option]");
+    if (option === null) {
+      throw new Error("No option");
+    }
+    rememberChoice(option);
+    const target = element.targetOf(option, ONE, true);
+    expect(target.block.html).toContain(
+      '<div class="slot" data-airport="••••"><div role="option" data-stepcapture-target="">••••</div></div>',
+    );
+    expect(target.block.html).toContain(
+      '<div class="slot" data-airport="••••"><div role="option">••••</div></div>',
+    );
+    expect(target.block.html).toContain('<div class="menu" id="menu">');
+    expect(JSON.stringify(target)).not.toMatch(/QOVRAN|TELMIK|Qovran|Telmik/u);
+    // The wrapper's code is remembered as the option's own attributes are.
+    const after = document.querySelector("#after");
+    expect(after === null ? "" : element.targetOf(after, ONE, true).state.text).toBe("Gate ••••");
+    // An option alone, with no other option on the page, is its own list: its wrapper is the page's.
+    document.body.innerHTML = `<div class="slot" data-airport="ZEPHOR"><div role="option">Zephor Field</div></div>`;
+    const alone = document.querySelector("[role=option]");
+    expect(alone === null ? "" : element.targetOf(alone, ONE, true).block.html).toBe(
+      '<div class="slot" data-airport="ZEPHOR"><div role="option" data-stepcapture-target="">••••</div></div>',
+    );
+  });
+
+  test("what labels or describes an option outside the list is masked as the option is, the neighbours' too", () => {
+    document.body.innerHTML = `<section><div role="listbox"><div role="option" id="o-1" aria-describedby="desc-hxq hint">Hexaquill</div><div role="option" id="o-2" aria-describedby="desc-bmv hint">Bramvale</div><div role="option" id="o-3" aria-labelledby="lab-trq" aria-describedby="hint">Torquay</div></div><span id="desc-hxq" class="sr" hidden>About Hexaquill</span><span id="desc-bmv" class="sr" hidden>About <b>Bramvale</b></span><span id="lab-trq" hidden>Port of Torquay</span><span id="hint" hidden>Press Enter to choose</span></section>`;
+    const option = document.querySelector("#o-1");
+    if (option === null) {
+      throw new Error("No option");
+    }
+    rememberChoice(option);
+    const target = element.targetOf(option, ONE, true);
+    expect(target.block.html).toContain(
+      '<span id="••••" class="••••" hidden="">••••</span><span id="••••" class="••••" hidden="">••••<b>••••</b></span><span id="••••" hidden="">••••</span>',
+    );
+    // A hint every option names says nothing of one of them.
+    expect(target.block.html).toContain('<span id="hint" hidden="">Press Enter to choose</span>');
+    expect(JSON.stringify(target)).not.toMatch(/Hexaquill|Bramvale|Torquay|hxq|bmv|trq/u);
+    // The description itself, clicked or read, says nothing of its option.
+    const neighbour = document.querySelector("#desc-bmv b");
+    const described = neighbour === null ? null : element.targetOf(neighbour, ONE, true);
+    expect(JSON.stringify(described)).not.toMatch(/Bramvale|bmv/u);
+    const section = document.querySelector("section");
+    expect(section === null ? "" : element.targetOf(section, ONE, true).state.text).not.toMatch(
+      /Bramvale|Torquay/u,
+    );
+    // Without the mask, it reads as the page wrote it.
+    expect(element.targetOf(option, ONE, false).block.html).toContain(
+      '<span id="desc-bmv" class="sr" hidden="">About <b>Bramvale</b></span>',
+    );
+  });
+
+  test("an option alone in its list masks nothing around the list, whatever other option the page holds", () => {
+    document.body.innerHTML = `<section id="sec-a"><h2>Recherche</h2><div class="field" id="field-a"><input id="qa" role="combobox" aria-controls="lb-a"><div role="listbox" id="lb-a" class="panel-a"><div role="option" id="opt-a1" data-code="QXRM">Quillotine</div></div></div></section>
+      <section id="sec-b"><div role="listbox" id="lb-b"><div role="option" id="ob1">Alpha</div><div role="option" id="ob2">Bravo</div></div></section>
+      <section id="sec-f"><h2 id="lbl-f">Pays de livraison</h2><div id="wrap-f" class="solo"><div role="option" id="of1" aria-labelledby="lbl-f">Liechtenstein</div></div><button id="after-f">Continuer vers le paiement</button></section>`;
+    const inList = document.querySelector("#opt-a1");
+    const alone = document.querySelector("#of1");
+    const after = document.querySelector("#after-f");
+    if (inList === null || alone === null || after === null) {
+      throw new Error("No option");
+    }
+    rememberChoice(inList);
+    const chosen = element.targetOf(inList, ONE, true);
+    expect(chosen.block.html).toContain('<div class="field" id="field-a">');
+    expect(chosen.block.html).toContain('<div role="listbox" id="lb-a" class="panel-a">');
+    // Scoped by what is around the list, as without another option in the page, not by the absolute path alone.
+    expect(chosen.xpaths[0]?.xpath).toBe("//section[./h2[normalize-space()='Recherche']]//div");
+    expect(JSON.stringify(chosen)).not.toMatch(/Quillotine|QXRM/u);
+    rememberChoice(alone);
+    const next = element.targetOf(after, ONE, true);
+    expect(next.description.name).toBe("Continuer vers le paiement");
+    expect(next.block.html).toContain('">Pays de livraison</h2>');
+    expect(next.block.html).toContain('<div id="wrap-f" class="solo">');
+    expect(next.xpaths[0]?.xpath).toBe("//button[@id='after-f']");
+    expect(JSON.stringify(next)).not.toMatch(/Liechtenstein/u);
+  });
+
+  test("an option far below any other is alone in its list: the plain elements around it are the page's", () => {
+    const deep = "<div>".repeat(7);
+    document.body.innerHTML = `<div id="far" data-zone="ZONE-NORD">${deep}<div role="option" id="of">Vexmoor</div>${"</div>".repeat(7)}</div><div class="menu"><div role="option">Alpha</div><div role="option">Bravo</div></div>`;
+    const option = document.querySelector("#of");
+    const far = document.querySelector("#far");
+    if (option === null || far === null) {
+      throw new Error("No option");
+    }
+    expect(element.targetOf(far, ONE, true).description.openingTag).toBe(
+      '<div id="far" data-zone="ZONE-NORD">',
+    );
+  });
+
+  test("an option alone in a listbox beside another listbox is alone in its list", () => {
+    document.body.innerHTML = `<div id="pair" data-pair="PAIRE-7"><div role="listbox" id="one" data-kind="KIND-UN"><div role="option">Zorvane</div></div><div role="listbox" id="two"><div role="option">Alpha</div><div role="option">Bravo</div></div></div>`;
+    const list = document.querySelector("#one");
+    if (list === null) {
+      throw new Error("No list");
+    }
+    expect(element.targetOf(list, ONE, true).description.openingTag).toBe(
+      '<div role="listbox" id="one" data-kind="KIND-UN">',
+    );
+  });
+
+  test("an option holding a list of options is masked as an option, its own text and attributes", () => {
+    document.body.innerHTML = `<div role="menu" id="menu-g"><div role="option" id="og1" data-x="SUB-ORANGE">Orange<div role="listbox" id="sub-g"><div role="option" id="og1a" data-x="SUB-SANGUINE">Sanguine</div><div role="option" id="og1b" data-x="SUB-NAVEL">Navel</div></div></div><div role="option" id="og2" data-x="SUB-POMME">Pomme</div></div>`;
+    const inner = document.querySelector("#og1a");
+    if (inner === null) {
+      throw new Error("No option");
+    }
+    rememberChoice(inner);
+    const target = element.targetOf(inner, ONE, true);
+    expect(JSON.stringify(target)).not.toMatch(
+      /ORANGE|Orange|SANGUINE|Sanguine|NAVEL|Navel|POMME|Pomme/u,
+    );
+  });
+
   test("without the mask, every attribute reads as the page wrote it", () => {
     document.body.innerHTML = PICKERS;
     const option = document.querySelector("#iti-0__item-ch .iti__country-name");

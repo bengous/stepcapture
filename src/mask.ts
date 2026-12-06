@@ -4,6 +4,11 @@
 // choice in a select built from other elements; and a typed value the page shows again anywhere (`hidingRepeats`).
 // What an attribute shows, an option's included, is `src/choice.ts`'s.
 
+import { loosened, looseKey, rangesOf, typedLength } from "./fold.ts";
+import { describedAround, isChoice, roleOf } from "./option-list.ts";
+
+export { choiceAround, isChoice, roleOf } from "./option-list.ts";
+
 export const MASK = "••••";
 
 // Attributes a page fills from a control's value, so that they repeat what the tester typed or chose: React keeps a
@@ -26,8 +31,8 @@ const STATED_INPUTS: ReadonlySet<string> = new Set([
   "submit",
 ]);
 
-// What may hold a value as its text: `isValueText` decides.
-const VALUE_TEXT = "textarea, [contenteditable], select, [role]";
+// What may hold a value as its text: `isValueText` decides. An `id` for what labels or describes an option.
+const VALUE_TEXT = "textarea, [contenteditable], select, [role], [id]";
 
 /** The shortest typed value whose repeats are masked: a shorter one would mask ordinary words everywhere. */
 export const REPEAT_FLOOR = 4;
@@ -119,28 +124,6 @@ function isTypedText(element: Element): boolean {
   return element.localName === "textarea" || isEditable(element);
 }
 
-export function roleOf(element: Element): string {
-  return (element.getAttribute("role") ?? "").trim().split(/\s+/u)[0]?.toLowerCase() ?? "";
-}
-
-/**
- * Whether `element` is an option of a select built from other elements, as MUI and Angular Material build theirs: its
- * text is a value the tester chooses, as a native select's chosen option is. A native `<option>` is told by its select.
- */
-export function isChoice(element: Element): boolean {
-  return element.localName !== "option" && roleOf(element) === "option";
-}
-
-/** The option `element` is or sits in, of a select built from other elements; `null` for none. */
-export function choiceAround(element: Element): Element | null {
-  for (let current: Element | null = element; current !== null; current = current.parentElement) {
-    if (isChoice(current)) {
-      return current;
-    }
-  }
-  return null;
-}
-
 /**
  * Whether the text of `element` is a value the tester typed or chose, masked with the mask option: a text area's or an
  * editable element's; a native select's, its options, one of which is chosen; an option's of a select built from other
@@ -151,8 +134,14 @@ export function isValueText(element: Element): boolean {
     isTypedText(element) ||
     element.localName === "select" ||
     isChoice(element) ||
-    roleOf(element) === "combobox"
+    roleOf(element) === "combobox" ||
+    (element.id !== "" && describesChoice(element))
   );
+}
+
+/** Whether `element` is what labels or describes an option, outside it (`describedAround`): its text names the option. */
+export function describesChoice(element: Element): boolean {
+  return describedAround(element, reading)?.described === element;
 }
 
 /** The element `element` is or sits in whose text is a value (`isValueText`); `null` for none. */
@@ -230,55 +219,33 @@ export function shownContentOf(element: Element, maskValues: boolean): string {
 
 // The values the tester typed or chose in this page, kept in the page's memory only, never sent: the page may show
 // one again anywhere (a confirmation, a dialog's title, a table row), where no attribute's name says it is a value.
-// Each is kept lower-cased with its spaces collapsed, with whether it is a password.
+// Each is kept as it is looked for (`looseKey` in `src/fold.ts`), with whether it is a password.
 const typedValues = new Map<string, boolean>();
 // Which of them the text read now hides: none outside `hidingRepeats`.
 let hiding: "none" | "passwords" | "all" = "none";
-let pattern: { readonly key: string; readonly regex: RegExp | null } = { key: "", regex: null };
+// How many times `typedValues` changed, to work out again which of them are hidden.
+let remembered = 0;
+let hidden: { readonly key: string; readonly values: readonly string[] } = { key: "", values: [] };
 // One reading of the page by `hidingRepeats`, during which the page does not change: what is worked out of it may be kept
 // for that reading (`src/choice.ts`).
 let reading: object | null = null;
-
-// Characters that draw nothing: an editor's fillers (U+200B, CKEditor's U+2060, U+FEFF), joiners, marks of direction.
-// A value is kept without them, and matched with any of them between its characters, so that the text typed in an
-// editor that held one is found where the page shows it without, and the other way round.
-const INVISIBLE = /\p{Cf}/gu;
-
-const normal = (text: string): string =>
-  text.replaceAll(INVISIBLE, "").replaceAll(/\s+/gu, " ").trim();
-
-const escapedChar = (char: string): string => char.replace(/[$()*+.?[\\\]^{|}]/u, String.raw`\$&`);
-
-const spread = (word: string): string => Array.from(word, escapedChar).join(String.raw`\p{Cf}*`);
-
-/** The source of a pattern that finds `value` in the page's text as it is, with invisible characters anywhere in it. */
-export function exactSource(value: string): string {
-  return spread(value.replaceAll(INVISIBLE, ""));
-}
-
-/**
- * The source of a pattern that finds `value` in the page's text whatever its spacing, with invisible characters
- * (`INVISIBLE`) anywhere in it; its case is the flags' work.
- */
-export function looseSource(value: string): string {
-  return normal(value)
-    .split(" ")
-    .map((word) => spread(word))
-    .join(String.raw`[\s\p{Cf}]+`);
-}
 
 /**
  * Keeps `value` to mask where the page shows it again, from `REPEAT_FLOOR` characters on: a password whatever the mask
  * option, any other value with it (`hidingRepeats`).
  */
 export function rememberValue(value: string, password: boolean): void {
-  const key = normal(value).toLowerCase();
-  if (Array.from(key).length >= REPEAT_FLOOR) {
-    typedValues.set(key, (typedValues.get(key) ?? false) || password);
+  const key = looseKey(value);
+  if (key !== "" && typedLength(value) >= REPEAT_FLOOR) {
+    const secret = (typedValues.get(key) ?? false) || password;
+    if (typedValues.get(key) !== secret) {
+      typedValues.set(key, secret);
+      remembered += 1;
+    }
   }
 }
 
-/** The values remembered (`rememberValue`), lower-cased with their spaces collapsed, with whether each is a password. */
+/** The values remembered (`rememberValue`), as they are looked for (`looseKey`), with whether each is a password. */
 export function rememberedValues(): ReadonlyMap<string, boolean> {
   return typedValues;
 }
@@ -305,26 +272,38 @@ export function currentReading(): object | null {
   return reading;
 }
 
-function hiddenNow(): RegExp | null {
-  const values = [...typedValues]
-    .filter(([, password]) => hiding === "all" || (hiding === "passwords" && password))
-    .map(([value]) => value)
-    .toSorted((left, right) => right.length - left.length);
-  const key = `${hiding}\u0000${values.join("\u0000")}`;
-  if (pattern.key !== key) {
-    const alternatives = values.map((value) => looseSource(value));
-    pattern = {
+function hiddenNow(): readonly string[] {
+  if (hiding === "none") {
+    return [];
+  }
+  const key = `${hiding}\u0000${String(remembered)}`;
+  if (hidden.key !== key) {
+    hidden = {
       key,
-      regex: values.length === 0 ? null : new RegExp(alternatives.join("|"), "giu"),
+      values: [...typedValues]
+        .filter(([, password]) => hiding === "all" || password)
+        .map(([value]) => value),
     };
   }
-  return pattern.regex;
+  return hidden.values;
 }
 
-/** `text` with each remembered value that `hidingRepeats` hides now masked, whatever its case and spacing. */
+/**
+ * `text` with each remembered value that `hidingRepeats` hides now masked, whatever its case, spacing, accents and
+ * Unicode form (`loosened` in `src/fold.ts`).
+ */
 export function withoutRepeats(text: string): string {
-  const regex = hiding === "none" ? null : hiddenNow();
-  return regex === null ? text : text.replace(regex, MASK);
+  const values = hiddenNow();
+  if (values.length === 0) {
+    return text;
+  }
+  let shown = "";
+  let last = 0;
+  for (const [start, end] of rangesOf(loosened(text), values)) {
+    shown += `${text.slice(last, start)}${MASK}`;
+    last = end;
+  }
+  return `${shown}${text.slice(last)}`;
 }
 
 /** Whether `text` shows a value that `hidingRepeats` hides now. */
@@ -338,7 +317,7 @@ export function showsRepeat(text: string): boolean {
  * smallest element holding it.
  */
 export function maskRepeats(root: Element): void {
-  if (hiding === "none" || hiddenNow() === null) {
+  if (hiddenNow().length === 0) {
     return;
   }
   const elements = [root, ...root.querySelectorAll("*")];
@@ -350,7 +329,7 @@ export function maskRepeats(root: Element): void {
     }
   }
   for (const element of elements.toReversed()) {
-    if (showsRepeat(normal(element.textContent))) {
+    if (showsRepeat(element.textContent)) {
       maskTextNodes(element);
     }
   }

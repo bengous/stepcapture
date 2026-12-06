@@ -20,6 +20,7 @@ import {
   isPasswordField,
   isValueText,
   MASK,
+  describesChoice,
   maskRepeats,
   maskTypedText,
   passwordHolders,
@@ -270,6 +271,12 @@ export function cleanedHtml(element: Element, marked: Element | null, maskValues
   }
   if (maskValues) {
     maskTypedText(copy, valueTextAround(element) !== null);
+    // What labels or describes an option outside it names that option, as its text does.
+    for (const [twin, node] of originals) {
+      if (describesChoice(node)) {
+        maskTypedText(twin, true);
+      }
+    }
   }
   maskRepeats(copy);
   return copy.outerHTML.replaceAll(/>\s+</gu, "><").replaceAll(/\s{2,}/gu, " ");
