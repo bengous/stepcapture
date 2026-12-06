@@ -2,7 +2,7 @@
 // patterns its components write (angular/components `src/material`: tabs, dialog, form field, select, radio, checkbox,
 // menu, selection list, table), driven by a little script in place of Angular. Overlays go where the CDK puts them in the
 // releases that keep a `.cdk-overlay-container` at the end of `body`; the "Statut" select shows the newer placement,
-// the panel inserted after the select's trigger as a popover.
+// the panel inserted after the select's trigger as a popover. The "Priorité" select is built as MUI builds its own.
 
 const STYLE = `<style>
 body { font: 15px/1.5 system-ui, sans-serif; margin: 0; background: #f4f6f8; color: #1d2733 }
@@ -207,7 +207,7 @@ document.querySelectorAll('.people mat-select').forEach((one) => wireSelect(one,
 // as `ng-reflect-model`, its value cut to 30 characters, on the field and on the host of a component that wraps a field,
 // as a development build of an Angular Material form writes them. A button shows the password and another the PIN, as
 // a Material sign-in form does by binding the field's type; radio buttons state their values; a remark is typed in an
-// editable element.
+// editable element. Once signed in, a dialog says the user name again, in its title and in a table.
 export const SIGN_IN = `<!doctype html><html lang="fr"><head><title>Connexion</title>${STYLE}</head><body>
 <header>Gestion des dossiers · Connexion</header>
 <main><div class="card"><h6>Connexion</h6><form novalidate class="ng-untouched ng-pristine ng-valid">
@@ -240,9 +240,45 @@ for (const button of document.querySelectorAll('[data-shows]')) {
 document.querySelector('form').addEventListener('submit', (event) => {
   event.preventDefault();
   document.querySelector('#state').textContent = 'Connecté';
+  const user = document.querySelector('#mat-input-0').value;
+  const welcome = document.createElement('div');
+  welcome.className = 'card';
+  welcome.setAttribute('role', 'dialog');
+  welcome.setAttribute('aria-labelledby', 'welcome-title');
+  welcome.innerHTML = '<h2 id="welcome-title"></h2><table><tr><td>Utilisateur</td><td class="user"></td></tr></table><button type="button" class="ok">OK</button>';
+  welcome.querySelector('h2').textContent = 'Bienvenue ' + user;
+  welcome.querySelector('.user').textContent = user;
+  welcome.querySelector('.ok').addEventListener('click', () => welcome.remove());
+  document.querySelector('main').append(welcome);
 });
 </script>
 </body></html>`;
+
+// A select as MUI renders it (mui/material-ui `packages/mui-material/src/Select`): it opens on the press, and puts an
+// invisible backdrop over the page before the release, so that the browser sends the click to `body`; its options say
+// their value in `data-value`, and React writes the chosen one in the `value` of a hidden input.
+const MUI_SELECT = `<div class="MuiFormControl-root"><label id="prio-label" class="MuiFormLabel-root MuiInputLabel-root">Priorité</label><div class="MuiInputBase-root"><div tabindex="0" role="combobox" aria-expanded="false" aria-haspopup="listbox" aria-labelledby="prio-label" id="prio" class="MuiSelect-select mat-mdc-select"><span class="notranslate" aria-hidden="true">\u200B</span></div><input aria-hidden="true" tabindex="-1" class="MuiSelect-nativeInput" value="" style="position:absolute;opacity:0;pointer-events:none;width:1px"></div></div>
+<script>
+document.querySelector('#prio').addEventListener('mousedown', (event) => {
+  const trigger = event.currentTarget;
+  const box = trigger.getBoundingClientRect();
+  const menu = document.createElement('div');
+  menu.setAttribute('role', 'presentation');
+  menu.className = 'MuiPopover-root MuiMenu-root MuiModal-root';
+  menu.innerHTML = '<div class="MuiBackdrop-root MuiBackdrop-invisible" aria-hidden="true" style="position:fixed;inset:0;z-index:1200"></div><div class="MuiPaper-root mat-mdc-select-panel" style="position:fixed;z-index:1300;left:' + box.left + 'px;top:' + (box.bottom + 160 < innerHeight ? box.bottom + 40 : Math.max(0, box.top - 160)) + 'px"><ul role="listbox" tabindex="-1" aria-labelledby="prio-label" id="prio-list"><li role="option" tabindex="-1" aria-selected="false" data-value="basse" class="MuiMenuItem-root mat-mdc-option">Basse</li><li role="option" tabindex="-1" aria-selected="false" data-value="haute" class="MuiMenuItem-root mat-mdc-option">Haute</li><li role="option" tabindex="-1" aria-selected="false" data-value="urgente" class="MuiMenuItem-root mat-mdc-option">Urgente</li></ul></div>';
+  document.body.append(menu);
+  trigger.setAttribute('aria-expanded', 'true');
+  trigger.setAttribute('aria-controls', 'prio-list');
+  const close = () => { menu.remove(); trigger.setAttribute('aria-expanded', 'false'); trigger.removeAttribute('aria-controls'); };
+  menu.querySelector('.MuiBackdrop-root').addEventListener('click', close);
+  menu.querySelector('ul').addEventListener('click', (picked) => {
+    const option = picked.target.closest('[role=option]');
+    trigger.querySelector('span').textContent = option.textContent;
+    trigger.parentElement.querySelector('input').setAttribute('value', option.dataset.value);
+    close();
+  });
+});
+</script>`;
 
 export const DOSSIER = `<!doctype html><html lang="fr"><head><title>Dossier</title>${STYLE}</head><body>
 <header>Gestion des dossiers · Dossier 2024-118</header>
@@ -259,6 +295,7 @@ export const DOSSIER = `<!doctype html><html lang="fr"><head><title>Dossier</tit
     <button type="button" id="actions" class="mat-mdc-menu-trigger mdc-button" aria-haspopup="menu" aria-expanded="false">Actions</button>
     <button type="button" id="new">Nouveau dossier</button> <span id="state" role="status"></span></div>
   <div class="card people"><h6>Intervenants</h6>${PEOPLE}</div>
+  <div class="card"><h6>Priorité</h6>${MUI_SELECT}</div>
 </main>
 ${SCRIPT}
 </body></html>`;

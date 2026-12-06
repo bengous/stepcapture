@@ -5,7 +5,14 @@ import { cardSavedNotice } from "./card-saved.ts";
 import { copyCard, failed } from "./copy-card.ts";
 import { descriptionOf } from "./describe.ts";
 import { targetOf } from "./element.ts";
-import { isPasswordField, rememberPassword } from "./mask.ts";
+import {
+  hidingRepeats,
+  isChoice,
+  isPasswordField,
+  rememberPassword,
+  rememberValue,
+  withoutRepeats,
+} from "./mask.ts";
 import type { PageMessage } from "./messages.ts";
 import { hideNotice, showNotice } from "./notice.ts";
 import { currentPointing, pointingNow, startPointing, stopPointing } from "./pointing.ts";
@@ -46,6 +53,8 @@ const UNTYPED_INPUTS: ReadonlySet<string> = new Set([
   "hidden",
 ]);
 const SUBMIT_AFTER_CLICK_MS = 1000;
+// A press and the click that ends it, at most this far apart, are one gesture.
+const PRESS_MS = 3000;
 
 let recording = false;
 let maskValues = false;
@@ -58,6 +67,7 @@ let lastFill: { readonly element: Element | null; readonly value: string } = {
   element: null,
   value: "",
 };
+let pressed: { readonly element: Element; readonly at: number } | null = null;
 
 function count(xpath: string): number {
   try {
@@ -75,6 +85,47 @@ function isTyped(element: Element): boolean {
   );
 }
 
+/** The option `element` is or sits in, of a select built from other elements; `null` for none. */
+function choiceOf(element: Element): Element | null {
+  for (let current: Element | null = element; current !== null; current = current.parentElement) {
+    if (isChoice(current)) {
+      return current;
+    }
+  }
+  return null;
+}
+
+/**
+ * Keeps in this page's memory the value the step masks, so that it is masked where the page shows it again: a typed
+ * value, a native select's chosen options, a choice in a select built from other elements; a password always.
+ */
+function remember(kind: ElementStepKind, element: Element): void {
+  if (
+    kind === "fill" &&
+    (element instanceof HTMLInputElement || element instanceof HTMLTextAreaElement)
+  ) {
+    const password = isPasswordField(element);
+    if (maskValues || password) {
+      rememberValue(element.value, password);
+    }
+    return;
+  }
+  if (!maskValues) {
+    return;
+  }
+  if (kind === "select" && element instanceof HTMLSelectElement) {
+    for (const option of element.selectedOptions) {
+      rememberValue(option.text, false);
+    }
+    return;
+  }
+  const choice = choiceOf(element);
+  if (choice !== null) {
+    rememberValue(choice.textContent, false);
+    rememberValue(choice.getAttribute("aria-label") ?? "", false);
+  }
+}
+
 function emit(kind: ElementStepKind, element: Element, note: string): void {
   hideNotice();
   if (
@@ -83,12 +134,13 @@ function emit(kind: ElementStepKind, element: Element, note: string): void {
   ) {
     lastFill = { element, value: element.value };
   }
+  remember(kind, element);
   ask({
     type: "step",
     step: {
       kind,
       url: location.href,
-      title: document.title,
+      title: hidingRepeats(maskValues, () => withoutRepeats(document.title)),
       frameUrl: globalThis.window === globalThis.top ? null : location.href,
       target: targetOf(element, count, maskValues),
       note,
@@ -135,8 +187,36 @@ function isField(element: Element): boolean {
   return element instanceof HTMLInputElement && FIELD_TYPES.has(element.type);
 }
 
-function onClick(event: MouseEvent): void {
+function onPointerDown(event: PointerEvent): void {
+  const element = elementOf(event.composedPath()[0] ?? event.target);
+  pressed = element === null ? null : { element, at: Date.now() };
+}
+
+/**
+ * The element the tester clicked: the one they pressed, when the click went to an element around it. A browser sends
+ * the click to the nearest element holding both the press and the release, and a select that opens on the press (MUI's)
+ * puts a backdrop under the pointer before the release: the click would go to `body`, which says nothing.
+ */
+function clickedOf(event: MouseEvent): Element | null {
   const clicked = elementOf(event.composedPath()[0] ?? event.target);
+  const press = pressed;
+  pressed = null;
+  if (
+    clicked === null ||
+    press === null ||
+    event.detail === 0 ||
+    Date.now() - press.at > PRESS_MS ||
+    press.element === clicked ||
+    !press.element.isConnected ||
+    !clicked.contains(press.element)
+  ) {
+    return clicked;
+  }
+  return press.element;
+}
+
+function onClick(event: MouseEvent): void {
+  const clicked = clickedOf(event);
   const element = clicked?.closest(INTERACTIVE) ?? clicked;
   if (!recording || pointingNow(event) || element === null || !event.isTrusted) {
     return;
@@ -210,6 +290,7 @@ passwordsShown.observe(document, {
   attributeOldValue: true,
 });
 
+globalThis.addEventListener("pointerdown", onPointerDown, true);
 globalThis.addEventListener("click", onClick, true);
 globalThis.addEventListener("change", onChange, true);
 globalThis.addEventListener("input", onInput, true);

@@ -260,6 +260,26 @@ describe("sessionMarkdown", () => {
     );
   });
 
+  test("titles a box left unticked uncheck, its kind check still", () => {
+    const [, fill] = SESSION.steps;
+    if (fill === undefined || fill.kind === "navigate") {
+      throw new Error("The fixture lost its fill step.");
+    }
+    const box = (checked: boolean): Session["steps"][number] => ({
+      ...fill,
+      kind: "check",
+      target: {
+        ...fill.target,
+        description: { ...fill.target.description, role: "checkbox", name: "Actif" },
+        state: { ...fill.target.state, value: null, checked },
+      },
+    });
+    const boxes = sessionMarkdown({ ...SESSION, steps: [box(false), box(true)] }, [null, null]);
+    expect(boxes).toContain('## Step 1: uncheck checkbox "Actif"');
+    expect(boxes).toContain("- checked: false");
+    expect(boxes).toContain('## Step 2: check checkbox "Actif"');
+  });
+
   test("shows a navigation by its path", () => {
     expect(markdown).toContain("## Step 1: navigate to /pim/add?x=1");
   });

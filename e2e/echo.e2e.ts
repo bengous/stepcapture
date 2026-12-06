@@ -144,6 +144,7 @@ async function record(maskValues: boolean, pinShownFirst = false): Promise<void>
   const card = await cardOfPassword(app);
   await app.getByRole("button", { name: "Se connecter" }).click();
   await app.getByText("Connecté").waitFor();
+  await app.getByRole("dialog").getByRole("button", { name: "OK" }).click();
   await settled();
 
   check(
@@ -195,7 +196,7 @@ async function record(maskValues: boolean, pinShownFirst = false): Promise<void>
     `${how}: the three fields, the password typed again once shown, the radio button and each click were recorded`,
     steps.filter(({ kind }) => kind === "fill").length === 4 &&
       steps.filter(({ kind }) => kind === "check").length === 1 &&
-      steps.filter(({ kind }) => kind === "click").length === (pinShownFirst ? 3 : 2),
+      steps.filter(({ kind }) => kind === "click").length === (pinShownFirst ? 4 : 3),
     JSON.stringify(steps.map(({ kind }) => kind)),
   );
   const xpaths = steps.flatMap(({ target }) => target?.xpaths.map(({ xpath }) => xpath) ?? []);
@@ -204,6 +205,21 @@ async function record(maskValues: boolean, pinShownFirst = false): Promise<void>
     xpaths.length > 0 &&
       xpaths.every((xpath) => SECRETS.every((secret) => !xpath.includes(secret))),
     xpaths.join("\n"),
+  );
+  check(
+    `${how}: the dialog that says the user name again is named ${maskValues ? "with it masked" : "with it"}, and its OK button still found`,
+    markdown.includes(
+      `## Step ${String(steps.length)}: click button "OK"\n\n- page: /sign-in · "Connexion"\n- target: role button · name "OK" · under "Bienvenue ${maskValues ? "••••" : USER}"\n- tag: \`<button type="button" class="ok">\`\n- in dialog "Bienvenue ${maskValues ? "••••" : USER}"\n`,
+    ),
+    markdown.slice(markdown.lastIndexOf("## Step")),
+  );
+  const okXPaths = steps.at(-1)?.target?.xpaths.map(({ xpath }) => xpath) ?? [];
+  check(
+    `${how}: the OK button keeps a locator, ${maskValues ? "none built on the user name" : "the dialog's title among them"}`,
+    okXPaths.length > 0 &&
+      okXPaths.some((xpath) => xpath.includes("Bienvenue")) === !maskValues &&
+      (!maskValues || okXPaths.every((xpath) => !xpath.includes(USER))),
+    okXPaths.join("\n"),
   );
   const masked = (markdown.match(/ng-reflect-model="••••"/gu) ?? []).length;
   check(
