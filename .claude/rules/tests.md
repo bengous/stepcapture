@@ -1,6 +1,8 @@
 ---
 paths:
+  - ".github/**"
   - "e2e/**"
+  - "scripts/e2e.ts"
   - "src/**/*.test.ts"
   - "src/xpath/locate.ts"
   - "src/xpath/locators.ts"
@@ -15,7 +17,8 @@ paths:
 - A Playwright connection (`launchPersistentContext`, `connectOverCDP`) takes over the browser's download behavior: files get random names or never complete. Read an export from a browser no Playwright client has touched, or from the test profile.
 - A sign-in with a password known to have leaked (saucedemo's `secret_sauce`) opens Chromium's "change your password" dialog, depending on whether Google's check answers: in a headless browser no one closes it, and it takes every click and key from the page, which then hears nothing, nor does the recorder. `launch` in `e2e/kit.ts` turns that check off in the profile it writes (`password_manager_leak_detection`); a profile of your own must too. `bun run verify:site` holds it.
 - The kit gives the browsers it launches a UTF-8 locale when the process has none (`utf8Locale` in `e2e/kit.ts`): under a container's `POSIX`, Chromium writes a download whose name is not ASCII under another name.
-- A new `*.e2e.ts` runs in `bun run check` only once `test:e2e` in `package.json` names it.
+- `scripts/e2e.ts` runs every `e2e/*.e2e.ts`, six at a time, each in its own process, the longest first (`SECONDS` there); a new file needs no listing. The files mostly wait on their pages (CPU stays under a fifth of four processors), so six at a time take the time of the longest, not the sum: a file never shares a port, a profile or a downloads folder with another (the kit gives each launch its own). A file past a minute and a half splits itself into parts by an argument, as `shot-widgets` does (`PARTS` there).
+- `copy-element` counts the notice's colour, `#1d2733`, in a screenshot to tell whether the notice shows: the kit's pages write their text in that same colour (`STYLE` in `e2e/kit.ts`).
 
 ## The live check
 
@@ -23,3 +26,10 @@ paths:
 - Where `agentws` is installed the seat is the agentws session (`--ozone-platform=wayland`, `agentws key`, `type`, `move`, `click`, the clipboard read with `wl-paste`); elsewhere it is a virtual X screen (`e2e/x-seat.ts`): `Xvfb` with no window manager, keys and pointer through the XTEST extension, the clipboard through the X selection, called with `bun:ffi` so that nothing is installed. `--seat agentws|x` chooses.
 - The page's `prompt()` closes on a native click under the agentws Wayland session: `e2e/live-check.ts` answers it through Playwright's `dialog` event on both seats, and a video of the run says so.
 - `bun run verify:site` records on two third-party pages with the extension loaded and says whether the session can (`e2e/site-check.ts`). It is the example to copy for another page: a file anywhere, the scratchpad included, that imports `record` from the checkout's `e2e/site.ts` by its absolute path and is run with `bun FILE.ts` after `bun run build`, since it loads `dist/`; `e2e/site.ts` says what the scenario is handed and what the folder it fills holds.
+
+## The CI
+
+- `.github/workflows/check.yml`, on every pull request and every push to `main`, three jobs on `ubuntu-24.04`: `check:fast` and the build (under a minute), the headless flow (about three minutes with the browser's install), `verify:live` on the X seat (about a minute). `bsdtar`, `Xvfb` and the pinned Playwright's Chromium are installed there by the workflow; nothing needs a secret.
+- Read a branch's status from a cloud session with `gh api repos/bengous/stepcapture/commits/SHA/check-runs` (name, `conclusion`), and a failed job's output with `gh api repos/bengous/stepcapture/actions/jobs/JOB_ID/logs`, `JOB_ID` being the check run's `id`; `actions/permissions` and the workflow settings are refused by the session's proxy.
+- What a green status proves: the code types, lints and is formatted, the unit tests pass, the build refuses no network call, every headless check and the fifteen live checks pass, on that commit. What it does not: a recording on a third-party page (`.github/workflows/sites.yml` runs `verify:site` on Mondays, apart from pull requests, since those pages change without notice), that a new check goes red without its fix, how the export reads, and anything in the user's browser. Those stay the verifier's, as the `verify-stepcapture` skill says.
+- A check that fails on the CI and passes in a session is not retried until green: its output goes into an issue (#37 is the live check's frame, #53 was the 100-step export's wait).

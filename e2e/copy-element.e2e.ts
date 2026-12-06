@@ -173,6 +173,8 @@ interface Pixels {
   readonly notice: number;
   readonly outline: number;
   readonly highlight: number;
+  /** Where the first pixels of the notice's colour are, `x,y`, for the report of a failure. */
+  readonly noticeAt: readonly string[];
 }
 
 /** An image's size, and how many of its pixels have the notice's colour and the outline's. */
@@ -196,10 +198,18 @@ function pixelsOf(dataUrl: string | null): Promise<Pixels | null> {
       const near = (at: number, rgb: readonly number[]): boolean =>
         rgb.every((value, offset) => Math.abs((data[at + offset] ?? 0) - value) < 6);
       let noticeCount = 0;
+      const noticeAt: string[] = [];
       let outlineCount = 0;
       let highlightCount = 0;
       for (let at = 0; at < data.length; at += 4) {
-        noticeCount += near(at, notice) ? 1 : 0;
+        if (near(at, notice)) {
+          noticeCount += 1;
+          if (noticeAt.length < 8) {
+            noticeAt.push(
+              `${String((at / 4) % bitmap.width)},${String(Math.floor(at / 4 / bitmap.width))}`,
+            );
+          }
+        }
         outlineCount += near(at, outline) ? 1 : 0;
         highlightCount += near(at, highlight) ? 1 : 0;
       }
@@ -207,6 +217,7 @@ function pixelsOf(dataUrl: string | null): Promise<Pixels | null> {
         width: bitmap.width,
         height: bitmap.height,
         notice: noticeCount,
+        noticeAt,
         outline: outlineCount,
         highlight: highlightCount,
       };

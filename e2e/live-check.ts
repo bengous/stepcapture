@@ -97,8 +97,24 @@ async function pageOrigin(): Promise<Point> {
   return { x: 960 - x, y: 540 - y };
 }
 
+/** Where the page stood when an element was not found: its address, its focus, its frames (issue #37). */
+async function whereThePageIs(): Promise<string> {
+  const focus = await page
+    .evaluate(() => {
+      const active = document.activeElement;
+      return active === null ? "none" : `${active.tagName.toLowerCase()}#${active.id}`;
+    })
+    .catch((error: unknown) => `unreadable (${String(error)})`);
+  const frames = page.frames().map((frame) => frame.url() || "(no address)");
+  return `page ${page.url()}, focus ${focus}, frames ${frames.join(" ")}`;
+}
+
 async function clickOn(corner: Point, locator: Locator): Promise<void> {
-  const box = await locator.boundingBox();
+  const box = await locator.boundingBox({ timeout: 15_000 }).catch(async (error: unknown) => {
+    throw new Error(`${String(locator)} was not found: ${await whereThePageIs()}`, {
+      cause: error,
+    });
+  });
   if (box === null) {
     throw new Error(`${String(locator)} is not on screen.`);
   }
