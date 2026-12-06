@@ -106,4 +106,32 @@ export const mutations: readonly Mutation[] = [
     to: "exact: bySecret(values, (value) => value, MIN_REPEAT),",
     checks: [PROPERTIES, UNITS],
   },
+  {
+    name: "the floor raised from 4 to 5 characters",
+    file: "src/mask/mask.ts",
+    from: "export const REPEAT_FLOOR = 4;",
+    to: "export const REPEAT_FLOOR = 5;",
+    checks: [PROPERTIES, UNITS],
+  },
+  {
+    name: "a value found once only in a text that repeats it",
+    file: "src/mask/fold.ts",
+    from: "at = fold.text.indexOf(key, at + key.length)",
+    to: "at = -1",
+    checks: [PROPERTIES, UNITS],
+  },
+  {
+    name: "a password field's echoes not masked without the mask option",
+    file: "src/mask/choice.ts",
+    from: 'if (isEcho(name) && (secret || (maskValues && (name !== "value" || typedValue)))) {',
+    to: 'if (isEcho(name) && maskValues && (name !== "value" || typedValue)) {',
+    checks: [PROPERTIES, UNITS],
+  },
+  {
+    name: "without the mask option, an attribute's remembered password left as it is",
+    file: "src/mask/choice.ts",
+    from: "      return withoutRepeats(value);",
+    to: "      return value;",
+    checks: [PROPERTIES, UNITS],
+  },
 ];

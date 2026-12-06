@@ -12,9 +12,13 @@ import { Window } from "happy-dom";
 import { soughtOf } from "../screenshots/repeats.ts";
 import { exactKey, folded, loosened, looseKey, rangesOf, typedLength } from "./fold.ts";
 import * as shared from "./mask.ts";
-import { MASK, REPEAT_FLOOR } from "./mask.ts";
+import { MASK } from "./mask.ts";
 
 type MaskModule = typeof import("./mask.ts");
+
+// The floor the documentation promises: a value is masked where the page repeats it "from 4 characters on, counted as
+// typed". Written here, not read from the code under test, so that a floor changed in the code turns these rules red.
+const FLOOR = 4;
 
 const window = new Window();
 
@@ -130,11 +134,11 @@ function someScripts(random: Random, from: readonly Script[] = ALL_SCRIPTS): Scr
   return Array.from({ length: between(random, 1, 3) }, () => pick(random, from));
 }
 
-/** A value a tester may type, long enough to be remembered (`REPEAT_FLOOR`, counted as typed). */
+/** A value a tester may type, long enough to be remembered (`FLOOR`, counted as typed). */
 function typedValue(random: Random, scripts: readonly Script[] = someScripts(random)): string {
   for (;;) {
     const value = sentence(random, scripts, between(random, 1, 3), 10);
-    if (typedLength(value) >= REPEAT_FLOOR) {
+    if (typedLength(value) >= FLOOR) {
       return value;
     }
   }
@@ -273,11 +277,11 @@ async function freshMask(): Promise<MaskModule> {
 }
 
 // ---------------------------------------------------------------------------------------------------------------------
-// What the README says a remembered value is matched whatever: its case, its spacing, the characters that draw
+// What `docs/masking.md` says a remembered value is matched whatever: its case, its spacing, the characters that draw
 // nothing, its accents, the Unicode form of its letters, a Hebrew word's points, an Arabic word's vowel marks. Each is
 // a way the page may write the value back.
 
-// The accents, Hebrew points and Arabic vowel marks a page may leave out (README, "Values the page shows again"), by
+// The accents, Hebrew points and Arabic vowel marks a page may leave out (`docs/masking.md`, "Values the page shows again"), by
 // code point: the linter refuses a pattern of marks that combine.
 const ACCENTS: ReadonlyArray<readonly [number, number]> = [
   [0x03_00, 0x03_6f],
@@ -398,8 +402,16 @@ function limitOf(value: string, variants: readonly Variant[]): string | null {
   }
   // The fold takes each character apart, as typed: two marks of one letter typed out of their canonical order (a Thai
   // tone mark before a vowel sign below, a virama before a nukta) are not found where the page normalises them.
+  // Only a mark the fold keeps can be found out of order: an accent, a point or a vowel mark it drops leaves nothing.
   const asTyped = Array.from(value, (char) => char.normalize("NFKD")).join("");
-  if (variants.some((variant) => NORMALIZING.has(variant)) && asTyped !== value.normalize("NFKD")) {
+  const keptMark = Array.from(value.normalize("NFKD")).some(
+    (char) => /^\p{M}$/u.test(char) && !isMarkOf(char, [...ACCENTS, ...POINTS]),
+  );
+  if (
+    keptMark &&
+    variants.some((variant) => NORMALIZING.has(variant)) &&
+    asTyped !== value.normalize("NFKD")
+  ) {
     return "marks typed out of their canonical order (issue #80)";
   }
   return null;
@@ -409,10 +421,31 @@ function limitOf(value: string, variants: readonly Variant[]): string | null {
 const OPEN = "⟦";
 const CLOSE = "⟧";
 
-/** What of the text between `OPEN` and `CLOSE` the mask left, but for its `MASK`s and what draws nothing once folded. */
+/**
+ * What of each text between `OPEN` and `CLOSE` the mask left, but for its `MASK`s and what draws nothing once folded;
+ * the whole text when a pair is broken.
+ */
 function readableBetween(out: string): string {
-  const inside = out.slice(out.indexOf(OPEN) + OPEN.length, out.lastIndexOf(CLOSE));
-  return loosened(inside.replaceAll(MASK, "")).text.trim();
+  return out
+    .split(OPEN)
+    .slice(1)
+    .map((part) => {
+      const end = part.indexOf(CLOSE);
+      return end === -1 ? part : loosened(part.slice(0, end).replaceAll(MASK, "")).text.trim();
+    })
+    .join("");
+}
+
+/**
+ * The page's text around the value written back, once or twice (a confirmation that names it in its title and its
+ * body), each time with a draw of its own of the ways it is written back.
+ */
+function pageAround(input: Leak, value: string): { readonly text: string; readonly shown: string } {
+  const once = writtenBack(seeded(input.seed), value, input.variants);
+  const twice = input.twice
+    ? `${input.middle}${OPEN}${writtenBack(seeded(input.seed + 1), value, input.variants)}${CLOSE}`
+    : "";
+  return { text: `${input.before}${OPEN}${once}${CLOSE}${twice}${input.after}`, shown: once };
 }
 
 interface Leak {
@@ -421,6 +454,8 @@ interface Leak {
   readonly variants: readonly Variant[];
   readonly before: string;
   readonly after: string;
+  readonly twice: boolean;
+  readonly middle: string;
   readonly maskAll: boolean;
   readonly seed: number;
 }
@@ -433,6 +468,8 @@ function leakCase(random: Random): Leak {
     variants: someVariants(random),
     before: sentence(random, someScripts(random), between(random, 0, 3)),
     after: sentence(random, someScripts(random), between(random, 0, 3)),
+    twice: random() < 0.4,
+    middle: sentence(random, someScripts(random), between(random, 0, 2)),
     maskAll: random() < 0.7,
     seed: between(random, 0, 1_000_000),
   };
@@ -443,7 +480,7 @@ async function leakOf(input: Leak): Promise<Outcome> {
   const [value] = input.values;
   if (
     value === undefined ||
-    typedLength(value) < REPEAT_FLOOR ||
+    typedLength(value) < FLOOR ||
     !(input.maskAll || input.passwords[0] === true)
   ) {
     return null;
@@ -455,8 +492,7 @@ async function leakOf(input: Leak): Promise<Outcome> {
   input.values.forEach((one, at) => {
     mask.rememberValue(one, input.passwords[at] ?? false);
   });
-  const shownAgain = writtenBack(seeded(input.seed), value, input.variants);
-  const text = `${input.before}${OPEN}${shownAgain}${CLOSE}${input.after}`;
+  const { text, shown: shownAgain } = pageAround(input, value);
   const out = mask.hidingRepeats(input.maskAll, () => mask.withoutRepeats(text));
   const left = readableBetween(out);
   return left === ""
@@ -498,6 +534,24 @@ function chosenOption(): Element {
   return option as unknown as Element;
 }
 
+// The elements an attribute is read on: plain ones, a field the tester types in, a password field, and a component's
+// element that holds a password field, whose echoes are the password's.
+const TAGS = ["div", "span", "img", "input", "hidden", "password", "holder"] as const;
+type Tag = (typeof TAGS)[number];
+
+function elementOf(tag: Tag): Element {
+  const element = window.document.createElement(
+    tag === "hidden" || tag === "password" ? "input" : tag === "holder" ? "div" : tag,
+  );
+  if (tag === "hidden" || tag === "password") {
+    element.setAttribute("type", tag);
+  }
+  if (tag === "holder") {
+    element.innerHTML = '<input type="password">';
+  }
+  return element as unknown as Element;
+}
+
 const BYTE_ORDER_MARK = String.fromCodePoint(0xfe_ff);
 
 /**
@@ -515,7 +569,7 @@ function attributeLimit(
 }
 
 describe("no leak", () => {
-  test("a remembered value the page writes back in any of the forms the README names is masked, around any text", async () => {
+  test("a remembered value the page writes back in any of the forms the documentation names is masked, around any text", async () => {
     await holds("no leak in the text", 800, leakCase, leakOf);
   });
 
@@ -531,11 +585,7 @@ describe("no leak", () => {
         }
         // A value that is not a password, alone in the page, stays as written.
         const plain = input.values[1];
-        if (
-          plain === undefined ||
-          input.passwords[1] !== false ||
-          typedLength(plain) < REPEAT_FLOOR
-        ) {
+        if (plain === undefined || input.passwords[1] !== false || typedLength(plain) < FLOOR) {
           return null;
         }
         const out = await maskedWith(input.values.slice(1, 2), [false], plain, false);
@@ -550,7 +600,7 @@ describe("no leak", () => {
       300,
       (random) => ({
         ...leakCase(random),
-        tag: pick(random, ["div", "input", "span", "img"]),
+        tag: pick(random, TAGS),
         chosen: random() < 0.5,
         name: pick(random, [
           "title",
@@ -566,26 +616,70 @@ describe("no leak", () => {
       }),
       async (input) => {
         const [value] = input.values;
-        if (value === undefined || typedLength(value) < REPEAT_FLOOR) {
+        if (value === undefined || typedLength(value) < FLOOR) {
           return null;
         }
         const shownAgain = writtenBack(seeded(input.seed), value, input.variants);
-        if (limitOf(value, input.variants) !== null || attributeLimit(input, shownAgain) !== null) {
+        const password = input.passwords[0] === true;
+        if (
+          !(input.maskAll || password) ||
+          limitOf(value, input.variants) !== null ||
+          attributeLimit(input, shownAgain) !== null
+        ) {
           return null;
         }
-        shared.rememberValue(value, false);
+        shared.rememberValue(value, password);
         // A choice of its own, made or not before: what it remembers changes how a class is read (`withoutChosen`).
         const choice = await freshChoice();
         if (input.chosen) {
           choice.rememberChoice(chosenOption() as unknown as Element);
         }
-        const element = window.document.createElement(input.tag);
+        const element = elementOf(input.tag);
         const attribute = `${input.before}${OPEN}${shownAgain}${CLOSE}${input.after}`;
-        const out = shared.hidingRepeats(true, () =>
-          choice.shownEchoes(element as unknown as Element, true)([input.name, attribute]),
+        const out = shared.hidingRepeats(input.maskAll, () =>
+          choice.shownEchoes(element, input.maskAll)([input.name, attribute]),
         );
         const left = out === MASK ? "" : readableBetween(out);
         return left === "" ? null : `${input.name}="${escaped(attribute)}" shows ${escaped(out)}`;
+      },
+    );
+  });
+
+  test("an attribute the page fills from a field's value is masked whole: a password's whatever the option, a typed value's with it", async () => {
+    await holds(
+      "echoes masked whole",
+      400,
+      (random) => ({
+        tag: pick(random, TAGS),
+        name: pick(random, [
+          "value",
+          "ng-reflect-model",
+          "ng-reflect-value",
+          "aria-valuenow",
+          "aria-valuetext",
+        ]),
+        content: sentence(random, someScripts(random), between(random, 1, 3)),
+        maskAll: random() < 0.5,
+      }),
+      async (input) => {
+        if (input.content.trim() === "") {
+          return null;
+        }
+        // `docs/masking.md`: a password's repeats on the field and on every element that holds one, `value` included,
+        // whatever the option; with it, `value` on an input the tester types in, and the other echoes on any element.
+        const secret = input.tag === "password" || input.tag === "holder";
+        const typed = input.tag === "input" || input.tag === "hidden";
+        const masked = secret || (input.maskAll && (input.name !== "value" || typed));
+        if (!masked) {
+          return null;
+        }
+        const choice = await freshChoice();
+        const out = shared.hidingRepeats(input.maskAll, () =>
+          choice.shownEchoes(elementOf(input.tag), input.maskAll)([input.name, input.content]),
+        );
+        return out === MASK
+          ? null
+          : `${input.name}="${escaped(input.content)}" on ${input.tag} shows ${escaped(out)}`;
       },
     );
   });
@@ -601,7 +695,7 @@ describe("no leak", () => {
       }),
       (input) => {
         const [value] = input.values;
-        if (value === undefined || typedLength(value) < REPEAT_FLOOR) {
+        if (value === undefined || typedLength(value) < FLOOR) {
           return null;
         }
         if (limitOf(value, input.variants) !== null) {
@@ -647,14 +741,13 @@ describe("no leak", () => {
         const [value] = input.values;
         if (
           value === undefined ||
-          typedLength(value) < REPEAT_FLOOR ||
+          typedLength(value) < FLOOR ||
           limitOf(value, input.variants) !== null
         ) {
           return null;
         }
         const sought = soughtOf(new Map([[value, false]]), new Map());
-        const shownAgain = writtenBack(seeded(input.seed), value, input.variants);
-        const text = `${input.before}${OPEN}${shownAgain}${CLOSE}${input.after}`;
+        const { text, shown: shownAgain } = pageAround(input, value);
         let out = "";
         let last = 0;
         for (const [start, end] of rangesOf(folded(text), sought.exact.plain)) {
@@ -672,14 +765,14 @@ describe("no leak", () => {
 });
 
 /**
- * Why a value of `REPEAT_FLOOR` characters or more, as typed, may be looked for as a shorter key, as a limit: a
- * vowelled Arabic or pointed Hebrew value masks its bare form (README, "Values the page shows again"); a letter whose
+ * Why a value of `FLOOR` characters or more, as typed, may be looked for as a shorter key, as a limit: a
+ * vowelled Arabic or pointed Hebrew value masks its bare form (`docs/masking.md`, "Values the page shows again"); a letter whose
  * marks NFC cannot join to it (`q\u0303`, Yoruba's `ẹ\u0300`) folds to the letter alone (a defect not fixed yet, `test.failing`
  * below). `null` when nothing excuses it.
  */
 function shortKeyLimit(value: string): string | null {
   if (holdsMark(value, POINTS)) {
-    return "README: a vowelled Arabic or pointed Hebrew value masks its bare form";
+    return "docs/masking.md: a vowelled Arabic or pointed Hebrew value masks its bare form";
   }
   if (holdsMark(value.normalize("NFC"), ACCENTS)) {
     return "marks NFC does not join to their letter, dropped by the fold (issue #66)";
@@ -710,19 +803,19 @@ function nearMiss(random: Random, value: string, scripts: readonly Script[]): st
 }
 
 describe("not more than the value", () => {
-  test("a remembered value is looked for as at least REPEAT_FLOOR characters: a shorter key masks ordinary words", async () => {
+  test("a remembered value is looked for as at least as many characters as the floor: a shorter key masks ordinary words", async () => {
     await holds(
       "no key under the floor",
       800,
       (random) => ({ value: typedValue(random) }),
       async ({ value }) => {
-        if (typedLength(value) < REPEAT_FLOOR || shortKeyLimit(value) !== null) {
+        if (typedLength(value) < FLOOR || shortKeyLimit(value) !== null) {
           return null;
         }
         const mask = await freshMask();
         mask.rememberValue(value, false);
         const short = [...mask.rememberedValues().keys()].find(
-          (key) => Array.from(key).length < REPEAT_FLOOR,
+          (key) => Array.from(key).length < FLOOR,
         );
         return short === undefined
           ? null
@@ -746,7 +839,7 @@ describe("not more than the value", () => {
         };
       },
       async ({ value, before, middle, after }) => {
-        if (typedLength(value) < REPEAT_FLOOR) {
+        if (typedLength(value) < FLOOR) {
           return null;
         }
         const text = `${before}${middle}${after}`;
@@ -904,11 +997,11 @@ describe("no throw, no pattern built from a value, a bounded time", () => {
             input.values.some((value) => {
               const key = looseKey(value).replaceAll(/[^\p{L}\p{N}]/gu, "");
               return (
-                key.length >= REPEAT_FLOOR &&
+                key.length >= FLOOR &&
                 source
                   .replaceAll(/[^\p{L}\p{N}]/gu, "")
                   .toLowerCase()
-                  .includes(key.slice(0, REPEAT_FLOOR))
+                  .includes(key.slice(0, FLOOR))
               );
             }),
           );
@@ -938,9 +1031,7 @@ describe("no throw, no pattern built from a value, a bounded time", () => {
     const started = performance.now();
     const out = mask.hidingRepeats(true, () => mask.withoutRepeats(page));
     const took = performance.now() - started;
-    expect(lines.some((line) => out.includes(line) && typedLength(line) >= REPEAT_FLOOR)).toBe(
-      false,
-    );
+    expect(lines.some((line) => out.includes(line) && typedLength(line) >= FLOOR)).toBe(false);
     expect(took).toBeLessThan(2000);
   });
 });
