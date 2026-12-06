@@ -1,7 +1,8 @@
 // What an element is, for a reader who does not see the page: its role, accessible name and label, the heading it
 // sits under, its opening tag. Ported from pinpoint's overlay/describe.ts; the accessible name is a subset of the W3C
 // computation, its sources taken in the order `nameFrom` lists.
-import { shownContentOf, shownEchoes, withoutRepeats } from "./mask.ts";
+import { isInChoice, shownEchoes } from "./choice.ts";
+import { MASK, shownContentOf, withoutRepeats } from "./mask.ts";
 
 export type Attribute = readonly [name: string, value: string];
 
@@ -341,11 +342,14 @@ function headingOf(element: Element): string {
 export function descriptionOf(element: Element, maskValues: boolean): Description {
   const attributes = shownAttributesOf(element, maskValues);
   const role = roleOf(element.localName, attributes);
+  // What names an option, or an element in one, names the choice: its `alt`, `title`, label as well as its text.
+  const chosen = maskValues && isInChoice(element);
+  const shown = (text: string): string => (chosen && text !== "" ? MASK : text);
   return {
     tag: element.localName,
     role,
-    name: nameFrom(role, sourcesOf(element, role, maskValues)),
-    label: labelOf(element),
+    name: shown(nameFrom(role, sourcesOf(element, role, maskValues))),
+    label: shown(labelOf(element)),
     text: cut(quoted(shownContentOf(element, maskValues)), TEXT_LIMIT),
     heading: headingOf(element),
     openingTag: openingTag(element.localName, attributes),

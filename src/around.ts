@@ -1,3 +1,4 @@
+import { isInChoice } from "./choice.ts";
 // The list item or table row and the dialog around an element, by which `src/locators.ts` scopes a candidate: three
 // identical "Supprimer" buttons are told apart by the text of their list item or row, a "Confirmer" by its dialog's title.
 import { quoted, textOf } from "./describe.ts";
@@ -20,8 +21,11 @@ function explicitRole(element: Element): string | null {
 
 const fits = (text: string): boolean => text !== "" && Array.from(text).length <= TEXT_LIMIT;
 
-/** The longest text of the item outside `element`, in one text node, so that it is a part of the item's own text. */
-function itemAround(item: Element, element: Element): Around | null {
+/**
+ * The longest text of the item outside `element`, in one text node, so that it is a part of the item's own text. With
+ * the mask, never a text of an option: each part of it, a dial code beside a country, says the choice.
+ */
+function itemAround(item: Element, element: Element, maskValues: boolean): Around | null {
   // An item of an editable element, a bullet in a rich text editor, is typed text as a field's value is.
   if (typedTextAround(item) !== null) {
     return null;
@@ -32,8 +36,10 @@ function itemAround(item: Element, element: Element): Around | null {
     const node = walker.currentNode;
     const blocked = node.parentElement?.closest(NOT_ITEM_TEXT) ?? null;
     const text = quoted(node.textContent ?? "");
+    const chosen = maskValues && node.parentElement !== null && isInChoice(node.parentElement);
     if (
       !element.contains(node) &&
+      !chosen &&
       (blocked === null || !item.contains(blocked)) &&
       fits(text) &&
       text.length > best.length
@@ -61,7 +67,7 @@ function dialogAround(dialog: Element): Around | null {
 }
 
 /** The nearest list item or table row holding `element`, then the nearest dialog, each when a text can name it. */
-export function aroundOf(element: Element): readonly Around[] {
+export function aroundOf(element: Element, maskValues: boolean): readonly Around[] {
   let item: Around | null = null;
   let itemSeen = false;
   let current = element.parentElement;
@@ -69,7 +75,7 @@ export function aroundOf(element: Element): readonly Around[] {
     const role = roleAt(current);
     if (!itemSeen && (isItem(current) || role === "row")) {
       itemSeen = true;
-      item = itemAround(current, element);
+      item = itemAround(current, element, maskValues);
     }
     if (role === "dialog" || role === "alertdialog") {
       return [item, dialogAround(current)].filter((one): one is Around => one !== null);

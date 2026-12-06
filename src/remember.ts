@@ -1,5 +1,6 @@
 // What a step makes the recorder remember of the page, to mask where the page shows it again
 // (`rememberValue` in `src/mask.ts`).
+import { rememberChoice } from "./choice.ts";
 import { editableText, isEditingHost } from "./editable.ts";
 import { choiceAround, isPasswordField, rememberValue } from "./mask.ts";
 import type { ElementStepKind } from "./session.ts";
@@ -46,7 +47,6 @@ export function rememberStep(kind: ElementStepKind, element: Element, maskValues
   }
   const choice = choiceAround(element);
   if (choice !== null) {
-    rememberValue(choice.textContent, false);
-    rememberValue(choice.getAttribute("aria-label") ?? "", false);
+    rememberChoice(choice);
   }
 }

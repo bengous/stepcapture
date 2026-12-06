@@ -1,5 +1,6 @@
 import { anchorAbove, anchorBefore, nodeTest, textAfter } from "./anchors.ts";
 import { aroundOf } from "./around.ts";
+import { shownEchoes } from "./choice.ts";
 import { contextOf } from "./context.ts";
 import type { Context } from "./context.ts";
 import { descriptionOf, isInjected, quoted, shownAttributesOf } from "./describe.ts";
@@ -24,7 +25,6 @@ import {
   passwordHolders,
   showsRepeat,
   shownContentOf,
-  shownEchoes,
   valueTextAround,
 } from "./mask.ts";
 
@@ -179,9 +179,9 @@ export function locatorFacts(
     text: quoted(shownContentOf(element, maskValues)),
     leaf: element.childElementCount === 0,
     scope: scopeOf(element),
-    around: aroundOf(element),
-    anchor: anchorAbove(element),
-    before: anchorBefore(element),
+    around: aroundOf(element, maskValues),
+    anchor: anchorAbove(element, maskValues),
+    before: anchorBefore(element, maskValues),
     after: textAfter(
       element,
       description.label !== "" ||
@@ -209,8 +209,14 @@ function sameNodeIn(copy: Element, element: Element, marked: Element): Element {
   return target;
 }
 
-function cleanAttributes(node: Element, maskValues: boolean, secret: boolean): void {
-  const shown = shownEchoes(node, maskValues, secret);
+/** Cleans the attributes of `node`, a copy of `original`, which says what the page knows of it: where it sits. */
+function cleanAttributes(
+  node: Element,
+  original: Element,
+  maskValues: boolean,
+  secret: boolean,
+): void {
+  const shown = shownEchoes(original, maskValues, secret);
   for (const { name, value } of Array.from(node.attributes)) {
     if (name === "style" || name.startsWith("on") || isInjected(name)) {
       node.removeAttribute(name);
@@ -235,13 +241,18 @@ export function cleanedHtml(element: Element, marked: Element | null, maskValues
     throw new TypeError("An element cloned to something else.");
   }
   // What the page knows of a node and its copy does not: a password field the page now shows, a shadow root.
+  // Where a node sits, which says whether it is in an option and among which others, is the original's.
   const holders = passwordHolders(element);
   const copies = [copy, ...copy.querySelectorAll("*")];
+  const originals = new Map<Element, Element>();
+  for (const [index, node] of [element, ...element.querySelectorAll("*")].entries()) {
+    const twin = copies[index];
+    if (twin !== undefined) {
+      originals.set(twin, node);
+    }
+  }
   const secrets = new Set(
-    [element, ...element.querySelectorAll("*")].flatMap((node, index) => {
-      const twin = copies[index];
-      return holders.has(node) && twin !== undefined ? [twin] : [];
-    }),
+    [...originals].flatMap(([twin, node]) => (holders.has(node) ? [twin] : [])),
   );
   if (marked !== null) {
     sameNodeIn(copy, element, marked).setAttribute("data-stepcapture-target", "");
@@ -255,7 +266,7 @@ export function cleanedHtml(element: Element, marked: Element | null, maskValues
     svg.replaceChildren();
   }
   for (const node of [copy, ...copy.querySelectorAll("*")]) {
-    cleanAttributes(node, maskValues, secrets.has(node));
+    cleanAttributes(node, originals.get(node) ?? node, maskValues, secrets.has(node));
   }
   if (maskValues) {
     maskTypedText(copy, valueTextAround(element) !== null);

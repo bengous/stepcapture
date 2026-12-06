@@ -181,6 +181,22 @@ describe("xpathCandidates under a heading", () => {
   });
 });
 
+describe("xpathCandidates of an element nothing names", () => {
+  test("puts its tag alone under each scope, for its rank among the matches there to hold", () => {
+    const xpaths = xpathCandidates({
+      ...BASE,
+      tag: "*[local-name()='svg']",
+      role: "",
+      around: [{ tag: "li", role: null, by: "contains", text: "contrat.pdf" }],
+      anchor: { tag: "ul", name: "id", value: "attachments" },
+    }).map(({ xpath }) => xpath);
+    expect(xpaths).toContain(
+      "//li[contains(normalize-space(), 'contrat.pdf')]//*[local-name()='svg']",
+    );
+    expect(xpaths).toContain("//ul[@id='attachments']//*[local-name()='svg']");
+  });
+});
+
 describe("xpathCandidates through aria-labelledby", () => {
   test("finds a combobox by the text of the element its aria-labelledby names", () => {
     const xpaths = xpathCandidates({
