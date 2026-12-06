@@ -67,6 +67,13 @@ function render(html: string, selector: string): Element {
   return found;
 }
 
+function headingAbove(found: Element | null): string {
+  if (found === null) {
+    throw new Error("No element");
+  }
+  return descriptionOf(found, false).heading;
+}
+
 describe("descriptionOf", () => {
   test("names a field by its label and finds the heading above it", () => {
     const input = render(
@@ -107,6 +114,27 @@ describe("descriptionOf", () => {
       "#c",
     );
     expect(descriptionOf(title, false).heading).toBe("Page");
+  });
+
+  test("finds the heading before a shadow root's host, or before the element in that root", () => {
+    document.body.innerHTML =
+      '<h2>Imbrique</h2><div id="outer"></div><h2>Champ</h2><div id="field"></div><h2>Autre ombre</h2>';
+    const outer = document.querySelector("#outer")?.attachShadow({ mode: "open" });
+    const field = document.querySelector("#field")?.attachShadow({ mode: "open" });
+    if (outer === undefined || field === undefined) {
+      throw new Error("No hosts");
+    }
+    outer.innerHTML = '<div id="nest"></div>';
+    const nested = outer.querySelector("#nest")?.attachShadow({ mode: "open" });
+    if (nested === undefined) {
+      throw new Error("No nested host");
+    }
+    nested.innerHTML = '<div contenteditable="true">x</div>';
+    field.innerHTML =
+      '<input id="before" aria-label="Avant"><h3>Dedans</h3><input id="after" aria-label="Après">';
+    expect(headingAbove(nested.querySelector("div"))).toBe("Imbrique");
+    expect(headingAbove(field.querySelector("#before"))).toBe("Champ");
+    expect(headingAbove(field.querySelector("#after"))).toBe("Dedans");
   });
 });
 

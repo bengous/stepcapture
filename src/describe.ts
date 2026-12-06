@@ -3,6 +3,7 @@
 // computation, its sources taken in the order `nameFrom` lists.
 import { isInChoice, shownEchoes } from "./choice.ts";
 import { MASK, shownContentOf, withoutRepeats } from "./mask.ts";
+import { precedingAcrossRoots } from "./trees.ts";
 
 export type Attribute = readonly [name: string, value: string];
 
@@ -323,17 +324,12 @@ function firstNamed(headings: readonly Element[]): string {
   return "";
 }
 
-/** The name of the last heading before `element` in document order, of a higher rank when `element` is a heading. */
+/** The name of the last heading before `element` as the page shows it, of a higher rank when `element` is a heading. */
 function headingOf(element: Element): string {
   const own = levelOf(element.localName, attributesOf(element));
-  const before = [...element.ownerDocument.querySelectorAll(HEADINGS)].filter((heading) => {
+  const before = precedingAcrossRoots(element, HEADINGS).filter((heading) => {
     const level = levelOf(heading.localName, attributesOf(heading));
-    return (
-      heading !== element &&
-      // oxlint-disable-next-line no-bitwise -- compareDocumentPosition answers with a bit mask.
-      (heading.compareDocumentPosition(element) & Node.DOCUMENT_POSITION_FOLLOWING) !== 0 &&
-      (own === null || (level !== null && level < own))
-    );
+    return own === null || (level !== null && level < own);
   });
   return firstNamed(before.toReversed());
 }

@@ -35,7 +35,7 @@ The `verify-stepcapture` skill (`.agents/skills/`, linked from `.claude/skills/`
 ## Commands
 
 - `bun run check` runs the typecheck, the lint, the format check, the unit tests and the headless flow, on pages `e2e/kit.ts` serves on the loopback: it reaches no other host. It takes about four minutes on a workstation and about nine in a cloud session (8 min 41 s and 9 min 14 s at 0.12.1), too close to what a foreground command may wait there (ten): run it in the background, wait for it, and read its exit code, since the headless flow prints one `ok` or `FAIL` line per check and no total. A file of `e2e/` runs alone with `bun e2e/NAME.e2e.ts` after `bun run build`.
-- `bun run verify:live` presses the shortcuts with native keys in a shown Chromium, about thirty seconds; `bun run verify:site` records on a third-party page, about fifteen. Both print `ok` or `FAIL` lines and answer by their exit code. `tests.md` says how they run.
+- `bun run verify:live` presses the shortcuts with native keys in a shown Chromium, about thirty seconds; `bun run verify:site` records on two third-party pages, about thirty seconds. Both print `ok` or `FAIL` lines and answer by their exit code. `tests.md` says how they run.
 
 ## Cloud sessions
 

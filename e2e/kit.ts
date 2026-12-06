@@ -104,9 +104,14 @@ const CONTROLS = `<!doctype html><html lang="fr"><head><title>Contrôles</title>
 <script>document.querySelector('#remove').addEventListener('click', () => { if (confirm('Supprimer ?')) { document.querySelector('#out').textContent = 'Supprimé'; } });</script>
 </body></html>`;
 
-// A web component whose open shadow root holds a list and a popup listbox with its trigger, inside a dialog of the page.
+// A web component whose open shadow root holds a list and a popup listbox with its trigger, inside a dialog of the page,
+// under a heading of the page, another heading after it; an icon drawn in SVG in an element with no role, a chart
+// drawn in SVG, and a chip whose × is an SVG icon beside its label.
 const SHADOW = `<!doctype html><html lang="fr"><head><title>Réglages</title>${STYLE}</head><body>
-<main><div class="card" role="dialog" aria-label="Réglages"><app-preferences></app-preferences></div></main>
+<main><div class="card" role="dialog" aria-label="Réglages"><h2>Préférences</h2><app-preferences></app-preferences></div>
+<div class="card"><h2>Historique</h2><span id="edit-record-2" title="Modifier"><svg viewBox="0 0 10 10" width="24" height="24"><path d="M0 0h10v10H0z"></path></svg></span>
+<div id="chart"><svg width="300" height="120"><rect x="20" y="20" width="60" height="100" fill="#4a7"></rect><rect x="120" y="50" width="60" height="70" fill="#47a"></rect></svg></div>
+<span class="chip">Lausanne <svg viewBox="0 0 10 10" width="12" height="12"><path d="M0 0L10 10M10 0L0 10" stroke="#000"></path></svg></span></div></main>
 <script>
 customElements.define('app-preferences', class extends HTMLElement {
   connectedCallback() {
@@ -631,6 +636,10 @@ export async function launch({
       join(profile, "Default", "Preferences"),
       JSON.stringify({
         download: { default_directory: downloads, prompt_for_download: promptForDownload },
+        // A sign-in with a password known to have leaked (a demo site's, saucedemo's `secret_sauce`) opens Chromium's
+        // "change your password" dialog, which no one closes in a headless browser and which takes every click and
+        // key from the page: the page, and the recorder, then hear nothing (issue #40).
+        profile: { password_manager_leak_detection: false },
       }),
     );
   }
