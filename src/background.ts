@@ -3,6 +3,7 @@ import { prettifyError } from "zod";
 import { saveCard } from "./card-files.ts";
 import { cardMasks, renderCard } from "./element-card.ts";
 import { exportSession, exportState, forgetExport } from "./export.ts";
+import { heardFields } from "./measure.ts";
 import { done, RequestSchema } from "./messages.ts";
 import type { Answer, Request, RequestType } from "./messages.ts";
 import { copyInActiveTab, runShortcut, tellPage } from "./run-command.ts";
@@ -11,7 +12,8 @@ import type { PageRequest } from "./senders.ts";
 import type { NavigationDraft, Session, StepDraft } from "./session.ts";
 import { loadSettings, readSettings, saveSettings } from "./settings.ts";
 import "./settle-downloads.ts";
-import { captureFor, stored } from "./shots.ts";
+import { captureFor, captureOfStep, stored } from "./shots.ts";
+import type { Capture } from "./shots.ts";
 import { load, removeShots, save, serial } from "./storage.ts";
 
 const messageOf = (error: unknown): string =>
@@ -26,7 +28,7 @@ async function broadcast(session: Session, recording: boolean): Promise<void> {
 }
 
 /** Adds a step to the recording, with the capture started for it when it arrived. */
-function addStep(draft: StepDraft, capturing: Promise<string>): Promise<void> {
+function addStep(draft: StepDraft, capturing: Promise<Capture>): Promise<void> {
   return serial(async () => {
     const session = await load();
     if (session === null || !session.recording) {
@@ -36,7 +38,7 @@ function addStep(draft: StepDraft, capturing: Promise<string>): Promise<void> {
     if (draft.kind === "navigate" && last?.kind === "navigate" && last.url === draft.url) {
       return;
     }
-    const shot = await stored(capturing);
+    const shot = await stored(capturing, session.maskValues);
     const current = (await load()) ?? session;
     await save({
       ...current,
@@ -189,20 +191,18 @@ async function handlePage(
   message: PageRequest,
   sender: chrome.runtime.MessageSender,
 ): Promise<Answer<RequestType>> {
-  const { tab } = sender;
-  const capturing =
-    message.type === "step" && tab?.id !== undefined
-      ? captureFor(message.step.kind, tab.id, tab)
-      : null;
+  const capturing = message.type === "step" ? captureOfStep(message, sender) : null;
   const session = await load();
-  const heard = session !== null && tab?.id === session.tabId;
+  const heard = session !== null && sender.tab?.id === session.tabId;
   switch (message.type) {
     case "status": {
       const recording = heard && session.recording;
       return done(message.type, { recording, maskValues: await cardMasks(session) });
     }
+    case "fields":
+      return done(message.type, heardFields(message.round, message.report, sender));
     case "card":
-      return done(message.type, await renderCard(message.card, message.box, sender));
+      return done(message.type, await renderCard(message.card, message.box, sender, session));
     case "save-card":
       return done(message.type, await saveCard(message, sender));
     case "step": {

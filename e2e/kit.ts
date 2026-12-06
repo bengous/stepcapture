@@ -123,6 +123,45 @@ customElements.define('app-preferences', class extends HTMLElement {
 </script>
 </body></html>`;
 
+// Fields that show a value wherever a screenshot can catch one: in the page, a text area, a select, an editable
+// element, a list scrolled so that a field sits half out of it, a password the page shows in clear, a frame of the
+// same origin and one of another (the same server reached as localhost), and a dialog over a dimmed page; and the
+// page's text repeating the name in a greeting and the password in a debug line.
+const MASKED = `<!doctype html><html lang="fr"><head><title>Saisie</title>${STYLE}</head><body>
+<header>Gestion du personnel · Saisie</header>
+<main>
+  <div class="card"><h6>Identité</h6>
+    <div class="row"><label for="nom">Nom</label><input id="nom"></div>
+    <div class="row"><label for="note">Note</label><textarea id="note" rows="2"></textarea></div>
+    <div class="row"><label for="canton">Canton</label><select id="canton"><option>Genève</option><option>Vaud</option></select></div>
+    <div class="row"><span>Remarque</span><div id="remark" contenteditable="true" role="textbox" aria-label="Remarque" style="border:1px solid #b8c2cc;padding:6px;min-height:24px"></div></div>
+    <div class="row"><label for="pw">Mot de passe</label><span><input id="pw" type="password"> <button type="button" id="show">Afficher</button></span></div>
+    <p id="echo">Bonjour</p><p id="debug"></p>
+  </div>
+  <div class="card"><h6 id="list-heading" style="margin:0">Liste</h6>
+    <div id="scroller" style="height:80px;overflow:auto;border:1px solid #b8c2cc"><div style="height:60px"></div><input id="inner" aria-label="Dans la liste"><div style="height:200px"></div></div>
+  </div>
+  <div class="card"><h6>Cadres</h6><iframe id="same" src="/masked-frame" title="Même origine"></iframe><iframe id="other" title="Autre origine"></iframe></div>
+  <div class="card"><button type="button" id="done">Terminer</button> <button type="button" id="open">Ouvrir le dialogue</button></div>
+</main>
+<div id="backdrop" hidden style="position:fixed;inset:0;background:rgba(0,0,0,.35)">
+  <div role="dialog" aria-label="Confirmation" style="position:absolute;top:24px;right:24px;width:320px;background:#fff;border-radius:8px;padding:16px">
+    <label for="reason">Motif</label> <input id="reason"> <button type="button" id="ok">Valider</button>
+  </div>
+</div>
+<script>
+document.querySelector('#other').src = location.protocol + '//localhost:' + location.port + '/masked-frame';
+document.querySelector('#show').addEventListener('click', () => { document.querySelector('#pw').type = 'text'; });
+document.querySelector('#open').addEventListener('click', () => { document.querySelector('#backdrop').hidden = false; });
+document.querySelector('#nom').addEventListener('input', (event) => { document.querySelector('#echo').textContent = 'Bonjour ' + event.target.value + ' !'; });
+document.querySelector('#pw').addEventListener('input', (event) => { document.querySelector('#debug').textContent = 'debug: pw=' + event.target.value; });
+</script>
+</body></html>`;
+
+const MASKED_FRAME = `<!doctype html><html lang="fr"><head><title>Code</title>${STYLE}</head><body style="background:#fff;padding:8px">
+<label for="code">Code</label> <input id="code">
+</body></html>`;
+
 const PAGES: ReadonlyMap<string, string> = new Map([
   ["/form", FORM],
   ["/frame", FRAME],
@@ -132,6 +171,8 @@ const PAGES: ReadonlyMap<string, string> = new Map([
   ["/dossier", DOSSIER],
   ["/shadow", SHADOW],
   ["/sign-in", SIGN_IN],
+  ["/masked", MASKED],
+  ["/masked-frame", MASKED_FRAME],
 ]);
 
 const EXTENSION = join(import.meta.dir, "../dist");

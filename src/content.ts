@@ -5,8 +5,9 @@ import { cardSavedNotice } from "./card-saved.ts";
 import { copyCard, failed } from "./copy-card.ts";
 import { descriptionOf } from "./describe.ts";
 import { targetOf } from "./element.ts";
+import { fieldsReport, reportsForItself } from "./fields.ts";
 import { isPasswordField, rememberPassword } from "./mask.ts";
-import type { PageMessage } from "./messages.ts";
+import type { FieldsReport, PageMessage } from "./messages.ts";
 import { hideNotice, showNotice } from "./notice.ts";
 import { currentPointing, pointingNow, startPointing, stopPointing } from "./pointing.ts";
 import type { Pointing } from "./pointing.ts";
@@ -83,16 +84,19 @@ function emit(kind: ElementStepKind, element: Element, note: string): void {
   ) {
     lastFill = { element, value: element.value };
   }
+  const top = globalThis.window === globalThis.top;
   ask({
     type: "step",
     step: {
       kind,
       url: location.href,
       title: document.title,
-      frameUrl: globalThis.window === globalThis.top ? null : location.href,
+      frameUrl: top ? null : location.href,
       target: targetOf(element, count, maskValues),
       note,
     },
+    // A field is left often by what changes the page: where the fields were then is kept for its screenshot.
+    ...(kind === "fill" && top ? { fields: fieldsReport() } : {}),
   }).catch(() => {});
 }
 
@@ -215,31 +219,40 @@ globalThis.addEventListener("change", onChange, true);
 globalThis.addEventListener("input", onInput, true);
 globalThis.addEventListener("submit", onSubmit, true);
 
-chrome.runtime.onMessage.addListener((message: PageMessage) => {
-  if (message.type === "state") {
-    ({ recording, maskValues } = message);
-    if (!recording && currentPointing() === "expect") {
-      stopPointing();
+chrome.runtime.onMessage.addListener(
+  (message: PageMessage, _sender, respond: (report: FieldsReport) => void) => {
+    if (message.type === "fields") {
+      // The top frame answers; a frame its parent cannot read sends its own report. Recording or not: a card needs it.
+      if (globalThis.window === globalThis.top) {
+        respond(fieldsReport());
+      } else if (reportsForItself()) {
+        ask({ type: "fields", round: message.round, report: fieldsReport() }).catch(() => {});
+      }
+    } else if (message.type === "state") {
+      ({ recording, maskValues } = message);
+      if (!recording && currentPointing() === "expect") {
+        stopPointing();
+      }
+    } else if (message.type === "copy") {
+      copyMasks = null;
+      ask({ type: "status" }).then(
+        (status) => {
+          copyMasks = status.maskValues;
+        },
+        () => {},
+      );
+      startPointing("copy", onChosen);
+    } else if (message.type === "card-saved") {
+      // A save dialog may hold the files past the next pointing, whose prompt must stay until it ends.
+      if (currentPointing() === null) {
+        showNotice(cardSavedNotice(message.files));
+      }
+    } else if (recording) {
+      startPointing("expect", onChosen);
     }
-  } else if (message.type === "copy") {
-    copyMasks = null;
-    ask({ type: "status" }).then(
-      (status) => {
-        copyMasks = status.maskValues;
-      },
-      () => {},
-    );
-    startPointing("copy", onChosen);
-  } else if (message.type === "card-saved") {
-    // A save dialog may hold the files past the next pointing, whose prompt must stay until it ends.
-    if (currentPointing() === null) {
-      showNotice(cardSavedNotice(message.files));
-    }
-  } else if (recording) {
-    startPointing("expect", onChosen);
-  }
-  return false;
-});
+    return false;
+  },
+);
 
 // oxlint-disable-next-line unicorn/prefer-top-level-await -- a manifest content script is a classic script, which has none.
 void ask({ type: "status" }).then(

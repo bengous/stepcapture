@@ -1,5 +1,6 @@
-// A capture redrawn in the service worker: decoded, cut, drawn on and encoded again. A step's JPEG and an element
-// card's image both go through it.
+// A capture redrawn in the service worker: decoded, cut, drawn on and encoded again. A step's JPEG, its covered
+// fields and an element card's image all go through it.
+import type { Covers } from "./covers.ts";
 
 export interface Region {
   readonly left: number;
@@ -63,4 +64,44 @@ export async function redrawn<T extends ImageType>(
   draw?.(context);
   const blob = await canvas.convertToBlob(quality === undefined ? { type } : { type, quality });
   return `data:${type};base64,${base64Of(new Uint8Array(await blob.arrayBuffer()))}`;
+}
+
+const COVER_FILL = "#dee2e6";
+const COVER_EDGE = "#868e96";
+// Light enough that no part of a cover reads as typed text, dots included.
+const COVER_DOTS = "#868e96";
+const COVER_DOTS_TEXT = "••••";
+
+/**
+ * Draws a cover on each part of the capture that `covers` names: a grey box with `••••`, the mark the export gives a
+ * masked value. `scale` turns the page's CSS pixels into the capture's; `origin` is where the drawing starts in the
+ * capture, in its pixels, when only a region of it is kept. Each box is widened to whole pixels and one more.
+ */
+export function coverDrawing(
+  covers: Covers,
+  scale: number,
+  origin?: { readonly left: number; readonly top: number },
+): (context: OffscreenCanvasRenderingContext2D) => void {
+  const from = origin ?? { left: 0, top: 0 };
+  return (context) => {
+    for (const rect of covers.rects) {
+      const left = Math.floor(rect.left * scale - from.left) - 1;
+      const top = Math.floor(rect.top * scale - from.top) - 1;
+      const width = Math.ceil((rect.left + rect.width) * scale - from.left) + 1 - left;
+      const height = Math.ceil((rect.top + rect.height) * scale - from.top) + 1 - top;
+      context.fillStyle = COVER_FILL;
+      context.fillRect(left, top, width, height);
+      context.strokeStyle = COVER_EDGE;
+      context.lineWidth = Math.max(1, Math.round(scale));
+      context.strokeRect(left + 0.5, top + 0.5, width - 1, height - 1);
+      const size = Math.min(height * 0.6, 14 * scale);
+      if (size >= 6 && width >= size * 3) {
+        context.fillStyle = COVER_DOTS;
+        context.font = `${String(Math.round(size))}px sans-serif`;
+        context.textAlign = "center";
+        context.textBaseline = "middle";
+        context.fillText(COVER_DOTS_TEXT, left + width / 2, top + height / 2, width - 4);
+      }
+    }
+  };
 }

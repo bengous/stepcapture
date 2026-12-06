@@ -1,21 +1,36 @@
 // The element card on the service worker's side: the screenshot around the element with the element outlined, and
 // the card's text; the files a page that refuses the clipboard gets instead are `card-files.ts`.
-import { redrawn } from "./canvas.ts";
+import { coverDrawing, redrawn } from "./canvas.ts";
 import { contextRegion, topFrameTab } from "./card-region.ts";
+import type { Covers } from "./covers.ts";
 import type { Box, Card, CardImage, PngDataUrl, Replies } from "./messages.ts";
 import { cardMarkdown } from "./report.ts";
 import type { Session } from "./session.ts";
 import { loadSettings } from "./settings.ts";
-import { capture } from "./shots.ts";
+import { capture, coversFor } from "./shots.ts";
 
 const OUTLINE_PX = 3;
 const OUTLINE = "#e03131";
 
-/** The screenshot cut to the element's surroundings, the element outlined on the image, never on the page. */
-export function crop(screenshot: string, box: Box): Promise<PngDataUrl> {
+/**
+ * The screenshot cut to the element's surroundings, the fields that show a masked value covered, the element
+ * outlined on the image, never on the page.
+ */
+export function crop(
+  screenshot: string,
+  box: Box,
+  covers: Covers | null = null,
+): Promise<PngDataUrl> {
   return redrawn(screenshot, ({ width, height }) => {
     const scale = width / box.viewportWidth;
     const region = contextRegion(box, height / scale);
+    const cover =
+      covers === null
+        ? null
+        : coverDrawing(covers, width / covers.viewportWidth, {
+            left: Math.round(region.left * scale),
+            top: Math.round(region.top * scale),
+          });
     return {
       type: "image/png",
       region: {
@@ -25,6 +40,7 @@ export function crop(screenshot: string, box: Box): Promise<PngDataUrl> {
         height: Math.round(region.height * scale),
       },
       draw: (context) => {
+        cover?.(context);
         context.strokeStyle = OUTLINE;
         context.lineWidth = OUTLINE_PX * scale;
         context.strokeRect(
@@ -53,11 +69,17 @@ export async function renderCard(
   card: Card,
   box: Box,
   sender: chrome.runtime.MessageSender,
+  session: Session | null,
 ): Promise<Replies["card"]> {
   const tab = topFrameTab(sender);
   let image: CardImage;
   try {
-    image = { image: await crop(await capture(tab), box), imageError: null };
+    const taken = await capture(tab);
+    const maskValues = await cardMasks(session);
+    image = {
+      image: await crop(taken.png, box, await coversFor(taken, maskValues)),
+      imageError: null,
+    };
   } catch (error) {
     image = { image: null, imageError: error instanceof Error ? error.message : String(error) };
   }

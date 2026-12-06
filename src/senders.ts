@@ -1,12 +1,13 @@
-// Who may ask the service worker what: a page's content script reports steps and asks for element cards; only the
-// extension's own pages start, stop, export or change the settings.
+// Who may ask the service worker what: a page's content script reports steps and where its fields are, and asks for
+// element cards; only the extension's own pages start, stop, export or change the settings.
 import type { Request, RequestOf } from "./messages.ts";
 
-export type PageRequest = RequestOf<"status" | "step" | "card" | "save-card">;
+export type PageRequest = RequestOf<"status" | "step" | "fields" | "card" | "save-card">;
 
 const PAGE_REQUESTS: ReadonlySet<Request["type"]> = new Set([
   "status",
   "step",
+  "fields",
   "card",
   "save-card",
 ]);

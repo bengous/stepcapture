@@ -1,0 +1,328 @@
+// The mask reaches the screenshots: with values masked, no field of the page shows its value in a screenshot of the
+// export, in Playwright's Chromium with the unpacked extension at twice the pixel density, on the kit's `/masked`
+// page: a typed field, a text area, a select, an editable element, a password shown in clear, the page's text that
+// repeats the name and the password, a field half scrolled out of a list, a field in a frame of the same origin and
+// one in a frame of another, then a field in a dialog over the dimmed page. Recorded masked, not masked, and masked with the page zoomed to 150 %; each time exported through
+// the popup, the zip read from disk, and the screenshots of the two last clicks read where each field sits. Without
+// the mask the values show, but for the password shown in clear, which is covered either way.
+// Usage: bun e2e/shot-mask.e2e.ts (after bun run build). `STEPCAPTURE_SHOTS=<folder>` keeps the screenshots read.
+import { mkdir, rm, writeFile } from "node:fs/promises";
+import { join } from "node:path";
+
+import type { Locator, Page } from "playwright";
+import { z } from "zod";
+
+import { SessionSchema } from "../src/session.ts";
+import { launch, popupDriver, readExport, startApp } from "./kit.ts";
+import { coveredIn, inkIn } from "./pixels.ts";
+import type { Box } from "./pixels.ts";
+
+const VALUES = {
+  nom: "Nom-Secret-4417",
+  note: "Note-Secret-0088",
+  remark: "Remarque-Secret-55",
+  pw: "Pw-Visible-3141",
+  inner: "Liste-Secret-9",
+  same: "Code-Meme-1234",
+  other: "Code-Autre-5678",
+  reason: "Motif-Secret-77",
+};
+
+const ExportedSteps = z.object({
+  steps: z.array(
+    z.object({
+      kind: z.string(),
+      shot: z.string().nullable(),
+      shotError: z.string().nullable().optional(),
+      target: z.object({ description: z.object({ name: z.string() }) }).nullable(),
+    }),
+  ),
+});
+
+const { server, origin } = startApp();
+const { context, worker, port, profile } = await launch({
+  headless: true,
+  viewport: null,
+  args: ["--force-device-scale-factor=2", "--window-size=1280,1100"],
+});
+const popup = popupDriver(worker, port);
+const failures: string[] = [];
+
+function check(name: string, passed: boolean, detail = ""): void {
+  console.log(`${passed ? "ok  " : "FAIL"} ${name}${passed || detail === "" ? "" : `\n${detail}`}`);
+  if (!passed) {
+    failures.push(name);
+  }
+}
+
+async function stepCount(): Promise<number> {
+  const stored: unknown = await worker.evaluate(async () => {
+    const { session } = await chrome.storage.local.get("session");
+    return session ?? null;
+  });
+  return SessionSchema.nullable().parse(stored)?.steps.length ?? 0;
+}
+
+async function settled(): Promise<void> {
+  let count = -1;
+  for (let quiet = 0; quiet < 3;) {
+    await Bun.sleep(600);
+    const now = await stepCount();
+    quiet = now === count ? quiet + 1 : 0;
+    count = now;
+  }
+}
+
+async function lastDownload(): Promise<
+  { id: number; filename: string; state: string } | undefined
+> {
+  const [last] = await worker.evaluate(async () =>
+    (await chrome.downloads.search({ orderBy: ["-startTime"], limit: 1 })).map(
+      ({ id, filename, state }) => ({ id, filename, state }),
+    ),
+  );
+  return last;
+}
+
+/** The zip of the export started after download `before`, once complete. */
+/**
+ * Waits until the recording holds `count` steps: a screenshot is taken some time after its step, and the page must
+ * not move on before.
+ */
+async function stepsReach(count: number): Promise<void> {
+  for (let attempt = 0; attempt < 100 && (await stepCount()) < count; attempt += 1) {
+    await Bun.sleep(200);
+  }
+}
+
+async function exported(before: number | undefined): Promise<string> {
+  for (let attempt = 0; attempt < 100; attempt += 1) {
+    const last = await lastDownload();
+    if (last !== undefined && last.id !== before && last.state === "complete") {
+      return last.filename;
+    }
+    await Bun.sleep(200);
+  }
+  throw new Error("The export download did not complete.");
+}
+
+/** Where `field` is drawn in the page, cut to the part a scrolling box around it shows. */
+async function seen(field: Locator, within?: Locator): Promise<Box | null> {
+  const box = await field.boundingBox();
+  const frame = within === undefined ? null : await within.boundingBox();
+  if (box === null || frame === null) {
+    return box;
+  }
+  const top = Math.max(box.y, frame.y);
+  const bottom = Math.min(box.y + box.height, frame.y + frame.height);
+  return bottom > top ? { x: box.x, y: top, width: box.width, height: bottom - top } : null;
+}
+
+/** Where the page's text draws `value` inside `selector`. */
+function textBox(app: Page, selector: string, value: string): Promise<Box | null> {
+  return app.evaluate(
+    ({ selector: where, value: text }) => {
+      const node = document.querySelector(where)?.firstChild;
+      const at = node?.textContent?.indexOf(text) ?? -1;
+      if (node === null || node === undefined || at < 0) {
+        return null;
+      }
+      const range = document.createRange();
+      range.setStart(node, at);
+      range.setEnd(node, at + text.length);
+      const { x, y, width, height } = range.getBoundingClientRect();
+      // Taller than the glyphs, so that the 4 px inset of `inkIn` still reads them.
+      return { x: x - 4, y: y - 4, width: width + 8, height: height + 8 };
+    },
+    { selector, value },
+  );
+}
+
+async function fieldBoxes(app: Page): Promise<Record<string, Box | null>> {
+  const same = app.frameLocator("#same");
+  const other = app.frameLocator("#other");
+  return {
+    echo: await textBox(app, "#echo", VALUES.nom),
+    debug: await textBox(app, "#debug", VALUES.pw),
+    nom: await seen(app.locator("#nom")),
+    note: await seen(app.locator("#note")),
+    canton: await seen(app.locator("#canton")),
+    remark: await seen(app.locator("#remark")),
+    pw: await seen(app.locator("#pw")),
+    inner: await seen(app.locator("#inner"), app.locator("#scroller")),
+    same: await seen(same.locator("#code")),
+    other: await seen(other.locator("#code")),
+  };
+}
+
+/** The band just above the list, where a cover not cut to the list would spill. */
+async function aboveList(app: Page): Promise<Box | null> {
+  const list = await app.locator("#scroller").boundingBox();
+  return list === null ? null : { x: list.x, y: list.y - 14, width: list.width, height: 13 };
+}
+
+async function shotData(zipPath: string, shot: string | null | undefined): Promise<string | null> {
+  if (shot === null || shot === undefined) {
+    return null;
+  }
+  const data = (await readExport(zipPath)).entries.get(shot);
+  return data === undefined
+    ? null
+    : `data:image/png;base64,${Buffer.from(data).toString("base64")}`;
+}
+
+async function record(maskValues: boolean, zoom: number): Promise<void> {
+  const how = `${maskValues ? "masked" : "not masked"}${zoom === 1 ? "" : `, zoomed to ${String(zoom * 100)} %`}`;
+  const app = await context.newPage();
+  await app.goto(`${origin}/masked`);
+  await app.frameLocator("#other").locator("#code").waitFor();
+  await app.bringToFront();
+  await worker.evaluate(
+    async ({ url, factor }) => {
+      const [tab] = await chrome.tabs.query({ url: `${url}/masked` });
+      if (tab?.id !== undefined) {
+        await chrome.tabs.setZoom(tab.id, factor);
+      }
+    },
+    { url: origin, factor: zoom },
+  );
+  await popup.open();
+  await popup.run(`document.querySelector('#mask').checked = ${String(maskValues)}, 1`);
+  await popup.start(`Saisie ${how}`);
+  await popup.waitText("#summary", (text) => text.startsWith("Enregistre ·"));
+  await settled();
+
+  await app.locator("#nom").fill(VALUES.nom);
+  await app.locator("#note").fill(VALUES.note);
+  await app.locator("#canton").selectOption("Vaud");
+  await app.locator("#remark").click();
+  await app.keyboard.type(VALUES.remark);
+  await app.locator("#pw").fill(VALUES.pw);
+  await app.locator("#show").click();
+  await app.locator("#inner").fill(VALUES.inner);
+  await app.frameLocator("#same").locator("#code").fill(VALUES.same);
+  await app.frameLocator("#other").locator("#code").fill(VALUES.other);
+  // The page opens on a step; each field, the remark's click and the button that shows the password made one, the
+  // frame of another origin's field not yet: it is left by the next click.
+  await stepsReach(9);
+  await app.evaluate(() => {
+    scrollTo(0, 0);
+    const list = document.querySelector("#scroller");
+    if (list !== null) {
+      list.scrollTop = 70;
+    }
+  });
+  await app.locator("#done").click();
+  const boxes = await fieldBoxes(app);
+  const band = await aboveList(app);
+  await stepsReach(11);
+  await settled();
+  await app.locator("#open").click();
+  await app.locator("#reason").fill(VALUES.reason);
+  await app.locator("#ok").click();
+  const underDialog = await fieldBoxes(app);
+  const reasonBox = await seen(app.locator("#reason"));
+  await stepsReach(14);
+  await settled();
+
+  await popup.open();
+  await popup.click("#stop");
+  await popup.waitText("#summary", (text) => text.startsWith("Terminé ·"));
+  const before = (await lastDownload())?.id;
+  await popup.click("#export");
+  const zipPath = await exported(before);
+  const zip = await readExport(zipPath);
+  const steps = ExportedSteps.parse(JSON.parse(zip.json)).steps;
+  const clickOn = (name: string): (typeof steps)[number] | undefined =>
+    steps.find((step) => step.kind === "click" && step.target?.description.name === name);
+  const done = await shotData(zipPath, clickOn("Terminer")?.shot);
+  const ok = await shotData(zipPath, clickOn("Valider")?.shot);
+  const kept = process.env["STEPCAPTURE_SHOTS"];
+  if (kept !== undefined && kept !== "") {
+    await mkdir(kept, { recursive: true });
+    for (const [label, data] of [
+      ["done", done],
+      ["dialog", ok],
+    ] as const) {
+      if (data !== null) {
+        const file = `mask-${maskValues ? "on" : "off"}-zoom-${String(zoom * 100)}-${label}.png`;
+        await writeFile(join(kept, file), Buffer.from(data.slice(data.indexOf(",") + 1), "base64"));
+      }
+    }
+  }
+  check(
+    `${how}: the export holds the screenshots of both clicks`,
+    done !== null && ok !== null,
+    steps.map(({ kind, shot, shotError }) => `${kind} ${shot ?? shotError ?? ""}`).join("\n"),
+  );
+
+  const viewport = await app.evaluate(() => ({ width: innerWidth, height: innerHeight }));
+  const inView = (box: Box | null): box is Box =>
+    box !== null && box.y >= 0 && box.y + box.height <= viewport.height && box.width > 8;
+  const ink: Record<string, number> = {};
+  const cover: Record<string, number> = {};
+  for (const [name, box] of Object.entries(boxes)) {
+    if (inView(box)) {
+      ink[name] = await inkIn(app, done, box);
+      cover[name] = await coveredIn(app, done, box);
+    }
+  }
+  // A password is covered either way, in its field and where the page repeats it.
+  const shownWithout = maskValues
+    ? []
+    : Object.keys(ink).filter((name) => name !== "pw" && name !== "debug");
+  check(
+    `${how}: ${maskValues ? "no value shows, in its field or repeated by the page" : "every value shows, but the password, shown in clear and repeated"} in the screenshot`,
+    Object.entries(ink).every(([name, dark]) =>
+      shownWithout.includes(name) ? dark > 0 : dark === 0 && (cover[name] ?? 0) > 0,
+    ) && Object.keys(ink).length >= (zoom === 1 ? 10 : 4),
+    `dark ${JSON.stringify(ink)}, covered ${JSON.stringify(cover)}`,
+  );
+  check(
+    `${how}: a cover stops at the edge of the list its field is scrolled in`,
+    (await inkIn(app, done, band)) > 0,
+  );
+  const dialogInk: Record<string, number> = {};
+  for (const [name, box] of Object.entries({ ...underDialog, reason: reasonBox })) {
+    if (inView(box)) {
+      dialogInk[name] = await inkIn(app, ok, box);
+    }
+  }
+  check(
+    `${how}: under the dimmed page and in the dialog, ${maskValues ? "no field shows its value" : "the values show"}`,
+    maskValues
+      ? Object.values(dialogInk).every((dark) => dark === 0) && dialogInk["reason"] !== undefined
+      : (dialogInk["reason"] ?? 0) > 0 && (dialogInk["nom"] ?? 0) > 0,
+    JSON.stringify(dialogInk),
+  );
+  // The name and the password, which the page repeats in its text, are left to the text's own checks (#17).
+  const unrepeated = Object.values(VALUES).filter(
+    (value) => value !== VALUES.nom && value !== VALUES.pw,
+  );
+  const leaked = unrepeated.filter(
+    (value) => zip.markdown.includes(value) || zip.json.includes(value),
+  );
+  check(
+    `${how}: steps.md and steps.json ${maskValues ? "hold no value typed" : "hold the values typed"}`,
+    maskValues ? leaked.length === 0 : leaked.includes(VALUES.note),
+    leaked.join(", "),
+  );
+  await popup.click("#clear");
+  await popup.waitText("#summary", () => true);
+  await app.close();
+}
+
+try {
+  await record(true, 1);
+  await record(false, 1);
+  await record(true, 1.5);
+} finally {
+  await context.close();
+  await server.stop(true);
+  await rm(profile, { recursive: true, force: true });
+}
+
+if (failures.length > 0) {
+  console.error(`\n${String(failures.length)} check(s) failed.`);
+  process.exit(1);
+}
