@@ -232,6 +232,59 @@ for (const option of document.querySelectorAll('[role=option]')) {
 </script>
 </body></html>`;
 
+// Selects built from other elements whose options say which one they are beyond their text: a country list as
+// intl-tel-input renders it (each option's codes, a flag named by its code, an image whose `alt` names the country; the
+// field shows the chosen flag and names the option by its id), a language picker built from links, a select as MUI
+// renders it with a `data-value` that is not the label. The page puts the name typed in its title, and shows the
+// country chosen again in a summary.
+const COUNTRY = (code: string, dial: string, name: string): string =>
+  `<li role="option" id="iti-0__item-${code}" class="iti__country" aria-selected="false" data-country-code="${code}" data-dial-code="${dial}" tabindex="-1"><div class="iti__flag iti__${code}"></div><img alt="Drapeau ${name}" src="/flags/${code}.png" width="1" height="1"> <span class="iti__country-name">${name}</span> <span class="iti__dial-code">+${dial}</span></li>`;
+
+const CHOICES = `<!doctype html><html lang="fr"><head><title>Dossier</title>${STYLE}
+<style>[role=listbox] { list-style: none; margin: 4px 0; padding: 0; border: 1px solid #b8c2cc; border-radius: 4px; background: #fff }
+[role=option] { display: block; padding: 4px 8px; cursor: pointer; color: inherit; text-decoration: none }
+[role=combobox] { border: 1px solid #b8c2cc; border-radius: 4px; padding: 6px 8px; cursor: pointer; background: #fff }</style></head><body>
+<header>Gestion du personnel · Coordonnées</header>
+<main>
+  <div class="card"><h6>Coordonnées</h6>
+    <div class="row"><label for="nom">Nom</label><input id="nom"></div>
+    <div class="row"><span id="pays-label">Pays</span><div class="iti"><div role="combobox" id="pays" aria-labelledby="pays-label" aria-controls="pays-list" aria-expanded="false" tabindex="0"><div class="iti__flag"></div> Choisir</div>
+      <ul role="listbox" id="pays-list" aria-labelledby="pays-label" hidden>${COUNTRY("de", "49", "Allemagne")}${COUNTRY("ch", "41", "Suisse")}${COUNTRY("fr", "33", "France")}</ul></div></div>
+    <div class="row"><span id="langue-label">Langue</span><div><div role="combobox" id="langue" aria-labelledby="langue-label" aria-controls="langue-list" aria-expanded="false" tabindex="0">Choisir</div>
+      <div role="listbox" id="langue-list" aria-labelledby="langue-label" hidden><a role="option" href="/lang/it" class="lang">Italiano</a><a role="option" href="/lang/rm" class="lang">Rumantsch</a></div></div></div>
+    <div class="row"><span id="niveau-label">Niveau</span><div><div role="combobox" id="niveau" aria-labelledby="niveau-label" aria-controls="niveau-list" aria-expanded="false" tabindex="0">Choisir</div>
+      <ul role="listbox" id="niveau-list" aria-labelledby="niveau-label" hidden><li role="option" class="MuiMenuItem-root" data-value="niveau-bas">Bas</li><li role="option" class="MuiMenuItem-root" data-value="niveau-moyen">Moyen</li><li role="option" class="MuiMenuItem-root" data-value="niveau-eleve">Élevé</li></ul></div></div>
+    <div class="actions"><p id="summary">Pays choisi : aucun</p> <button type="button" id="valider">Valider</button></div>
+  </div>
+</main>
+<script>
+document.querySelector('#nom').addEventListener('input', (event) => { document.title = 'Dossier de ' + event.target.value; });
+for (const name of ['pays', 'langue', 'niveau']) {
+  const field = document.querySelector('#' + name);
+  const list = document.querySelector('#' + name + '-list');
+  field.addEventListener('click', () => { list.hidden = false; field.setAttribute('aria-expanded', 'true'); });
+  list.addEventListener('click', (event) => {
+    const option = event.target.closest('[role=option]');
+    if (option === null) return;
+    event.preventDefault();
+    for (const one of list.querySelectorAll('[role=option]')) one.setAttribute('aria-selected', String(one === option));
+    list.hidden = true;
+    field.setAttribute('aria-expanded', 'false');
+    if (name === 'pays') {
+      const code = option.dataset.countryCode;
+      const country = option.querySelector('.iti__country-name').textContent;
+      field.innerHTML = '<div class="iti__flag iti__' + code + '"></div> ' + country;
+      field.setAttribute('aria-activedescendant', option.id);
+      field.title = country;
+      document.querySelector('#summary').textContent = 'Pays choisi : ' + country;
+    } else {
+      field.textContent = option.textContent;
+    }
+  });
+}
+</script>
+</body></html>`;
+
 const PAGES: ReadonlyMap<string, string> = new Map([
   ["/form", FORM],
   ["/frame", FRAME],
@@ -244,6 +297,7 @@ const PAGES: ReadonlyMap<string, string> = new Map([
   ["/masked", MASKED],
   ["/masked-frame", MASKED_FRAME],
   ["/widgets", WIDGETS],
+  ["/choices", CHOICES],
 ]);
 
 const EXTENSION = join(import.meta.dir, "../dist");

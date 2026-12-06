@@ -2,10 +2,11 @@ import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 
 import { Window } from "happy-dom";
 
+import { rememberChoice } from "./choice.ts";
 import { descriptionOf } from "./describe.ts";
 import { xpathCandidates } from "./locators.ts";
 import type { Found } from "./locators.ts";
-import { rememberPassword } from "./mask.ts";
+import { hidingRepeats, rememberPassword, rememberValue } from "./mask.ts";
 
 const window = new Window();
 
@@ -127,7 +128,7 @@ describe("anchors", () => {
       `<div data-testid="tables"><table id="table1"><tbody><tr><td><div id="mat-cell-12"><a href="#">edit</a></div></td></tr></tbody></table></div>`,
       "a",
     );
-    expect(anchors.anchorAbove(link)).toEqual({ tag: "table", name: "id", value: "table1" });
+    expect(anchors.anchorAbove(link, false)).toEqual({ tag: "table", name: "id", value: "table1" });
   });
 
   test("the nearest anchored element before, deepest last first, never an ancestor", () => {
@@ -136,13 +137,13 @@ describe("anchors", () => {
       <div><span></span><button aria-label="display the password"></button></div></div>`,
       "button",
     );
-    expect(anchors.anchorBefore(button)).toEqual({
+    expect(anchors.anchorBefore(button, false)).toEqual({
       tag: "input",
       name: "id",
       value: "outlined-password",
     });
     const first = render(`<div id="outer"><button>x</button></div>`, "button");
-    expect(anchors.anchorBefore(first)).toBeNull();
+    expect(anchors.anchorBefore(first, false)).toBeNull();
   });
 
   test("the text right after an unlabelled box, not past the next control", () => {
@@ -740,5 +741,167 @@ describe("tableContextOf", () => {
         ],
       },
     });
+  });
+});
+
+// As intl-tel-input renders its country list: each option carries its country's code and dial code, a flag named by
+// its code, an image whose `alt` names the country; the field that shows the choice carries the chosen flag's class
+// and names the option it shows by its id.
+const COUNTRY = (code: string, dial: string, name: string, flag: string): string =>
+  `<li role="option" id="iti-0__item-${code}" class="iti__country iti__standard" aria-selected="false" data-country-code="${code}" data-dial-code="${dial}"><div class="iti__flag-box"><div class="iti__flag iti__${code}"></div></div><img alt="${flag}" src="/flags/${code}.png" class="iti__img"><span class="iti__country-name">${name}</span> <span class="iti__dial-code">+${dial}</span></li>`;
+
+// Last in the file: the values these tests remember stay in the page's memory, as a recording's do.
+describe("a choice in a select built from other elements, with the mask", () => {
+  // As intl-tel-input renders its country list (`COUNTRY`); a language picker built from links, MUI's options numbered by
+  // place, and options named by a code.
+  const PICKERS = `<main><h2>Coordonnées</h2>
+    <div class="iti"><div role="combobox" id="cb" aria-controls="countries" aria-activedescendant="iti-0__item-ch" aria-label="Pays" tabindex="0"><div class="iti__flag iti__ch"></div></div>
+    <ul role="listbox" id="countries" aria-label="Liste des pays">${COUNTRY("de", "49", "Allemagne", "Drapeau allemand")}${COUNTRY("ch", "41", "Suisse", "Drapeau suisse")}${COUNTRY("fr", "33", "France", "Drapeau français")}</ul></div>
+    <div role="listbox" id="langs" aria-label="Langue"><a role="option" href="/lang/it" class="lang">Italiano</a><a role="option" href="/lang/rm" class="lang">Rumantsch</a></div>
+    <ul role="listbox" id="ages"><li role="option" id="ages-option-0" class="MuiMenuItem-root" data-value="10">Ten</li><li role="option" id="ages-option-1" class="MuiMenuItem-root" data-value="20">Twenty</li><li role="option" id="ages-option-2" class="MuiMenuItem-root" data-value="30">Thirty</li></ul>
+    <div role="listbox" id="codes" aria-label="Indicatif"><span role="option" aria-label="CH">🇨🇭</span><span role="option" aria-label="FR">🇫🇷</span></div></main>`;
+  // What names a country or a language, and their numbers, whole or in an XPath.
+  const NAMING = [
+    "Suisse",
+    "France",
+    "Allemagne",
+    "Drapeau",
+    "item-ch",
+    "item-fr",
+    "item-de",
+    "iti__ch",
+    "iti__fr",
+    "iti__de",
+    "/flags/",
+    "41",
+    "33",
+    "49",
+    "'ch'",
+    '"ch"',
+    "/lang/",
+    "Rumantsch",
+    "Italiano",
+    "Twenty",
+    '"20"',
+    "'20'",
+    '"CH"',
+    "'CH'",
+    "🇨🇭",
+  ];
+  const leaks = (target: unknown): string[] => {
+    const shown = JSON.stringify(target);
+    return NAMING.filter((one) => shown.includes(one));
+  };
+
+  test("an option's codes, flag, image, link and number name it nowhere: tag, name, block, context, locators", () => {
+    document.body.innerHTML = PICKERS;
+    const chosen = [
+      document.querySelector("#iti-0__item-ch .iti__country-name"),
+      document.querySelector("#iti-0__item-ch"),
+      document.querySelector("#iti-0__item-ch img"),
+      document.querySelector("[href='/lang/rm']"),
+      document.querySelector("#ages-option-1"),
+      document.querySelector("[aria-label='CH']"),
+    ].filter((one): one is Element => one !== null);
+    for (const one of chosen) {
+      rememberChoice(one.closest("[role=option]") ?? one);
+    }
+    expect(chosen).toHaveLength(6);
+    for (const one of chosen) {
+      const target = element.targetOf(one, ONE, true);
+      expect([one.outerHTML.slice(0, 40), leaks(target)]).toEqual([one.outerHTML.slice(0, 40), []]);
+    }
+    const option = element.targetOf(chosen[1] as Element, ONE, true);
+    expect(option.description.openingTag).toBe(
+      '<li role="option" id="••••" class="iti__country iti__standard" aria-selected="false" data-country-code="••••" data-dial-code="••••">',
+    );
+    expect(option.description.name).toBe("••••");
+    // The place of an option stays: its rank, and an id or a class that every option carries but for its number.
+    const age = element.targetOf(chosen[4] as Element, ONE, true);
+    expect(age.description.openingTag).toBe(
+      '<li role="option" id="ages-option-1" class="MuiMenuItem-root" data-value="••••">',
+    );
+    expect(age.xpaths[0]?.xpath).toBe("//li[@id='ages-option-1']");
+  });
+
+  test("the field that shows the choice: its flag's class, the option it names", () => {
+    document.body.innerHTML = PICKERS;
+    const field = document.querySelector("#cb");
+    if (field === null) {
+      throw new Error("No field");
+    }
+    const target = element.targetOf(field, ONE, true);
+    expect(target.description.openingTag).toContain('aria-activedescendant="••••"');
+    expect(target.block.html).toContain('<div class="iti__flag ••••">');
+    expect(leaks(target)).toEqual([]);
+    // An option the tester has not chosen yet, the one a key moved to, is named by its id no more than the chosen one.
+    field.setAttribute("aria-activedescendant", "iti-0__item-fr");
+    expect(element.targetOf(field, ONE, true).description.openingTag).toContain(
+      'aria-activedescendant="••••"',
+    );
+  });
+
+  test("a part of an option too long for the block is still read as a part of the option", () => {
+    const long = '<span class="part">détail</span>'.repeat(150);
+    document.body.innerHTML = `<ul role="listbox"><li role="option"><img alt="CH" src="/f/ch.png"> ${long}</li><li role="option"><img alt="FR" src="/f/fr.png"> ${long}</li></ul>`;
+    const image = document.querySelector("img");
+    if (image === null) {
+      throw new Error("No image");
+    }
+    const target = element.targetOf(image, ONE, true);
+    expect(target.block.html).toBe('<img alt="••••" src="••••" data-stepcapture-target="">');
+    expect(target.description.name).toBe("••••");
+  });
+
+  test("without the mask, every attribute reads as the page wrote it", () => {
+    document.body.innerHTML = PICKERS;
+    const option = document.querySelector("#iti-0__item-ch .iti__country-name");
+    if (option === null) {
+      throw new Error("No option");
+    }
+    const target = element.targetOf(option, ONE, false);
+    expect(target.block.html).toContain('data-country-code="ch"');
+    expect(target.block.html).toContain('alt="Drapeau suisse"');
+    expect(target.state.text).toBe("Suisse");
+    const link = element.targetOf(
+      document.querySelector("[href='/lang/rm']") ?? option,
+      ONE,
+      false,
+    );
+    expect(link.description.openingTag).toBe('<a role="option" href="/lang/rm" class="lang">');
+    expect(link.xpaths.map(({ xpath }) => xpath)).toContain("//a[@href='/lang/rm']");
+  });
+
+  test("an anchor never shows a remembered value: the next one up names the scope", () => {
+    rememberValue("Dossier-Marchand-88", false);
+    const link = render(
+      `<section id="dossiers"><div id="dossier-marchand-88"><a href="#">ouvrir</a></div></section>`,
+      "a",
+    );
+    expect(
+      element.targetOf(link, ONE, true).xpaths.every(({ xpath }) => !xpath.includes("88")),
+    ).toBe(true);
+    expect(hidingRepeats(true, () => anchors.anchorAbove(link, true))).toEqual({
+      tag: "section",
+      name: "id",
+      value: "dossiers",
+    });
+    expect(hidingRepeats(false, () => anchors.anchorAbove(link, false))).toEqual({
+      tag: "div",
+      name: "id",
+      value: "dossier-marchand-88",
+    });
+  });
+
+  test("the text right after a box never shows a remembered value", () => {
+    rememberValue("Clause-Secrete-12", false);
+    document.body.innerHTML = `<form><input type="checkbox"> Clause-Secrete-12</form>`;
+    const box = document.querySelector("input");
+    if (box === null) {
+      throw new Error("No box");
+    }
+    const xpaths = element.targetOf(box, ONE, true).xpaths.map(({ xpath }) => xpath);
+    expect(xpaths.some((xpath) => xpath.includes("Clause"))).toBe(false);
+    expect(hidingRepeats(true, () => anchors.textAfter(box, false))).toBe("••••");
   });
 });

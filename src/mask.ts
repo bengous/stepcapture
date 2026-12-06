@@ -2,7 +2,7 @@
 // what the page repeats of it in attributes and in a text area's text, which would otherwise reach the opening tag, the
 // locators, the DOM block and the element card; the text typed in an element the page makes editable; the text of a
 // choice in a select built from other elements; and a typed value the page shows again anywhere (`hidingRepeats`).
-import type { Attribute } from "./describe.ts";
+// What an attribute shows, an option's included, is `src/choice.ts`'s.
 
 export const MASK = "••••";
 
@@ -28,11 +28,6 @@ const STATED_INPUTS: ReadonlySet<string> = new Set([
 
 // What may hold a value as its text: `isValueText` decides.
 const VALUE_TEXT = "textarea, [contenteditable], select, [role]";
-
-// Attributes by which a page names an option it built from other elements: its label, its title, the value it stands
-// for (MUI's `data-value`). Of the option chosen they say the choice.
-const NAMING =
-  /^(?:aria-label|title|label|value|data-(?:[a-z\d-]+-)?(?:value|label|text|name|title))$/u;
 
 /** The shortest typed value whose repeats are masked: a shorter one would mask ordinary words everywhere. */
 export const REPEAT_FLOOR = 4;
@@ -109,31 +104,9 @@ export function holdsPassword(element: Element): boolean {
   return passwordHolders(element).has(element);
 }
 
-/**
- * What to show of each attribute of `element`: the value of an echo masked, but for an empty one, which repeats
- * nothing. Every echo of an element that is or holds a password (`secret`), whatever the mask option; with
- * `maskValues`, every echo of any element, `value` only on an input the tester types or chooses a value in: an
- * option's, a radio button's and a button's `value` are the application's own.
- */
-export function shownEchoes(
-  element: Element,
-  maskValues: boolean,
-  secret: boolean = holdsPassword(element),
-): (attribute: Attribute) => string {
-  const typedValue = element.localName === "input" && !STATED_INPUTS.has(typeOf(element));
-  const choice = maskValues && isChoice(element);
-  return ([name, value]) => {
-    if (value === "") {
-      return value;
-    }
-    if (
-      (isEcho(name) && (secret || (maskValues && (name !== "value" || typedValue)))) ||
-      (choice && NAMING.test(name))
-    ) {
-      return MASK;
-    }
-    return withoutRepeats(value);
-  };
+/** Whether `element` is an input the tester types or chooses a value in: its `value` attribute repeats that value. */
+export function isTypedInput(element: Element): boolean {
+  return element.localName === "input" && !STATED_INPUTS.has(typeOf(element));
 }
 
 /** Whether the page makes `element` editable: the tester types its text, as in a rich text editor. */
@@ -146,7 +119,7 @@ function isTypedText(element: Element): boolean {
   return element.localName === "textarea" || isEditable(element);
 }
 
-function roleOf(element: Element): string {
+export function roleOf(element: Element): string {
   return (element.getAttribute("role") ?? "").trim().split(/\s+/u)[0]?.toLowerCase() ?? "";
 }
 
@@ -262,6 +235,9 @@ const typedValues = new Map<string, boolean>();
 // Which of them the text read now hides: none outside `hidingRepeats`.
 let hiding: "none" | "passwords" | "all" = "none";
 let pattern: { readonly key: string; readonly regex: RegExp | null } = { key: "", regex: null };
+// One reading of the page by `hidingRepeats`, during which the page does not change: what is worked out of it may be kept
+// for that reading (`src/choice.ts`).
+let reading: object | null = null;
 
 const normal = (text: string): string => text.replaceAll(/\s+/gu, " ").trim();
 
@@ -287,12 +263,20 @@ export function rememberedValues(): ReadonlyMap<string, boolean> {
  */
 export function hidingRepeats<T>(maskValues: boolean, work: () => T): T {
   const before = hiding;
+  const outer = reading;
   hiding = maskValues ? "all" : "passwords";
+  reading = {};
   try {
     return work();
   } finally {
     hiding = before;
+    reading = outer;
   }
+}
+
+/** The reading of the page `hidingRepeats` runs now; `null` outside it. */
+export function currentReading(): object | null {
+  return reading;
 }
 
 function hiddenNow(): RegExp | null {

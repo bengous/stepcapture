@@ -2,6 +2,7 @@
 // worker, and lets them point at an element to write an expected result or to copy its card.
 import { ask } from "./ask.ts";
 import { cardSavedNotice } from "./card-saved.ts";
+import { rememberChoice } from "./choice.ts";
 import { copyCard, failed } from "./copy-card.ts";
 import { descriptionOf } from "./describe.ts";
 import { targetOf } from "./element.ts";
@@ -108,8 +109,7 @@ function remember(kind: ElementStepKind, element: Element): void {
   }
   const choice = choiceAround(element);
   if (choice !== null) {
-    rememberValue(choice.textContent, false);
-    rememberValue(choice.getAttribute("aria-label") ?? "", false);
+    rememberChoice(choice);
   }
 }
 

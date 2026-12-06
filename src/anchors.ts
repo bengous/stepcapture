@@ -1,10 +1,11 @@
 // What names an element by its surroundings when its own attributes and text are shared, for `src/locators.ts`: the
 // nearest ancestor, and the nearest element before it, that a stable attribute names (a table by its `id`, the field
 // a repeated button follows), and the text right after a box that has no label.
+import { shownEchoes } from "./choice.ts";
 import { quoted } from "./describe.ts";
 import { isGeneratedId, TEST_ATTRIBUTES } from "./locators.ts";
 import type { Anchor } from "./locators.ts";
-import { withoutRepeats } from "./mask.ts";
+import { MASK } from "./mask.ts";
 
 const ATTRIBUTE_LIMIT = 80;
 const ANCHOR_DEPTH = 64;
@@ -24,12 +25,21 @@ export function nodeTest(element: Element): string {
     : `*[local-name()='${element.localName}']`;
 }
 
-/** The test attribute, else the `id` that does not look generated, by which `element` can be found. */
-function anchorOf(element: Element): Anchor | null {
+/**
+ * The test attribute, else the `id` that does not look generated, by which `element` can be found; never one that shows
+ * a masked value (`shownEchoes`): a value the page repeats, the code of an option.
+ */
+function anchorOf(element: Element, maskValues: boolean): Anchor | null {
+  const shown = shownEchoes(element, maskValues, false);
   for (const name of [...TEST_ATTRIBUTES, "id"]) {
     const raw = element.getAttribute(name)?.trim() ?? "";
-    const value = withoutRepeats(raw);
-    if (raw !== "" && value.length <= ATTRIBUTE_LIMIT && (name !== "id" || !isGeneratedId(raw))) {
+    const value = shown([name, raw]);
+    if (
+      raw !== "" &&
+      !value.includes(MASK) &&
+      value.length <= ATTRIBUTE_LIMIT &&
+      (name !== "id" || !isGeneratedId(raw))
+    ) {
       return { tag: nodeTest(element), name, value };
     }
   }
@@ -37,10 +47,10 @@ function anchorOf(element: Element): Anchor | null {
 }
 
 /** The nearest ancestor of `element` that an anchor names. */
-export function anchorAbove(element: Element): Anchor | null {
+export function anchorAbove(element: Element, maskValues: boolean): Anchor | null {
   let current = element.parentElement;
   for (let depth = 0; current !== null && depth < ANCHOR_DEPTH; depth += 1) {
-    const anchor = current.localName === "body" ? null : anchorOf(current);
+    const anchor = current.localName === "body" ? null : anchorOf(current, maskValues);
     if (anchor !== null) {
       return anchor;
     }
@@ -50,7 +60,7 @@ export function anchorAbove(element: Element): Anchor | null {
 }
 
 /** The nearest element before `element` in the document, not one of its ancestors, that an anchor names. */
-export function anchorBefore(element: Element): Anchor | null {
+export function anchorBefore(element: Element, maskValues: boolean): Anchor | null {
   // Document order backwards: the previous sibling's deepest last descendant, else the parent.
   let node: Element | null = element;
   for (let seen = 0; node !== null && seen < BEFORE_ELEMENTS; seen += 1) {
@@ -64,7 +74,7 @@ export function anchorBefore(element: Element): Anchor | null {
       }
     }
     // An ancestor holds the element: `following::` would not find it after.
-    const anchor = node === null || node.contains(element) ? null : anchorOf(node);
+    const anchor = node === null || node.contains(element) ? null : anchorOf(node, maskValues);
     if (anchor !== null) {
       return anchor;
     }
