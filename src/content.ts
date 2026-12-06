@@ -2,61 +2,24 @@
 // worker, and lets them point at an element to write an expected result or to copy its card.
 import { ask } from "./ask.ts";
 import { cardSavedNotice } from "./card-saved.ts";
-import { rememberChoice } from "./choice.ts";
+import { INTERACTIVE, isField, isTyped, typedValueOf } from "./controls.ts";
 import { copyCard, failed } from "./copy-card.ts";
 import { descriptionOf } from "./describe.ts";
+import { editableText, editingHostOf, isEditingHost } from "./editable.ts";
 import { targetOf } from "./element.ts";
 import { answerFields, fieldsReport } from "./fields-report.ts";
+import { watchKeyChoices } from "./key-choice.ts";
 import { locator } from "./locate.ts";
-import {
-  hidingRepeats,
-  choiceAround,
-  isPasswordField,
-  rememberPassword,
-  rememberValue,
-  withoutRepeats,
-} from "./mask.ts";
+import { hidingRepeats, isPasswordField, rememberPassword, withoutRepeats } from "./mask.ts";
 import type { FieldsReport, PageMessage } from "./messages.ts";
 import { hideNotice, showNotice } from "./notice.ts";
 import { currentPointing, pointingNow, startPointing, stopPointing } from "./pointing.ts";
 import type { Pointing } from "./pointing.ts";
+import { rememberStep, rememberText } from "./remember.ts";
 import { watchScrolls } from "./scrolled.ts";
 import type { ElementStepKind } from "./session.ts";
-import { typedLast, watchTyping } from "./typed.ts";
+import { watchTyping } from "./typed.ts";
 
-const INTERACTIVE =
-  "a[href], button, summary, label, [role=button], [role=link], [role=tab], [role=menuitem], [role=menuitemcheckbox], [role=menuitemradio], [role=option], [role=checkbox], [role=radio], [role=switch], [role=treeitem], [role=combobox], [role=slider], [role=spinbutton], input, select, textarea";
-const FIELD_TYPES: ReadonlySet<string> = new Set([
-  "checkbox",
-  "radio",
-  "text",
-  "email",
-  "password",
-  "search",
-  "tel",
-  "url",
-  "number",
-  "date",
-  "datetime-local",
-  "month",
-  "time",
-  "week",
-  "color",
-  "range",
-  "file",
-]);
-const UNTYPED_INPUTS: ReadonlySet<string> = new Set([
-  "checkbox",
-  "radio",
-  "file",
-  "range",
-  "color",
-  "button",
-  "submit",
-  "reset",
-  "image",
-  "hidden",
-]);
 const SUBMIT_AFTER_CLICK_MS = 1000;
 // A press and the click that ends it, at most this far apart, are one gesture.
 const PRESS_MS = 3000;
@@ -74,55 +37,14 @@ let lastFill: { readonly element: Element | null; readonly value: string } = {
 };
 let pressed: { readonly element: Element; readonly at: number } | null = null;
 
-function isTyped(element: Element): boolean {
-  return (
-    element instanceof HTMLTextAreaElement ||
-    (element instanceof HTMLInputElement && !UNTYPED_INPUTS.has(element.type))
-  );
-}
-
-/**
- * Keeps in this page's memory the value the step masks, so that it is masked where the page shows it again: a typed
- * value, a native select's chosen options, a choice in a select built from other elements; a password always.
- */
-function remember(kind: ElementStepKind, element: Element): void {
-  if (
-    kind === "fill" &&
-    (element instanceof HTMLInputElement || element instanceof HTMLTextAreaElement)
-  ) {
-    const password = isPasswordField(element);
-    if (maskValues || password) {
-      rememberValue(element.value, password);
-      // What the tester typed last, which the page may have taken: a chip input empties on Enter.
-      rememberValue(typedLast(element), password);
-    }
-    return;
-  }
-  if (!maskValues) {
-    return;
-  }
-  if (kind === "select" && element instanceof HTMLSelectElement) {
-    for (const option of element.selectedOptions) {
-      rememberValue(option.text, false);
-    }
-    return;
-  }
-  const choice = choiceAround(element);
-  if (choice !== null) {
-    rememberChoice(choice);
-  }
-}
-
 function emit(kind: ElementStepKind, element: Element, note: string): void {
   hideNotice();
-  if (
-    kind === "fill" &&
-    (element instanceof HTMLInputElement || element instanceof HTMLTextAreaElement)
-  ) {
-    lastFill = { element, value: element.value };
+  keyChoices.stepped();
+  if (kind === "fill") {
+    lastFill = { element, value: typedValueOf(element) };
   }
   const top = globalThis.window === globalThis.top;
-  remember(kind, element);
+  rememberStep(kind, element, maskValues);
   ask({
     type: "step",
     step: {
@@ -144,9 +66,7 @@ function emit(kind: ElementStepKind, element: Element, note: string): void {
  */
 function send(kind: ElementStepKind, element: Element, note = ""): void {
   if (typing !== null && typing !== element) {
-    const field = typing;
-    typing = null;
-    emit("fill", field, "");
+    leave(typing);
   }
   if (kind === "fill" && typing === element) {
     typing = null;
@@ -154,27 +74,55 @@ function send(kind: ElementStepKind, element: Element, note = ""): void {
   emit(kind, element, note);
 }
 
+/**
+ * Writes the field being typed in, left by the tester. An editable element sends no `change`: its step comes here,
+ * from the next step or the focus leaving it, unless its text is the one its last step wrote (a key that only formats
+ * it, as Ctrl+B does, sends `input` too).
+ */
+function leave(field: Element): void {
+  typing = null;
+  if (
+    !isEditingHost(field) ||
+    lastFill.element !== field ||
+    lastFill.value !== editableText(field)
+  ) {
+    emit("fill", field, "");
+  }
+}
+
 function elementOf(node: EventTarget | null): Element | null {
   return node instanceof Element ? node : null;
 }
 
 function onInput(event: Event): void {
-  // A field in a shadow root, which `passwordsShown` does not watch, is remembered as it is typed in.
-  const typed = elementOf(event.composedPath()[0] ?? null);
-  if (typed !== null && isPasswordField(typed)) {
-    rememberPassword(typed);
+  // The element typed in, inside an open shadow root too, where `target` is the shadow root's host. A field in a shadow
+  // root, which `passwordsShown` does not watch, is remembered as it is typed in.
+  const element = elementOf(event.composedPath()[0] ?? null);
+  if (element !== null && isPasswordField(element)) {
+    rememberPassword(element);
   }
-  const element = elementOf(event.target);
-  if (recording && element !== null && isTyped(element)) {
-    typing = element;
+  if (!recording || element === null) {
+    return;
+  }
+  // An editor sends `input` from its root; a paragraph inside it would be a field of its own.
+  const field = isTyped(element) ? element : editingHostOf(element);
+  if (field !== null) {
+    typing = field;
+    keyChoices.typedIn(field);
   }
 }
 
-function isField(element: Element): boolean {
-  if (element instanceof HTMLSelectElement || element instanceof HTMLTextAreaElement) {
-    return true;
+/** An editable element sends no `change` when it is left: its step is written as the focus leaves it. */
+function onFocusOut(event: FocusEvent): void {
+  const field = typing;
+  if (!recording || field === null || !isEditingHost(field)) {
+    return;
   }
-  return element instanceof HTMLInputElement && FIELD_TYPES.has(element.type);
+  const left = elementOf(event.composedPath()[0] ?? event.target);
+  const next = event.relatedTarget;
+  if (left !== null && field.contains(left) && !(next instanceof Node && field.contains(next))) {
+    leave(field);
+  }
 }
 
 function onPointerDown(event: PointerEvent): void {
@@ -209,6 +157,10 @@ function onClick(event: MouseEvent): void {
   const clicked = clickedOf(event);
   const element = clicked?.closest(INTERACTIVE) ?? clicked;
   if (!recording || pointingNow(event) || element === null || !event.isTrusted) {
+    return;
+  }
+  if (keyChoices.isKeyClick(event, element)) {
+    // The click a native button sends for the key that chose it: the choice is a step already.
     return;
   }
   if (isField(element)) {
@@ -281,16 +233,30 @@ passwordsShown.observe(document, {
 });
 
 watchScrolls();
-watchTyping((field, value) => {
-  const password = isPasswordField(field);
-  if (recording && (maskValues || password)) {
-    rememberValue(value, password);
-  }
+const keyChoices = watchKeyChoices({
+  active: (event) => recording && !pointingNow(event),
+  types: (element) => isTyped(element) || editingHostOf(element) !== null,
+  chosen: (opener, option) => {
+    if (opener !== null) {
+      send("click", opener);
+    }
+    send("click", option);
+  },
 });
+watchTyping(
+  (field, value) => {
+    const password = isPasswordField(field);
+    if (recording && (maskValues || password)) {
+      rememberText(value, password);
+    }
+  },
+  () => recording,
+);
 globalThis.addEventListener("pointerdown", onPointerDown, true);
 globalThis.addEventListener("click", onClick, true);
 globalThis.addEventListener("change", onChange, true);
 globalThis.addEventListener("input", onInput, true);
+globalThis.addEventListener("focusout", onFocusOut, true);
 globalThis.addEventListener("submit", onSubmit, true);
 
 chrome.runtime.onMessage.addListener(

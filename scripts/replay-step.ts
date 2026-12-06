@@ -144,6 +144,18 @@ function liveState(locator: Locator): Promise<LiveState> {
       element instanceof HTMLTextAreaElement
     ) {
       ({ value } = element);
+    } else if (element instanceof HTMLElement && element.isContentEditable) {
+      // The root of an editable element: its text as `editableText` in `src/editable.ts` reads it.
+      const parent = element.parentElement;
+      if (parent === null || !parent.isContentEditable) {
+        value = element.innerText
+          .replaceAll(/[\u200B\u2060\uFEFF]/gu, "")
+          .replaceAll("\u00A0", " ")
+          .split("\n")
+          .map((line) => line.trimEnd())
+          .filter((line) => line.trim() !== "")
+          .join("\n");
+      }
     }
     return {
       text: (element.textContent ?? "").replaceAll(/\s+/gu, " ").trim().slice(0, 200),

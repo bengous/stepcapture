@@ -193,8 +193,8 @@ async function record(maskValues: boolean, pinShownFirst = false): Promise<void>
     })
     .parse(JSON.parse(json)).steps;
   check(
-    `${how}: the three fields, the password typed again once shown, the radio button and each click were recorded`,
-    steps.filter(({ kind }) => kind === "fill").length === 4 &&
+    `${how}: the three fields, the password typed again once shown, the remark typed in an editable element, the radio button and each click were recorded`,
+    steps.filter(({ kind }) => kind === "fill").length === 5 &&
       steps.filter(({ kind }) => kind === "check").length === 1 &&
       steps.filter(({ kind }) => kind === "click").length === (pinShownFirst ? 4 : 3),
     JSON.stringify(steps.map(({ kind }) => kind)),

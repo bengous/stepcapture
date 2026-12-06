@@ -239,7 +239,33 @@ let pattern: { readonly key: string; readonly regex: RegExp | null } = { key: ""
 // for that reading (`src/choice.ts`).
 let reading: object | null = null;
 
-const normal = (text: string): string => text.replaceAll(/\s+/gu, " ").trim();
+// Characters that draw nothing: an editor's fillers (U+200B, CKEditor's U+2060, U+FEFF), joiners, marks of direction.
+// A value is kept without them, and matched with any of them between its characters, so that the text typed in an
+// editor that held one is found where the page shows it without, and the other way round.
+const INVISIBLE = /\p{Cf}/gu;
+
+const normal = (text: string): string =>
+  text.replaceAll(INVISIBLE, "").replaceAll(/\s+/gu, " ").trim();
+
+const escapedChar = (char: string): string => char.replace(/[$()*+.?[\\\]^{|}]/u, String.raw`\$&`);
+
+const spread = (word: string): string => Array.from(word, escapedChar).join(String.raw`\p{Cf}*`);
+
+/** The source of a pattern that finds `value` in the page's text as it is, with invisible characters anywhere in it. */
+export function exactSource(value: string): string {
+  return spread(value.replaceAll(INVISIBLE, ""));
+}
+
+/**
+ * The source of a pattern that finds `value` in the page's text whatever its spacing, with invisible characters
+ * (`INVISIBLE`) anywhere in it; its case is the flags' work.
+ */
+export function looseSource(value: string): string {
+  return normal(value)
+    .split(" ")
+    .map((word) => spread(word))
+    .join(String.raw`[\s\p{Cf}]+`);
+}
 
 /**
  * Keeps `value` to mask where the page shows it again, from `REPEAT_FLOOR` characters on: a password whatever the mask
@@ -286,12 +312,7 @@ function hiddenNow(): RegExp | null {
     .toSorted((left, right) => right.length - left.length);
   const key = `${hiding}\u0000${values.join("\u0000")}`;
   if (pattern.key !== key) {
-    const alternatives = values.map((value) =>
-      value
-        .split(" ")
-        .map((word) => word.replaceAll(/[$()*+.?[\\\]^{|}]/gu, String.raw`\$&`))
-        .join(String.raw`\s+`),
-    );
+    const alternatives = values.map((value) => looseSource(value));
     pattern = {
       key,
       regex: values.length === 0 ? null : new RegExp(alternatives.join("|"), "giu"),

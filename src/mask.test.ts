@@ -49,6 +49,7 @@ describe("withoutRepeats", () => {
   rememberValue("Pw (secret) [1]+$^.*?{x}|\\/", true);
   rememberValue("Jean  Dupont", false);
   rememberValue("Bob", false);
+  rememberValue("\u200BChat\u2060-message-6601", false);
 
   test("masks nothing outside hidingRepeats", () => {
     expect(withoutRepeats("Hi Zq7-name-7707")).toBe("Hi Zq7-name-7707");
@@ -66,6 +67,17 @@ describe("withoutRepeats", () => {
     expect(
       hidingRepeats(false, () => withoutRepeats("Zq7-name-7707 Pw (secret) [1]+$^.*?{x}|\\/")),
     ).toBe("Zq7-name-7707 ••••");
+  });
+
+  test("finds a value whatever invisible characters it was typed or is shown with", () => {
+    expect(
+      hidingRepeats(true, () =>
+        withoutRepeats("Re: Chat-message-6601 / Cha\u200Bt-mes\uFEFFsage-6601 / Jean\u200B Dupont"),
+      ),
+    ).toBe("Re: •••• / •••• / ••••");
+    expect(hidingRepeats(true, () => withoutRepeats("\u200B\u200B\u200B\u200B"))).toBe(
+      "\u200B\u200B\u200B\u200B",
+    );
   });
 
   test("keeps a value shorter than the floor, which would mask ordinary words", () => {
