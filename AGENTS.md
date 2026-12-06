@@ -35,7 +35,7 @@ This file holds what every change needs. What concerns some files only is a rule
 | `bench.md` | the verification bench, `bench/` |
 | `release.md` | a change to what the build writes (its fragment), `VERSION`, the release script and job |
 
-The `verify-stepcapture` skill (`.agents/skills/`, linked from `.claude/skills/`) is how a change is shown to work: the behavior, from the headless flow to the user's Brave. Its `bench.md` is how a change is verified against main with `bun run bench`, scaled to what the change can break, and the author's checklist before handing a change over.
+The `verify-stepcapture` skill (`.agents/skills/`, linked from `.claude/skills/`) is how a change is shown to work: the behavior, from the headless flow to the user's Brave. A pull request is proven by its author, who leaves a proof sheet in its description (`author.md` there), then by one re-tester, an agent other than the author, who replays the sheet through every round and merges (`retest.md`); how deep each goes follows the most sensitive thing the diff touches, and `checklist.md` lists by trigger what re-testers refused before. Its `bench.md` is how a change is compared with main with `bun run bench`.
 
 ## What every change keeps
 
