@@ -11,9 +11,9 @@ This file holds what every change needs. What concerns some files only is a rule
 | `export-downloads.md` | the export zip, the card files, what the popup says of a download |
 | `element-card.md` | the element card and its clipboard write |
 | `settings.md` | the settings, the popup and options pages, who may ask what |
-| `masking.md` | what a step reads from the page, and how a value is masked there |
+| `masking.md` | what a step reads from the page (its name, its XPath candidates, the DOM block), and how a value is masked there |
 | `screenshot-covers.md` | the grey covers drawn on screenshots |
-| `tests.md` | the unit tests, `e2e/`, the live check and its seats |
+| `tests.md` | the unit tests, how an XPath is counted, `e2e/`, the live check and its seats |
 
 The `verify-stepcapture` skill (`.agents/skills/`, linked from `.claude/skills/`) is how a change is shown to work: the behavior, from the headless flow to the user's Brave.
 
@@ -28,13 +28,13 @@ The `verify-stepcapture` skill (`.agents/skills/`, linked from `.claude/skills/`
 
 ## Types
 
-- `src/session.ts` holds the recording as stored and as exported, as zod schemas the types come from: its field names and values are the `steps.json` format agents read. Tighten a schema there; change a field only as an export format change. A schema drops the keys it does not name, so a field missing there never reaches storage.
+- `src/session.ts` holds the recording as stored and as exported, as zod schemas the types come from: its field names and values are the `steps.json` format agents read. Tighten a schema there; change a field only as an export format change, with the README's "What a step holds" and `bun run replay` (`scripts/replay.ts`), which reads it. A schema drops the keys it does not name, so a field missing there never reaches storage.
 - `src/messages.ts` holds every request between popup, page and service worker with its reply. A new request starts in `RequestSchema` there: the service worker's `handle` then fails to compile until it answers it with the promised reply.
 - `tsconfig.json` checks the runtime (`chrome`, DOM, no Bun); `tsconfig.tools.json` checks the unit tests, `e2e/` and `scripts/` (Bun).
 
 ## Commands
 
-- `bun run check` runs the typecheck, the lint, the format check, the unit tests and the headless flow, on pages `e2e/kit.ts` serves on the loopback: it reaches no other host. It takes about four minutes on a workstation and over nine in a cloud session (9 min 14 s at 0.12.1), longer than a foreground command may wait there: run it in the background, wait for it, and read its exit code, since the headless flow prints one `ok` or `FAIL` line per check and no total. A file of `e2e/` runs alone with `bun e2e/NAME.e2e.ts` after `bun run build`.
+- `bun run check` runs the typecheck, the lint, the format check, the unit tests and the headless flow, on pages `e2e/kit.ts` serves on the loopback: it reaches no other host. It takes about four minutes on a workstation and about nine in a cloud session (8 min 41 s and 9 min 14 s at 0.12.1), too close to what a foreground command may wait there (ten): run it in the background, wait for it, and read its exit code, since the headless flow prints one `ok` or `FAIL` line per check and no total. A file of `e2e/` runs alone with `bun e2e/NAME.e2e.ts` after `bun run build`.
 - `bun run verify:live` presses the shortcuts with native keys in a shown Chromium, about thirty seconds; `bun run verify:site` records on a third-party page, about fifteen. Both print `ok` or `FAIL` lines and answer by their exit code. `tests.md` says how they run.
 
 ## Cloud sessions
