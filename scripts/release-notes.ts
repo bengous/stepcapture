@@ -8,9 +8,7 @@ export type Bump = "minor" | "patch";
 export interface Fragment {
   readonly file: string;
   readonly bump: Bump;
-  /** The fragment's list items, one per change a tester sees. */
   readonly changes: readonly string[];
-  /** What the change was not measured on, if the fragment says. */
   readonly notMeasured: string | undefined;
 }
 
@@ -20,6 +18,7 @@ const SEMVER = /^(\d+)\.(\d+)\.(\d+)$/u;
 const FRONT_MATTER = /^---\nbump: (minor|patch)\n---\n/u;
 const NOT_MEASURED = "Not measured: ";
 const VERSION_LINE = /^const VERSION = "(\d+\.\d+\.\d+)";$/mu;
+const FRAGMENT_FILE = /^release-notes\.d\/[^/]+\.md$/u;
 
 function semver(version: string): Semver {
   const parts = SEMVER.exec(version);
@@ -35,8 +34,22 @@ function compare(left: string, right: string): number {
 }
 
 /**
+ * The fragments among the files under release-notes.d/: `<name>.md` at its top. Refuses any other file there, which
+ * the release would leave unread.
+ */
+export function fragmentFiles(files: readonly string[]): string[] {
+  const stray = files.filter((file) => !FRAGMENT_FILE.test(file));
+  if (stray.length > 0) {
+    throw new Error(
+      `${stray.join(", ")}: ${FRAGMENTS}/ holds only fragments, named <name>.md at its top.`,
+    );
+  }
+  return files.toSorted();
+}
+
+/**
  * A fragment's text: front matter naming its bump, then list items (`- `, continued on lines indented by two spaces),
- * and at most one `Not measured: ` line.
+ * and at most one `Not measured: ` line, continued the same way.
  */
 export function parseFragment(file: string, text: string): Fragment {
   const front = FRONT_MATTER.exec(text.replaceAll("\r\n", "\n"));
@@ -47,6 +60,7 @@ export function parseFragment(file: string, text: string): Fragment {
   }
   const changes: string[] = [];
   let notMeasured: string | undefined;
+  let continuing: "change" | "notMeasured" | undefined;
   const lines = text.replaceAll("\r\n", "\n").slice(front[0].length).split("\n");
   for (const [index, line] of lines.entries()) {
     const last = changes.at(-1);
@@ -55,10 +69,14 @@ export function parseFragment(file: string, text: string): Fragment {
     }
     if (line.startsWith("- ")) {
       changes.push(line);
-    } else if (line.startsWith("  ") && last !== undefined) {
+      continuing = "change";
+    } else if (line.startsWith("  ") && continuing === "change" && last !== undefined) {
       changes[changes.length - 1] = `${last}\n${line}`;
+    } else if (line.startsWith("  ") && continuing === "notMeasured") {
+      notMeasured = `${notMeasured ?? ""} ${line.trim()}`;
     } else if (line.startsWith(NOT_MEASURED) && notMeasured === undefined) {
       notMeasured = line.slice(NOT_MEASURED.length);
+      continuing = "notMeasured";
     } else {
       throw new Error(
         `${file}, line ${String(index + 4)}: a fragment holds list items ("- ") and one "${NOT_MEASURED}" line, not: ${line}`,
@@ -71,7 +89,6 @@ export function parseFragment(file: string, text: string): Fragment {
   return { file, bump: front[1] === "minor" ? "minor" : "patch", changes, notMeasured };
 }
 
-/** The `VERSION` that `src/manifest.ts`'s text holds. */
 export function sourceVersion(manifestSource: string): string {
   const found = VERSION_LINE.exec(manifestSource);
   if (found?.[1] === undefined) {
@@ -80,7 +97,6 @@ export function sourceVersion(manifestSource: string): string {
   return found[1];
 }
 
-/** `src/manifest.ts`'s text with `VERSION` set to `version`. */
 export function withVersion(manifestSource: string, version: string): string {
   semver(version);
   sourceVersion(manifestSource);
@@ -125,7 +141,6 @@ export function releasedVersions(tags: readonly string[]): string[] {
     .toSorted(compare);
 }
 
-/** The release's notes, in the form testers read: how to install, how to update, what changed since `previous`. */
 export function releaseNotes(previous: string | undefined, fragments: readonly Fragment[]): string {
   const changes = fragments.flatMap((fragment) => fragment.changes);
   const notMeasured = fragments.flatMap((fragment) =>
@@ -163,7 +178,6 @@ export function checkManifest(manifestJson: string, version: string): void {
   }
 }
 
-/** The files whose content differs between two builds, each given as its files' paths and hashes. */
 export function changedFiles(
   base: ReadonlyMap<string, string>,
   head: ReadonlyMap<string, string>,
@@ -175,9 +189,7 @@ export function changedFiles(
 export interface PullRequest {
   readonly baseVersion: string;
   readonly headVersion: string;
-  /** What the build writes differently between the base and the head. */
   readonly changed: readonly string[];
-  /** The fragments the pull request adds. */
   readonly added: readonly string[];
 }
 

@@ -3,6 +3,7 @@ import { describe, expect, test } from "bun:test";
 import {
   changedFiles,
   checkManifest,
+  fragmentFiles,
   parseFragment,
   pullRequestProblems,
   releaseNotes,
@@ -33,6 +34,21 @@ describe("parseFragment", () => {
     });
   });
 
+  test("continues the Not measured line, not the last change, with an indented line", () => {
+    const parsed = parseFragment(
+      "a.md",
+      "---\nbump: patch\n---\n- Fix.\n\nNot measured: Edge\n  and Windows.\n",
+    );
+    expect(parsed.changes).toEqual(["- Fix."]);
+    expect(parsed.notMeasured).toBe("Edge and Windows.");
+  });
+
+  test("refuses a fragment that does not open on its front matter, as the release reads the file", () => {
+    expect(() => parseFragment("a.md", "\n---\nbump: patch\n---\n- Fix.\n")).toThrow(
+      "front matter",
+    );
+  });
+
   test("refuses a fragment without its front matter, with no change, or with free text", () => {
     expect(() => parseFragment("a.md", "- A change.\n")).toThrow("front matter");
     expect(() => parseFragment("a.md", "---\nbump: major\n---\n- A change.\n")).toThrow(
@@ -42,6 +58,22 @@ describe("parseFragment", () => {
     expect(() =>
       parseFragment("a.md", "---\nbump: patch\n---\n- A change.\nInternal refactor.\n"),
     ).toThrow("line 5");
+  });
+});
+
+describe("fragmentFiles", () => {
+  test("takes <name>.md at the folder's top and refuses any other file, which the release would not read", () => {
+    expect(fragmentFiles(["release-notes.d/b.md", "release-notes.d/café.md"])).toEqual([
+      "release-notes.d/b.md",
+      "release-notes.d/café.md",
+    ]);
+    for (const stray of [
+      "release-notes.d/fix.markdown",
+      "release-notes.d/fix.MD",
+      "release-notes.d/ui/fix.md",
+    ]) {
+      expect(() => fragmentFiles(["release-notes.d/a.md", stray])).toThrow(stray);
+    }
   });
 });
 

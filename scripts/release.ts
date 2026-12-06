@@ -13,13 +13,13 @@ import { appendFile, mkdir, readdir, rm } from "node:fs/promises";
 import { join } from "node:path";
 import { parseArgs } from "node:util";
 
-import { buildOf, dropBuild } from "../bench/runs.ts";
 import { zipParts } from "../src/export/zip.ts";
 import { readZip } from "./read-zip.ts";
 import {
   changedFiles,
   checkManifest,
   FRAGMENTS,
+  fragmentFiles,
   parseFragment,
   pullRequestProblems,
   releaseNotes,
@@ -34,12 +34,22 @@ const MANIFEST = "src/manifest.ts";
 const USAGE =
   "Usage: bun run release check-pr [--base REF] [--head REF] | bun run release prepare --out DIR";
 
-function git(args: readonly string[], cwd = ROOT): string {
+function gitRaw(args: readonly string[], cwd = ROOT): string {
   const done = Bun.spawnSync(["git", ...args], { cwd, stdout: "pipe", stderr: "pipe" });
   if (done.exitCode !== 0) {
     throw new Error(`git ${args.join(" ")} failed:\n${done.stderr.toString()}`);
   }
-  return done.stdout.toString().trim();
+  return done.stdout.toString();
+}
+
+function git(args: readonly string[], cwd = ROOT): string {
+  return gitRaw(args, cwd).trim();
+}
+
+function paths(args: readonly string[]): string[] {
+  return gitRaw([...args.slice(0, 1), "-z", ...args.slice(1)])
+    .split("\0")
+    .filter((path) => path !== "");
 }
 
 function run(command: readonly string[], cwd: string): void {
@@ -63,68 +73,78 @@ async function filesOf(dir: string): Promise<Map<string, string>> {
   return files;
 }
 
+/** A worktree of `commit` at `into`, with its own install from its own lockfile, built. Gives its `dist/`. */
+async function buildOf(commit: string, into: string): Promise<string> {
+  await dropWorktree(into);
+  git(["worktree", "add", "--detach", into, commit]);
+  run(["bun", "install", "--frozen-lockfile"], into);
+  run(["bun", "scripts/build.ts"], into);
+  return join(into, "dist");
+}
+
+async function dropWorktree(path: string): Promise<void> {
+  if (existsSync(path)) {
+    git(["worktree", "remove", "--force", path]);
+  }
+  await rm(path, { recursive: true, force: true });
+  git(["worktree", "prune"]);
+}
+
 async function checkPullRequest(base: string, head: string, scratch: string): Promise<void> {
   const [baseCommit, headCommit] = [
     git(["rev-parse", `${base}^{commit}`]),
     git(["rev-parse", `${head}^{commit}`]),
   ];
-  // Both builds share the checkout's node_modules from sibling folders, so the paths a bundle names are the same.
+  // Sibling folders, each with its own node_modules: the module paths a bundle names are the same in both.
   const [baseBuild, headBuild] = [join(scratch, "base"), join(scratch, "head")];
   try {
     const [before, after] = [
       await buildOf(baseCommit, baseBuild),
       await buildOf(headCommit, headBuild),
     ];
-    const added = git([
-      "diff",
-      "--name-only",
-      "--diff-filter=A",
-      baseCommit,
-      headCommit,
-      "--",
-      FRAGMENTS,
-    ])
-      .split("\n")
-      .filter((file) => file !== "");
-    const fragments = git(["ls-tree", "--name-only", headCommit, "--", `${FRAGMENTS}/`]).split(
-      "\n",
+    const fragments = fragmentFiles(
+      paths(["ls-tree", "-r", "--name-only", headCommit, "--", FRAGMENTS]),
     );
-    for (const file of fragments.filter((path) => path.endsWith(".md"))) {
-      parseFragment(file, git(["show", `${headCommit}:${file}`]));
+    for (const file of fragments) {
+      parseFragment(file, gitRaw(["show", `${headCommit}:${file}`]));
     }
+    const added = fragmentFiles(
+      paths(["diff", "--name-only", "--diff-filter=A", baseCommit, headCommit, "--", FRAGMENTS]),
+    );
     const problems = pullRequestProblems({
-      baseVersion: sourceVersion(git(["show", `${baseCommit}:${MANIFEST}`])),
-      headVersion: sourceVersion(git(["show", `${headCommit}:${MANIFEST}`])),
-      changed: changedFiles(await filesOf(before.dist), await filesOf(after.dist)),
+      baseVersion: sourceVersion(gitRaw(["show", `${baseCommit}:${MANIFEST}`])),
+      headVersion: sourceVersion(gitRaw(["show", `${headCommit}:${MANIFEST}`])),
+      changed: changedFiles(await filesOf(before), await filesOf(after)),
       added,
     });
     if (problems.length > 0) {
       throw new Error(problems.join("\n"));
     }
     console.log(
-      `ok: ${before.commit}..${after.commit} ${added.length > 0 ? `adds ${added.join(", ")}` : "leaves the build as it is"}.`,
+      `ok: ${baseCommit.slice(0, 7)}..${headCommit.slice(0, 7)} ${added.length > 0 ? `adds ${added.join(", ")}` : "leaves the build as it is"}.`,
     );
   } finally {
-    await dropBuild(baseBuild);
-    await dropBuild(headBuild);
+    await dropWorktree(baseBuild);
+    await dropWorktree(headBuild);
   }
 }
 
-/** The fragments of the commit checked out in `tree`, by file name. */
 async function fragmentsIn(tree: string): Promise<ReturnType<typeof parseFragment>[]> {
   const dir = join(tree, FRAGMENTS);
   if (!existsSync(dir)) {
     return [];
   }
-  const names = (await readdir(dir)).filter((name) => name.endsWith(".md")).toSorted();
+  const files = fragmentFiles(
+    (await readdir(dir, { recursive: true, withFileTypes: true }))
+      .filter((entry) => !entry.isDirectory())
+      .map((entry) => join(entry.parentPath, entry.name).slice(tree.length + 1)),
+  );
   return Promise.all(
-    names.map(async (name) =>
-      parseFragment(`${FRAGMENTS}/${name}`, await Bun.file(join(dir, name)).text()),
-    ),
+    files.map(async (file) => parseFragment(file, await Bun.file(join(tree, file)).text())),
   );
 }
 
-/** The `v*` tags, local and on origin: a tag pushed since the checkout still counts. */
+// Local and on origin: a tag pushed since the checkout still counts.
 function tags(): string[] {
   const remote = git(["ls-remote", "--tags", "--refs", "origin", "v*"])
     .split("\n")
@@ -150,12 +170,12 @@ async function zipDist(dist: string, modified: Date): Promise<Uint8Array<ArrayBu
 }
 
 async function prepare(out: string): Promise<void> {
-  const tree = join(out, "tree");
-  if (existsSync(tree)) {
-    git(["worktree", "remove", "--force", tree]);
+  if (existsSync(out) && (await readdir(out)).length > 0) {
+    throw new Error(`${out} is not empty: give prepare a new or empty folder.`);
   }
-  await rm(out, { recursive: true, force: true });
+  const tree = join(out, "tree");
   await mkdir(out, { recursive: true });
+  git(["worktree", "prune"]);
   git(["worktree", "add", "--detach", tree, "HEAD"]);
   const fragments = await fragmentsIn(tree);
   const source = await Bun.file(join(tree, MANIFEST)).text();
