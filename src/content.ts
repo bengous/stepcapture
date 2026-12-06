@@ -8,6 +8,7 @@ import { descriptionOf } from "./describe.ts";
 import { editableText, editingHostOf, isEditingHost } from "./editable.ts";
 import { targetOf } from "./element.ts";
 import { answerFields, fieldsReport } from "./fields-report.ts";
+import { shareRemembered } from "./frame-memory.ts";
 import { watchKeyChoices } from "./key-choice.ts";
 import { locator } from "./locate.ts";
 import { hidingRepeats, isPasswordField, rememberPassword, withoutRepeats } from "./mask.ts";
@@ -233,6 +234,7 @@ passwordsShown.observe(document, {
 });
 
 watchScrolls();
+shareRemembered();
 const keyChoices = watchKeyChoices({
   active: (event) => recording && !pointingNow(event),
   types: (element) => isTyped(element) || editingHostOf(element) !== null,
