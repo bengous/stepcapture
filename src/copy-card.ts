@@ -4,6 +4,7 @@ import { ask } from "./ask.ts";
 import { SAVING_CARD } from "./card-saved.ts";
 import { targetOf } from "./element.ts";
 import type { CountXPath } from "./locators.ts";
+import { hidingRepeats, withoutRepeats } from "./mask.ts";
 import type { Box, Card, PngDataUrl } from "./messages.ts";
 import { showNotice } from "./notice.ts";
 
@@ -55,7 +56,7 @@ export async function copyCard(
 ): Promise<void> {
   const card: Card = {
     url: location.href,
-    title: document.title,
+    title: hidingRepeats(maskValues, () => withoutRepeats(document.title)),
     target: targetOf(element, count, maskValues),
   };
   const box = boxOf(element);

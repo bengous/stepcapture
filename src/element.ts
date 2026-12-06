@@ -4,16 +4,26 @@ import type { Context } from "./context.ts";
 import { descriptionOf, isInjected, quoted, shownAttributesOf } from "./describe.ts";
 import type { Description } from "./describe.ts";
 import { rankXPaths, xpathCandidates } from "./locators.ts";
-import type { CountXPath, LabelMode, LocatorFacts, RankedXPath, Scope } from "./locators.ts";
+import type {
+  Candidate,
+  CountXPath,
+  LabelMode,
+  LocatorFacts,
+  RankedXPath,
+  Scope,
+} from "./locators.ts";
 import {
-  isEditable,
+  hidingRepeats,
   isPasswordField,
+  isValueText,
   MASK,
+  maskRepeats,
   maskTypedText,
   passwordHolders,
+  showsRepeat,
   shownContentOf,
   shownEchoes,
-  typedTextAround,
+  valueTextAround,
 } from "./mask.ts";
 
 export interface Block {
@@ -63,12 +73,13 @@ export function valueOf(element: Element, maskValues: boolean): string | null {
 }
 
 /**
- * What a structure around the target shows of a field in it: its value as the step keeps it; of an editable element,
- * its text masked with the mask, else `null`, for it reads as the text it is.
+ * What a structure around the target shows of a field in it: its value as the step keeps it; of another element whose
+ * text is a value (an editable element, a combobox or an option built from other elements), its text masked with the
+ * mask, else `null`, for it reads as the text it is.
  */
 function keptValueOf(field: Element, maskValues: boolean): string | null {
   const value = valueOf(field, maskValues);
-  return value === null && maskValues && isEditable(field) ? shownContentOf(field, true) : value;
+  return value === null && maskValues && isValueText(field) ? shownContentOf(field, true) : value;
 }
 
 export function stateOf(element: Element, maskValues: boolean): ElementState {
@@ -186,10 +197,12 @@ function cleanAttributes(node: Element, maskValues: boolean, secret: boolean): v
   for (const { name, value } of Array.from(node.attributes)) {
     if (name === "style" || name.startsWith("on") || isInjected(name)) {
       node.removeAttribute(name);
-    } else if (shown([name, value]) !== value) {
-      node.setAttribute(name, MASK);
-    } else if (value.length > ATTRIBUTE_LIMIT) {
-      node.setAttribute(name, `${value.slice(0, ATTRIBUTE_LIMIT)}…`);
+      continue;
+    }
+    const kept = shown([name, value]);
+    const cut = kept.length > ATTRIBUTE_LIMIT ? `${kept.slice(0, ATTRIBUTE_LIMIT)}…` : kept;
+    if (cut !== value) {
+      node.setAttribute(name, cut);
     }
   }
 }
@@ -228,8 +241,9 @@ export function cleanedHtml(element: Element, marked: Element | null, maskValues
     cleanAttributes(node, maskValues, secrets.has(node));
   }
   if (maskValues) {
-    maskTypedText(copy, typedTextAround(element) !== null);
+    maskTypedText(copy, valueTextAround(element) !== null);
   }
+  maskRepeats(copy);
   return copy.outerHTML.replaceAll(/>\s+</gu, "><").replaceAll(/\s{2,}/gu, " ");
 }
 
@@ -258,13 +272,28 @@ export function contextBlock(element: Element, maskValues: boolean): Block {
   return { container: descriptionOf(container, maskValues).openingTag, html };
 }
 
+/**
+ * The candidates that name nothing masked: one built on a masked text or attribute would find nothing, and one built
+ * on a value the page repeats would say it. The absolute path holds no text and stays.
+ */
+function unmaskedCandidates(candidates: readonly Candidate[]): Candidate[] {
+  return candidates.filter(({ xpath }) => !xpath.includes(MASK) && !showsRepeat(xpath));
+}
+
+/**
+ * The step's target. With `maskValues`, every text it holds, read from the page, has the values the tester typed or
+ * chose masked wherever the page shows them again (`hidingRepeats`); the passwords whatever `maskValues`.
+ */
 export function targetOf(element: Element, count: CountXPath, maskValues: boolean): Target {
-  const description = descriptionOf(element, maskValues);
-  return {
-    description,
-    xpaths: rankXPaths(xpathCandidates(locatorFacts(element, description, maskValues)), count),
-    block: contextBlock(element, maskValues),
-    context: contextOf(element, (field) => keptValueOf(field, maskValues)),
-    state: stateOf(element, maskValues),
-  };
+  return hidingRepeats(maskValues, () => {
+    const description = descriptionOf(element, maskValues);
+    const candidates = xpathCandidates(locatorFacts(element, description, maskValues));
+    return {
+      description,
+      xpaths: rankXPaths(unmaskedCandidates(candidates), count),
+      block: contextBlock(element, maskValues),
+      context: contextOf(element, (field) => keptValueOf(field, maskValues)),
+      state: stateOf(element, maskValues),
+    };
+  });
 }

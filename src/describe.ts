@@ -1,7 +1,7 @@
 // What an element is, for a reader who does not see the page: its role, accessible name and label, the heading it
 // sits under, its opening tag. Ported from pinpoint's overlay/describe.ts; the accessible name is a subset of the W3C
 // computation, its sources taken in the order `nameFrom` lists.
-import { shownContentOf, shownEchoes } from "./mask.ts";
+import { shownContentOf, shownEchoes, withoutRepeats } from "./mask.ts";
 
 export type Attribute = readonly [name: string, value: string];
 
@@ -130,8 +130,12 @@ const INJECTED_ATTRIBUTES =
 
 const HEADINGS = "h1, h2, h3, h4, h5, h6, [role=heading]";
 
+/**
+ * A text read from the page, its spaces collapsed. Every text of a step goes through here: during `hidingRepeats` it
+ * comes with the values the tester typed masked, before any cut could leave a part of one.
+ */
 export function quoted(text: string): string {
-  return text.replaceAll(/\s+/gu, " ").trim();
+  return withoutRepeats(text.replaceAll(/\s+/gu, " ").trim());
 }
 
 /** The first `limit` characters of `text`, counted by code point. */

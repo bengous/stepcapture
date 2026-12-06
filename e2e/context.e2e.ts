@@ -81,7 +81,7 @@ const PERSON = {
     of: 2,
     cells: [
       { header: "Nom", text: "Marc Rochat" },
-      { header: "Rôle", text: "Choisir" },
+      { header: "Rôle", text: "••••" },
     ],
   },
 };
@@ -212,7 +212,22 @@ const EXPECTED: readonly (readonly [string, readonly unknown[]])[] = [
       },
     ],
   ],
+  ["click a select that opens on the press, behind a backdrop, as MUI's", []],
+  [
+    "click an option of its panel",
+    [
+      {
+        kind: "list",
+        role: "listbox",
+        name: "Priorité",
+        owner: { role: "combobox", name: "Priorité" },
+        item: { index: 2, of: 3, text: "" },
+      },
+    ],
+  ],
 ];
+// The options chosen below, masked as a native select's chosen option is, wherever the page shows them again.
+const CHOSEN = ["Lausanne", "Vaud", "En attente", "Lecteur", "Haute"];
 
 function checkContexts(
   steps: Session["steps"],
@@ -291,6 +306,9 @@ try {
   await app.getByRole("option", { name: "En attente" }).click();
   await app.locator("#mat-select-3").click();
   await app.getByRole("option", { name: "Lecteur" }).click();
+  await app.locator("#prio").click();
+  await app.getByRole("option", { name: "Haute" }).click();
+  await app.getByRole("combobox", { name: "Priorité" }).getByText("Haute").waitFor();
   const recorded = await settled();
 
   const steps = recorded?.steps ?? [];
@@ -329,6 +347,29 @@ try {
     "masked values stay out of the recording, contexts included",
     !stored.includes("confidentiel") && !stored.includes("Martin"),
   );
+  const press = steps[19]?.target?.description;
+  check(
+    "a click whose press opened a backdrop under the pointer is the pressed select's, not body's",
+    press?.role === "combobox" && press.name === "Priorité",
+    JSON.stringify(press),
+  );
+  const choices = [5, 12, 16, 18, 20].map((index) => steps[index]?.target);
+  check(
+    "a chosen option of a select built from other elements is named and shown masked, its data-value too",
+    choices.every(
+      (target) =>
+        target?.description.role === "option" &&
+        target.description.name === "••••" &&
+        target.state.text === "••••",
+    ) && steps[20]?.target?.description.openingTag.includes('data-value="••••"') === true,
+    JSON.stringify(choices.map((target) => [target?.description, target?.state.text])),
+  );
+  const chosenShown = CHOSEN.filter((name) => stored.toLowerCase().includes(name.toLowerCase()));
+  check(
+    "no chosen option shows in the recording: its step, the select that shows it, the options around it",
+    chosenShown.length === 0,
+    chosenShown.join(", "),
+  );
 
   await popup.open();
   await popup.waitText("#summary", (text) => text.includes("étape"));
@@ -353,7 +394,8 @@ try {
       details.includes("textbox · « •••• » · Pièces jointes 2/3\n") &&
       details.includes("option · Communes 42/312\n") &&
       details.includes("combobox · ligne 2, colonne Rôle\n") &&
-      details.endsWith("option · ligne 2, colonne Rôle"),
+      details.includes("option · ligne 2, colonne Rôle\n") &&
+      details.endsWith("option · Priorité 2/3"),
     details,
   );
   check(
@@ -397,7 +439,7 @@ try {
     '- in dialog "Nouveau dossier"\n- in group "Pièces à joindre"\n',
     '- in listbox "Statut" opened from combobox "Statut", item 2 of 3\n',
     '- in tablist "Dossier", item 2 of 3\n',
-    '- in table, row 2 of 2, column "Rôle"\n  - Nom: Marc Rochat · Rôle: Choisir\n- in listbox "Rôle" opened from combobox "Rôle", item 2 of 3\n',
+    '- in table, row 2 of 2, column "Rôle"\n  - Nom: Marc Rochat · Rôle: ••••\n- in listbox "Rôle" opened from combobox "Rôle", item 2 of 3\n',
   ];
   const missing = lines.filter((line) => !markdown.includes(line));
   check(
