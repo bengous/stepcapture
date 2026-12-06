@@ -17,7 +17,7 @@ A Chrome, Edge and Brave extension: what it records, the export format and the p
 | `src/settings/` | the settings' shape, defaults and schema, the export folder |
 | `src/pages/` | the popup and the settings page, with their html and css |
 
-`e2e/` holds the headless checks (`*.e2e.ts`) and their kit; `bench/` the verification bench (trap pages, third-party scenarios, the comparison with main, the mutations); `scripts/` the build, the e2e runner, the replay, the cloud setup and the README's demo GIF (`scripts/demo.ts`); `.github/workflows/` the CI. A new file goes in its subject's folder, and a rule that covers a whole folder names it with `/**` (`src/mask/**`); the build names the folder of each entry point (`ENTRY_FOLDERS` in `scripts/build.ts`).
+`e2e/` holds the headless checks (`*.e2e.ts`) and their kit; `bench/` the verification bench (trap pages, third-party scenarios, the comparison with main, the mutations); `scripts/` the build, the e2e runner, the replay, the release, the cloud setup and the README's demo GIF (`scripts/demo.ts`); `.github/workflows/` the CI and the release; `release-notes.d/` the fragments of the next release's notes. A new file goes in its subject's folder, and a rule that covers a whole folder names it with `/**` (`src/mask/**`); the build names the folder of each entry point (`ENTRY_FOLDERS` in `scripts/build.ts`).
 
 This file holds what every change needs. What concerns some files only is a rule under `.claude/rules/`, which names those files in its `paths`: Claude Code loads it when it reads one of them; another agent reads it before changing them.
 
@@ -33,6 +33,7 @@ This file holds what every change needs. What concerns some files only is a rule
 | `screenshot-covers.md` | the grey covers drawn on screenshots |
 | `tests.md` | the unit tests, how an XPath is counted, `e2e/`, the live check and its seats, the CI |
 | `bench.md` | the verification bench, `bench/` |
+| `release.md` | a change to what the build writes (its fragment), `VERSION`, the release script and job |
 
 The `verify-stepcapture` skill (`.agents/skills/`, linked from `.claude/skills/`) is how a change is shown to work: the behavior, from the headless flow to the user's Brave. Its `bench.md` is how a change is verified against main with `bun run bench`, scaled to what the change can break, and the author's checklist before handing a change over.
 
@@ -43,7 +44,8 @@ The `verify-stepcapture` skill (`.agents/skills/`, linked from `.claude/skills/`
 - The MV3 CSP forbids `eval` and `new Function`. zod, the one runtime dependency, runs `jitless` (`src/zod.ts`, which every schema imports `z` from); the proof is the end-to-end check that the service worker logs no CSP refusal.
 - zod stays out of the content script, which runs in every frame of every page: no module it imports reaches `src/zod.ts`, it takes only types from the schema modules (`import type`) and asks through `src/ask.ts`, and the service worker alone parses (`RequestSchema`, `SessionSchema`).
 - What the tester asks to mask does not come out, in the export, the popup or an element card. The README's "What stays visible" and "Limits", and `docs/masking.md`, say what is masked and what stays visible, for the client's IT: they change with the code. How it is done is in `masking.md` and `screenshot-covers.md`.
-- `src/manifest.ts` is the manifest. Bump its `VERSION` with each change that ships; its `key` fixes the ID `dfbdjffmipjbpnkljiabijmhmclgmdjn`, on which the user's toolbar pin and shortcuts depend.
+- A change to what `dist/` holds adds a fragment under `release-notes.d/` for testers, and leaves `VERSION` in `src/manifest.ts` to the release, which merging to `main` publishes (`release.md`).
+- `src/manifest.ts` is the manifest. Its `key` fixes the ID `dfbdjffmipjbpnkljiabijmhmclgmdjn`, on which the user's toolbar pin and shortcuts depend.
 
 ## Types
 
@@ -55,8 +57,9 @@ The `verify-stepcapture` skill (`.agents/skills/`, linked from `.claude/skills/`
 
 - `bun run check:fast`: typecheck, lint, format check, unit tests. Run it while iterating; `bun test src/FOLDER` runs one subject's unit tests.
 - `bun run check`: `check:fast`, then the headless flow (`bun run test:e2e`, `scripts/e2e.ts`): every `e2e/*.e2e.ts`, several at a time (`jobs` in `scripts/e2e.ts`), on pages `e2e/kit.ts` serves on the loopback, reaching no other host. With enough jobs, it lasts about as long as its longest file; it ends on a total and answers by its exit code. `bun run test:e2e NAME…` runs those files only.
-- The CI (`.github/workflows/check.yml`) runs `check:fast` and the build, the headless flow, and `verify:live` on a virtual X screen, on every pull request and on `main`. Green `types, lint, format, unit tests, build` and `headless flow` on a branch's head are the proof of those: read them, do not run them again to show it. The live job does not block (`continue-on-error`). `tests.md` says how to read it and what it leaves out.
+- The CI (`.github/workflows/check.yml`) runs `check:fast` and the build, the headless flow, and `verify:live` on a virtual X screen, on every pull request and on `main`; on a pull request, `release notes` too, and on `main`, the release. Green `types, lint, format, unit tests, build` and `headless flow` on a branch's head are the proof of those: read them, do not run them again to show it. The live job does not block (`continue-on-error`). `tests.md` says how to read it and what it leaves out.
 - `bun run bench compare` records the trap pages with main's build and the working tree's, masked and not, and reports what differs; `bun run bench` alone lists its commands.
+- `bun run release check-pr` compares the build of the branch with main's and says whether it needs a fragment; `bun run release prepare --out DIR` makes the release as the CI would, without tagging or pushing.
 - `bun run verify:live` presses the shortcuts with native keys in a shown Chromium; `bun run verify:site` records on two third-party pages. Both print `ok` or `FAIL` lines and answer by their exit code. `tests.md` says how they run.
 
 ## Cloud sessions
@@ -77,5 +80,5 @@ This file, the rules and the skill are loaded into sessions on the repository, a
 - What the code does not show and an agent needs is added, as a fact of the product or its tools in the present tense: a browser limit, a command the environment refuses, a check that fails for another reason than the code, and the constraint each sets.
 - The text speaks of the product as it is. Its past is git's history, its future the issues: no account of how something was found, tried or broken.
 - What the code or a test already says stays out, and so does the state of the work.
-- No duration, version number, date, pull request or issue number: they go stale and tell an agent nothing it can act on. A figure the code holds is named by its constant; a measured browser limit is stated as the limit, not as its measure. Two kinds stay: a version that gates an action (the browser the extension needs, `VERSION` in `src/manifest.ts`) and the measures `README.md` and `docs/` give the client's IT.
+- In the agent instructions (this file, `CLAUDE.md`, `.claude/rules/`, `.agents/skills/`), no duration, version number, date, pull request or issue number: they go stale and tell an agent nothing it can act on. `README.md`, `docs/` and the release notes may carry them. A figure the code holds is named by its constant; a measured browser limit is stated as the limit, not as its measure. A version that gates an action stays (the browser the extension needs).
 - A rule that concerns some files only goes in `.claude/rules/`, with the paths it applies to, and a line in the table above, rather than lengthen this file.

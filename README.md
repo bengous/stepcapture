@@ -14,7 +14,7 @@ The demo runs on the repository's demo application, with native keys and pointer
 
 ## Install
 
-1. Get the extension's folder: unzip a [release](https://github.com/bengous/stepcapture/releases)'s `stepcapture-<version>.zip`, or build it (`bun run build` writes `dist/`). Keep the folder in place: the browser reads it at each launch. Releases are made by hand and may lag the code here; the version shows on the extension's page.
+1. Get the extension's folder: unzip a [release](https://github.com/bengous/stepcapture/releases)'s `stepcapture-<version>.zip`, or build it (`bun run build` writes `dist/`). Keep the folder in place: the browser reads it at each launch. Each change merged here that changes the extension is released, with notes for testers on what changed; the version shows on the extension's page.
 2. Open `chrome://extensions` (`edge://extensions` in Edge), turn on developer mode, **Load unpacked**, and choose the folder. On a managed workstation the IT policy decides whether unpacked extensions may load (`ExtensionInstallAllowlist`, `ExtensionSettings`, `DeveloperToolsAvailability`).
 3. Optionally pin Stepcapture to the toolbar: its badge, which says when a page cannot be recorded, shows there.
 
