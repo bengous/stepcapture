@@ -2,10 +2,10 @@
 // in every part of the page a frame still painted may show (`scrolled.ts`), each placed where that frame shows it.
 
 import { ask } from "../ask.ts";
-import { rememberedValues } from "../mask/mask.ts";
 import type { FieldsReport, Rect } from "../messages.ts";
 import { emptyFound, findIn, valueIn } from "./fields.ts";
 import type { Found } from "./fields.ts";
+import { rememberedAround } from "./frame-memory.ts";
 import { repeatsIn, soughtOf } from "./repeats.ts";
 import { recentlyScrolled, recentShifts } from "./scrolled.ts";
 import type { Shift } from "./scrolled.ts";
@@ -86,7 +86,8 @@ function beforeBoxesScrolled(
 /**
  * Where this frame shows a value, in its viewport: the visible part of each field that shows one, including the
  * fields of its frames of the same origin, and each frame of another origin, which reports for itself. The values
- * remembered are this recorder's and those of the frames of the same origin it reads (`src/screenshots/frame-memory.ts`).
+ * remembered are this recorder's and those of every frame of its origin around and within it (`rememberedAround` in
+ * `src/screenshots/frame-memory.ts`), as the text export masks them.
  */
 export function fieldsReport(): FieldsReport {
   const viewport = { width: innerWidth, height: innerHeight };
@@ -95,10 +96,7 @@ export function fieldsReport(): FieldsReport {
   const region = shownBy(shifts, viewport);
   const read = emptyFound();
   findIn(document, { x: 0, y: 0 }, region, 0, read);
-  const remembered = new Map(rememberedValues());
-  for (const [value, secret] of read.remembered) {
-    remembered.set(value, remembered.get(value) === true || secret);
-  }
+  const remembered = rememberedAround();
   const sought = soughtOf(read.values, remembered);
   for (const place of read.places) {
     read.fields.push(...repeatsIn(place, sought));

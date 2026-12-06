@@ -1,6 +1,6 @@
 import { COPY_COMMAND, PICK_COMMAND } from "./commands.ts";
 
-const VERSION = "0.12.6";
+const VERSION = "0.13.0";
 
 /** What the build derives from the service worker's code (`scripts/worker-file.ts`). */
 export interface WorkerBuild {
@@ -28,6 +28,9 @@ export function manifestFor(worker: WorkerBuild): chrome.runtime.ManifestV3 {
         matches: ["<all_urls>"],
         js: ["content.js"],
         all_frames: true,
+        // A frame with no address of its own (about:blank, srcdoc), where an editor's frame types, is matched by the
+        // page that made it.
+        match_origin_as_fallback: true,
         run_at: "document_start",
       },
     ],

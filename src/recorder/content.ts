@@ -6,16 +6,24 @@ import { copyCard, failed } from "../card/copy-card.ts";
 import { descriptionOf } from "../element/describe.ts";
 import { targetOf } from "../element/element.ts";
 import type { ElementStepKind } from "../export/session.ts";
-import { hidingRepeats, isPasswordField, rememberPassword, withoutRepeats } from "../mask/mask.ts";
+import {
+  hidingRepeats,
+  isPasswordField,
+  maskingAlso,
+  rememberPassword,
+  withoutRepeats,
+} from "../mask/mask.ts";
 import { rememberStep, rememberText } from "../mask/remember.ts";
 import type { FieldsReport, PageMessage } from "../messages.ts";
 import { answerFields, fieldsReport } from "../screenshots/fields-report.ts";
-import { shareRemembered } from "../screenshots/frame-memory.ts";
+import { rememberedAround, shareRemembered } from "../screenshots/frame-memory.ts";
 import { watchScrolls } from "../screenshots/scrolled.ts";
 import { locator } from "../xpath/locate.ts";
 import { clickTargetOf, isField, isTyped, typedValueOf } from "./controls.ts";
 import { editableText, editingHostOf, isEditingHost } from "./editable.ts";
+import { pageAddress, shownAddress } from "./frame-address.ts";
 import { watchKeyChoices } from "./key-choice.ts";
+import { listen } from "./listen.ts";
 import { hideNotice, showNotice } from "./notice.ts";
 import { currentPointing, pointingNow, startPointing, stopPointing } from "./pointing.ts";
 import type { Pointing } from "./pointing.ts";
@@ -50,9 +58,9 @@ function emit(kind: ElementStepKind, element: Element, note: string): void {
     type: "step",
     step: {
       kind,
-      url: location.href,
+      url: pageAddress(globalThis.window),
       title: hidingRepeats(maskValues, () => withoutRepeats(document.title)),
-      frameUrl: top ? null : location.href,
+      frameUrl: top ? null : shownAddress(location.href),
       target: targetOf(element, locator(element), maskValues),
       note,
     },
@@ -235,6 +243,7 @@ passwordsShown.observe(document, {
 
 watchScrolls();
 shareRemembered();
+maskingAlso(() => rememberedAround());
 const keyChoices = watchKeyChoices({
   active: (event) => recording && !pointingNow(event),
   types: (element) => isTyped(element) || editingHostOf(element) !== null,
@@ -254,12 +263,12 @@ watchTyping(
   },
   () => recording,
 );
-globalThis.addEventListener("pointerdown", onPointerDown, true);
-globalThis.addEventListener("click", onClick, true);
-globalThis.addEventListener("change", onChange, true);
-globalThis.addEventListener("input", onInput, true);
-globalThis.addEventListener("focusout", onFocusOut, true);
-globalThis.addEventListener("submit", onSubmit, true);
+listen("pointerdown", onPointerDown, true);
+listen("click", onClick, true);
+listen("change", onChange, true);
+listen("input", onInput, true);
+listen("focusout", onFocusOut, true);
+listen("submit", onSubmit, true);
 
 chrome.runtime.onMessage.addListener(
   (message: PageMessage, _sender, respond: (report: FieldsReport) => void) => {

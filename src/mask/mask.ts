@@ -116,7 +116,11 @@ export function isTypedInput(element: Element): boolean {
 
 /** Whether the page makes `element` editable: the tester types its text, as in a rich text editor. */
 export function isEditable(element: Element): boolean {
-  return (element.getAttribute("contenteditable") ?? "false").toLowerCase() !== "false";
+  return (
+    (element.getAttribute("contenteditable") ?? "false").toLowerCase() !== "false" ||
+    // A document made editable as a whole (an editor's frame, TinyMCE's classic mode): its body is the editor's root.
+    (element === element.ownerDocument.body && element.ownerDocument.designMode === "on")
+  );
 }
 
 /** Whether the tester types the text of `element`: a text area, where React also writes a controlled one's value, or an editable element. */
@@ -245,6 +249,18 @@ export function rememberValue(value: string, password: boolean): void {
   }
 }
 
+// What the recorders of the frames of this one's origin remember (`rememberedAround` in `src/screenshots/frame-memory.ts`), read
+// once for each reading of the page: a text typed in a frame and shown by its page, or the other way round. Kept with
+// a key that says when they changed, since `remembered` counts this recorder's own values only.
+let others: () => ReadonlyMap<string, boolean> = () => new Map();
+let othersNow: { readonly values: ReadonlyMap<string, boolean>; readonly key: string } | null =
+  null;
+
+/** Lets every text read from the page mask what the recorders of the frames around read by `read` remember too. */
+export function maskingAlso(read: () => ReadonlyMap<string, boolean>): void {
+  others = read;
+}
+
 /** The values remembered (`rememberValue`), as they are looked for (`looseKey`), with whether each is a password. */
 export function rememberedValues(): ReadonlyMap<string, boolean> {
   return typedValues;
@@ -257,13 +273,16 @@ export function rememberedValues(): ReadonlyMap<string, boolean> {
 export function hidingRepeats<T>(maskValues: boolean, work: () => T): T {
   const before = hiding;
   const outer = reading;
+  const outerOthers = othersNow;
   hiding = maskValues ? "all" : "passwords";
   reading = {};
+  othersNow = null;
   try {
     return work();
   } finally {
     hiding = before;
     reading = outer;
+    othersNow = outerOthers;
   }
 }
 
@@ -276,11 +295,24 @@ function hiddenNow(): readonly string[] {
   if (hiding === "none") {
     return [];
   }
-  const key = `${hiding}\u0000${String(remembered)}`;
+  if (othersNow === null) {
+    const values = others();
+    othersNow = {
+      values,
+      key: Array.from(values, ([value, password]) => `${value}\u0001${String(password)}`).join(
+        "\u0000",
+      ),
+    };
+  }
+  const key = `${hiding}\u0000${String(remembered)}\u0000${othersNow.key}`;
   if (hidden.key !== key) {
+    const all = new Map(typedValues);
+    for (const [value, password] of othersNow.values) {
+      all.set(value, all.get(value) === true || password);
+    }
     hidden = {
       key,
-      values: [...typedValues]
+      values: [...all]
         .filter(([, password]) => hiding === "all" || password)
         .map(([value]) => value),
     };

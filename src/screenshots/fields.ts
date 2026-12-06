@@ -1,9 +1,8 @@
-import { isEditable, isPasswordField } from "../mask/mask.ts";
-import type { FieldsReport, Rect } from "../messages.ts";
 // Where a frame shows a value, read by its recorder when the service worker captures the tab: the screenshot covers
 // each field that shows one (`src/screenshots/covers.ts`). It only reads the page. Elements are told apart by their tag, not by
 // `instanceof`: the elements of a frame of the same origin, read from its parent, come from another realm.
-import { rememberedIn } from "./frame-memory.ts";
+import { isEditable, isPasswordField } from "../mask/mask.ts";
+import type { FieldsReport, Rect } from "../messages.ts";
 import { keepValues, valueOfField } from "./repeats.ts";
 import type { Place } from "./repeats.ts";
 import { intersect, moved, parentOf, unclippedPart } from "./visible.ts";
@@ -224,8 +223,6 @@ export interface Found {
   /** Each value a field holds, shown or not, and whether it is a password. */
   readonly values: Map<string, boolean>;
   readonly places: Place[];
-  /** What the recorders of the frames of the same origin read remember (`src/screenshots/frame-memory.ts`). */
-  readonly remembered: Map<string, boolean>;
   /** A frame whose fields cannot be placed, covered whole if its text shows a value sought (`fieldsReport`). */
   readonly wholes: {
     readonly field: FieldsReport["fields"][number];
@@ -239,7 +236,6 @@ export function emptyFound(): Found {
     frames: [],
     values: new Map(),
     places: [],
-    remembered: new Map(),
     wholes: [],
   };
 }
@@ -336,20 +332,12 @@ function findInFrame(
   if (visible === null) {
     return;
   }
-  // What the frame's own recorder remembers it was typed there, a chip once its field is empty, is searched for in
-  // every place read, as the parent's own memory is.
-  rememberedIn(inner.defaultView, found.remembered);
   if (depth >= MAX_DEPTH || transformed(frame)) {
     // Its fields cannot be placed: the frame is covered whole if it shows any value, in a field or in its text.
     const within = emptyFound();
     findIn(inner, { x: 0, y: 0 }, { left: 0, top: 0, width: 1e9, height: 1e9 }, MAX_DEPTH, within);
-    for (const [into, from] of [
-      [found.values, within.values],
-      [found.remembered, within.remembered],
-    ] as const) {
-      for (const [value, secret] of from) {
-        into.set(value, into.get(value) === true || secret);
-      }
+    for (const [value, secret] of within.values) {
+      found.values.set(value, found.values.get(value) === true || secret);
     }
     const field = { ...visible, secret: within.fields.some(({ secret }) => secret) };
     if (within.fields.length > 0 || within.frames.length > 0) {
