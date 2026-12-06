@@ -114,26 +114,6 @@ async function whereThePageIs(): Promise<string> {
     })
     .catch((error: unknown) => `unreadable (${String(error)})`);
   const frames = page.frames().map((frame) => frame.url() || "(no address)");
-  const css = await page
-    .locator("input[name=actif]")
-    .boundingBox({ timeout: 3000 })
-    .then(
-      (box) => JSON.stringify(box),
-      (error: unknown) => `css locator: ${String(error).slice(0, 80)}`,
-    );
-  const rect = await page
-    .evaluate(() =>
-      JSON.stringify(document.querySelector("input[name=actif]")?.getBoundingClientRect() ?? null),
-    )
-    .catch((error: unknown) => String(error).slice(0, 80));
-  const nom = await page
-    .getByLabel("Nom")
-    .boundingBox({ timeout: 3000 })
-    .then(
-      (box) => JSON.stringify(box),
-      (error: unknown) => `Nom: ${String(error).slice(0, 80)}`,
-    );
-  console.log(`DEBUG css ${css}; rect ${rect}; nom ${nom}`);
   return `page ${page.url()}, focus ${focus}, frames ${frames.join(" ")}`;
 }
 
