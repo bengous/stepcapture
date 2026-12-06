@@ -27,7 +27,7 @@ A Chrome, Edge and Brave extension: what it records, the export format and the p
 
 ## Tests
 
-`bun run check` runs the typecheck, the lint, the format check, the unit tests and the headless flow, on pages `e2e/kit.ts` serves on the loopback: it reaches no other host. It takes about four minutes: give the command a timeout of ten, and read its exit code, since the headless flow prints one `ok` or `FAIL` line per check and no total. The behavior, from headless flow to the user's Brave, is the `verify-stepcapture` skill.
+`bun run check` runs the typecheck, the lint, the format check, the unit tests and the headless flow, on pages `e2e/kit.ts` serves on the loopback: it reaches no other host. It takes about four minutes, up to nine in a cloud session: give the command a timeout of ten, and read its exit code, since the headless flow prints one `ok` or `FAIL` line per check and no total. The behavior, from headless flow to the user's Brave, is the `verify-stepcapture` skill.
 
 - Captures are spaced 600 ms apart (Chrome allows two a second), so Playwright, faster than a tester, outruns them: a step's screenshot then shows a later state. A check that reads a step's image waits until the recording holds that step before acting again (`stepsReach` in `e2e/shot-mask.e2e.ts`).
 - happy-dom has no XPath engine: XPath generation and ranking are pure and take a `locate` function (how many elements an XPath finds and where the step's element is among them), faked in unit tests; the real evaluation runs in Chromium (`src/locate.ts`). A third-party page's own candidates are checked by evaluating them on it while it is still the page they were counted on: `steps` in `e2e/site.ts` gives the recording as stored, mid-scenario.
