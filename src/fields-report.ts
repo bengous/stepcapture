@@ -3,13 +3,12 @@
 
 import { ask } from "./ask.ts";
 import { emptyFound, findIn, valueIn } from "./fields.ts";
-import type { Found, FoundField } from "./fields.ts";
+import type { Found } from "./fields.ts";
 import { rememberedValues } from "./mask.ts";
-import type { FieldsReport, PageMessage, Rect } from "./messages.ts";
+import type { FieldsReport, Rect } from "./messages.ts";
 import { repeatsIn, soughtOf } from "./repeats.ts";
 import { recentlyScrolled, recentShifts } from "./scrolled.ts";
 import type { Shift } from "./scrolled.ts";
-import { goneBefore } from "./sent-fields.ts";
 import { atPastScroll, intersect, unclippedPart } from "./visible.ts";
 
 // Past this many recent scroll positions, a field is covered over the whole band it swept, once.
@@ -44,7 +43,7 @@ function swept(
 }
 
 /** The frames whose fields cannot be placed, each whole, when its text shows a value sought. */
-function wholesShowing(found: Found, sought: ReturnType<typeof soughtOf>): FoundField[] {
+function wholesShowing(found: Found, sought: ReturnType<typeof soughtOf>): Found["fields"] {
   return found.wholes.flatMap(({ field, places }) => {
     const hits = places.flatMap((place) => repeatsIn(place, sought));
     return hits.length === 0 ? [] : [{ ...field, secret: hits.some(({ secret }) => secret) }];
@@ -80,16 +79,8 @@ function beforeBoxesScrolled(
   return [...scrolled.keys()].flatMap((box) => {
     const shown = valueIn(box);
     const part = intersect(unclippedPart(box, globalThis.window), region);
-    return shown === null || part === null
-      ? []
-      : [{ ...part, secret: shown === "secret", source: box }];
+    return shown === null || part === null ? [] : [{ ...part, secret: shown === "secret" }];
   });
-}
-
-/** A report, with the node that shows each of its fields' values. */
-export interface SourcedReport {
-  readonly report: FieldsReport;
-  readonly sources: readonly Node[];
 }
 
 /**
@@ -98,11 +89,6 @@ export interface SourcedReport {
  * remembered are this recorder's and those of the frames of the same origin it reads (`src/frame-memory.ts`).
  */
 export function fieldsReport(): FieldsReport {
-  return sourcedReport().report;
-}
-
-/** `fieldsReport`, with the node each field stands for. */
-export function sourcedReport(): SourcedReport {
   const viewport = { width: innerWidth, height: innerHeight };
   const shifts = recentShifts();
   // The fields are read in every part of the page a frame still painted may show, then placed where each shows it.
@@ -126,7 +112,6 @@ export function sourcedReport(): SourcedReport {
     shifts.length > MAX_SHIFTS
       ? [swept(shifts)]
       : shifts.map((shift) => ({ ...shift, width: 0, height: 0 }));
-  const sources: Node[] = [];
   const fields = read.fields.flatMap((field) =>
     placed.flatMap(({ x, y, width, height }) => {
       const part = intersect(
@@ -138,18 +123,14 @@ export function sourcedReport(): SourcedReport {
         },
         screen,
       );
-      if (part === null) {
-        return [];
-      }
-      sources.push(field.source);
-      return [{ ...part, secret: field.secret }];
+      return part === null ? [] : [{ ...part, secret: field.secret }];
     }),
   );
   const frames = read.frames.map(({ box, clip }) => ({
     box,
     clip: clip === null ? null : intersect(clip, screen),
   }));
-  return { report: { viewport, fields, frames }, sources };
+  return { viewport, fields, frames };
 }
 
 /** Whether this frame's parent cannot read it, so that it reports for itself: the top frame, or one of another origin. */
@@ -161,17 +142,9 @@ function reportsForItself(): boolean {
  * Answers the service worker's question of round `round`, recording or not, since a card needs it too: the top frame
  * through `respond`; a frame its parent cannot read, with a report of its own.
  */
-export function answerFields(
-  round: string,
-  respond: (report: FieldsReport) => void,
-  sent?: (PageMessage & { type: "fields" })["sent"],
-): void {
+export function answerFields(round: string, respond: (report: FieldsReport) => void): void {
   if (globalThis.window === globalThis.top) {
-    const report = fieldsReport();
-    // Only the top frame sends fields with a step.
-    respond(
-      sent === undefined ? report : { ...report, ...goneBefore(sent.key, sent.count, sent.since) },
-    );
+    respond(fieldsReport());
   } else if (reportsForItself()) {
     ask({ type: "fields", round, report: fieldsReport() }).catch(() => {});
   }

@@ -1,9 +1,11 @@
-// A typed field's cover does not stay on the next view the page shows as the field is left (#36), and never lets the
-// value show to avoid it. On the kit's `/route` page, a sign-in whose field is left by a button that replaces the form
-// with a green view at once, as saucedemo's does, the step's screenshot then showing the green view; one that does it a
-// moment after, the screenshot showing the form, but the next ones the green view; one whose view is drawn late, the
-// page holding its main thread after it removed the form; and one that sends the form, loading the next document. Recorded masked with a typed name, not masked with a password, which is covered
-// either way; exported through the popup, the zip read from disk, and each field's screenshot read where it stood.
+// A typed field left by what changes the page keeps its cover in its screenshot, whatever the screen shows by then
+// (#36: the grey box may stand over the next view; it is never removed). The screen can show a view the document no
+// longer holds: a view transition keeps the old view on screen over the new document, and a capture of it, with
+// measures of the new document, cannot tell. On the kit's `/route` page, a sign-in whose field is left by a button that
+// replaces the form with a green view at once, as saucedemo's does, a moment after, holding its main thread for a while
+// after, or inside a view transition that keeps the old view 1.5 s; and one that sends the form, loading the next
+// document. Recorded masked, exported through the popup, the zip read from disk, each field's screenshot read where it
+// stood: covered, no value drawn.
 // Usage: bun e2e/shot-route.e2e.ts (after bun run build). `STEPCAPTURE_SHOTS=<folder>` keeps the screenshots read.
 import { mkdir, rm, writeFile } from "node:fs/promises";
 import { join } from "node:path";
@@ -16,7 +18,6 @@ import { colourIn, coveredIn, inkIn } from "./pixels.ts";
 import type { Box } from "./pixels.ts";
 
 const NAME = "Nom-Route-8642";
-const PASSWORD = "Pw-Route-9753";
 // The next view's fill, #2f9e44.
 const NEXT: readonly [number, number, number] = [0x2f, 0x9e, 0x44];
 
@@ -86,35 +87,40 @@ async function exported(before: number | undefined): Promise<string> {
   throw new Error("The export download did not complete.");
 }
 
-type Way = "at once" | "a moment after" | "drawn late" | "next document";
+type Way = "at once" | "a moment after" | "drawn late" | "in a view transition" | "next document";
 
 const BUTTONS: Readonly<Record<Way, string>> = {
   "at once": "#enter",
   "a moment after": "#enter-after",
   "drawn late": "#enter-late",
+  "in a view transition": "Enter",
   "next document": "#send",
 };
 
-async function record(maskValues: boolean, ways: readonly Way[]): Promise<void> {
-  const how = maskValues ? "masked" : "not masked";
-  const [selector, value] = maskValues ? ["#user", NAME] : ["#pass", PASSWORD];
+async function record(ways: readonly Way[]): Promise<void> {
   const app = await context.newPage();
   await app.goto(`${origin}/route`);
   await app.bringToFront();
   await popup.open();
-  await popup.run(`document.querySelector('#mask').checked = ${String(maskValues)}, 1`);
-  await popup.start(`Connexion ${how}`);
+  await popup.run("document.querySelector('#mask').checked = true, 1");
+  await popup.start("Connexion");
   await popup.waitText("#summary", (text) => text.startsWith("Enregistre ·"));
   await settled();
   const boxes: (Box | null)[] = [];
   for (const way of ways) {
     await app.goto(`${origin}/route`);
     await settled();
-    // The click's screenshot comes 350 ms after it and holds the next turn: the field's waits 600 ms more.
-    await app.locator("#prepare").click();
-    await app.locator(selector).fill(value);
-    boxes.push(await app.locator(selector).boundingBox());
-    await app.locator(BUTTONS[way]).click();
+    await app.locator("#user").fill(NAME);
+    boxes.push(await app.locator("#user").boundingBox());
+    if (BUTTONS[way] === "Enter") {
+      // The field's step comes with the next click, whose screenshot shows the old view the transition still holds.
+      await app.keyboard.press("Enter");
+      await Bun.sleep(300);
+      await app.mouse.click(900, 600);
+    } else {
+      // The button's own screenshot, 350 ms later, may still show the form the page no longer holds.
+      await app.locator(BUTTONS[way]).click();
+    }
     await settled();
   }
 
@@ -135,10 +141,7 @@ async function record(maskValues: boolean, ways: readonly Way[]): Promise<void> 
       data === undefined ? null : `data:image/png;base64,${Buffer.from(data).toString("base64")}`;
     if (data !== undefined && kept !== undefined && kept !== "") {
       await mkdir(kept, { recursive: true });
-      await writeFile(
-        join(kept, `route-${maskValues ? "on" : "off"}-${way.replaceAll(" ", "-")}.png`),
-        data,
-      );
+      await writeFile(join(kept, `route-${way.replaceAll(" ", "-")}.png`), data);
     }
     const box = boxes[index] ?? null;
     // Whether the image shows the next view, read below the field, where no cover of it reaches.
@@ -146,23 +149,17 @@ async function record(maskValues: boolean, ways: readonly Way[]): Promise<void> 
     const next = await colourIn(app, image, below, NEXT);
     const covered = await coveredIn(app, image, box);
     const ink = await inkIn(app, image, box);
-    const detail = `next view ${String(next)}, covered ${String(covered)}, ink ${String(ink)}; ${fills.map(({ shot: one, shotError }) => one ?? shotError ?? "").join(", ")}`;
-    // The image shows either the form, its value then covered, or the next view, uncovered where the field stood.
-    console.log(
-      `     (${how}, ${way}: the image shows ${next > 0 ? "the next view" : "the form"})`,
-    );
+    console.log(`     (${way}: the image shows ${next > 0 ? "the next view" : "the form"})`);
     showedNext[way] ||= next > 0;
     check(
-      `${how}, next view ${way}: the field's screenshot shows no value where the field stood, and no cover on the next view`,
-      image !== null &&
-        (next > 0 ? covered === 0 : covered > 0 || !maskValues) &&
-        (ink === 0 || !maskValues),
-      detail,
+      `next view ${way}: the field's screenshot keeps its cover where the field stood, and shows no value`,
+      image !== null && covered > 0 && ink === 0,
+      `next view ${String(next)}, covered ${String(covered)}, ink ${String(ink)}`,
     );
   }
   check(
-    `${how}: steps.md and steps.json ${maskValues ? "hold no value typed" : "hold no password"}`,
-    !zip.markdown.includes(value) && !zip.json.includes(value),
+    "steps.md and steps.json hold no value typed",
+    !zip.markdown.includes(NAME) && !zip.json.includes(NAME),
   );
   await popup.click("#clear");
   await popup.waitText("#summary", () => true);
@@ -170,10 +167,15 @@ async function record(maskValues: boolean, ways: readonly Way[]): Promise<void> 
 }
 
 try {
-  await record(true, ["at once", "a moment after", "drawn late", "next document"]);
-  await record(false, ["at once", "next document"]);
+  await record([
+    "at once",
+    "a moment after",
+    "drawn late",
+    "in a view transition",
+    "next document",
+  ]);
   check(
-    "a typed field's screenshot showed the next view the page drew at once, at least once",
+    "a typed field's screenshot showed the next view the page drew at once, its cover kept",
     showedNext["at once"] === true,
   );
 } finally {

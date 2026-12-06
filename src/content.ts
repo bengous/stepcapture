@@ -7,7 +7,7 @@ import { copyCard, failed } from "./copy-card.ts";
 import { descriptionOf } from "./describe.ts";
 import { editableText, editingHostOf, isEditingHost } from "./editable.ts";
 import { targetOf } from "./element.ts";
-import { answerFields, sourcedReport } from "./fields-report.ts";
+import { answerFields, fieldsReport } from "./fields-report.ts";
 import { shareRemembered } from "./frame-memory.ts";
 import { watchKeyChoices } from "./key-choice.ts";
 import { locator } from "./locate.ts";
@@ -18,7 +18,6 @@ import { currentPointing, pointingNow, startPointing, stopPointing } from "./poi
 import type { Pointing } from "./pointing.ts";
 import { rememberStep, rememberText } from "./remember.ts";
 import { watchScrolls } from "./scrolled.ts";
-import { keepSent } from "./sent-fields.ts";
 import type { ElementStepKind } from "./session.ts";
 import { watchTyping } from "./typed.ts";
 
@@ -58,14 +57,8 @@ function emit(kind: ElementStepKind, element: Element, note: string): void {
       note,
     },
     // A field is left often by what changes the page: where the fields were then is kept for its screenshot.
-    ...(kind === "fill" && top ? sentFields() : {}),
+    ...(kind === "fill" && top ? { fields: fieldsReport() } : {}),
   }).catch(() => {});
-}
-
-/** Where the top frame's fields are as a field is left, named for the questions of its capture. */
-function sentFields(): { fields: FieldsReport; fieldsKey: string } {
-  const { report, sources } = sourcedReport();
-  return { fields: report, fieldsKey: keepSent(sources) };
 }
 
 /**
@@ -271,7 +264,7 @@ globalThis.addEventListener("submit", onSubmit, true);
 chrome.runtime.onMessage.addListener(
   (message: PageMessage, _sender, respond: (report: FieldsReport) => void) => {
     if (message.type === "fields") {
-      answerFields(message.round, respond, message.sent);
+      answerFields(message.round, respond);
     } else if (message.type === "state") {
       ({ recording, maskValues } = message);
       if (!recording && currentPointing() === "expect") {

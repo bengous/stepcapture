@@ -218,11 +218,8 @@ function sameOriginDocument(frame: Element): Document | null {
   }
 }
 
-/** A part of the frame that shows a value, with the node that shows it (`src/sent-fields.ts`). */
-export type FoundField = FieldsReport["fields"][number] & { readonly source: Node };
-
 export interface Found {
-  readonly fields: FoundField[];
+  readonly fields: FieldsReport["fields"][number][];
   readonly frames: FieldsReport["frames"][number][];
   /** Each value a field holds, shown or not, and whether it is a password. */
   readonly values: Map<string, boolean>;
@@ -230,7 +227,10 @@ export interface Found {
   /** What the recorders of the frames of the same origin read remember (`src/frame-memory.ts`). */
   readonly remembered: Map<string, boolean>;
   /** A frame whose fields cannot be placed, covered whole if its text shows a value sought (`fieldsReport`). */
-  readonly wholes: { readonly field: FoundField; readonly places: readonly Place[] }[];
+  readonly wholes: {
+    readonly field: FieldsReport["fields"][number];
+    readonly places: readonly Place[];
+  }[];
 }
 
 export function emptyFound(): Found {
@@ -310,7 +310,7 @@ export function findIn(
     }
     const part = intersect(moved(unclippedPart(covered, view), offset), clip);
     if (part !== null) {
-      found.fields.push({ ...part, secret: shown === "secret", source: covered });
+      found.fields.push({ ...part, secret: shown === "secret" });
     }
   }
 }
@@ -351,7 +351,7 @@ function findInFrame(
         into.set(value, into.get(value) === true || secret);
       }
     }
-    const field = { ...visible, secret: within.fields.some(({ secret }) => secret), source: frame };
+    const field = { ...visible, secret: within.fields.some(({ secret }) => secret) };
     if (within.fields.length > 0 || within.frames.length > 0) {
       found.fields.push(field);
     } else {

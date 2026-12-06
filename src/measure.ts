@@ -37,23 +37,13 @@ export function heardFields(
   return null;
 }
 
-/**
- * Where the frames of the tab show values now; `top` is `null` when the top frame did not answer. `sent` names the
- * fields sent with the step being captured, whose top frame says which the capture cannot show.
- */
-export async function measure(
-  tabId: number,
-  sent?: (PageMessage & { type: "fields" })["sent"],
-): Promise<Measured> {
+/** Where the frames of the tab show values now; `top` is `null` when the top frame did not answer. */
+export async function measure(tabId: number): Promise<Measured> {
   const id = crypto.randomUUID();
   const round: Round = { tabId, others: [], heard: () => {} };
   rounds.set(id, round);
   try {
-    const message: PageMessage = {
-      type: "fields",
-      round: id,
-      ...(sent === undefined ? {} : { sent }),
-    };
+    const message: PageMessage = { type: "fields", round: id };
     const answer: unknown = await Promise.race([
       chrome.tabs.sendMessage<PageMessage, unknown>(tabId, message).catch(() => null),
       sleep(TOP_WAIT_MS),

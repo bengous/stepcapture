@@ -11,7 +11,7 @@ interface Seen {
 }
 
 // A painted frame is not older than this: a capture follows its measure within one or two frames.
-export const RECENT_MS = 300;
+const RECENT_MS = 300;
 // Positions kept at most for one scroller, against a page that scrolls without end.
 const MAX_SEEN = 64;
 // Scrolling boxes followed at most: the one noted longest ago is forgotten first.

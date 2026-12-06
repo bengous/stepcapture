@@ -177,16 +177,19 @@ document.querySelector('#tag').addEventListener('keydown', (event) => {
 </body></html>`;
 
 // A sign-in that the page replaces with its next view as it is left, without loading a document, as saucedemo's
-// does: at once, a moment after, or holding its main thread for a while after, so that the view is drawn late; and
-// one that sends a form, which loads the next document.
-const ROUTE = `<!doctype html><html lang="fr"><head><title>Connexion</title>${STYLE}</head><body>
+// does: at once, a moment after, holding its main thread for a while after, so that the view is drawn late, or inside
+// a view transition that keeps the old view on screen over the new document; and one that sends a form, which loads
+// the next document.
+const ROUTE = `<!doctype html><html lang="fr"><head><title>Connexion</title>${STYLE}
+<style>::view-transition-old(root) { animation: hold-old 1500ms step-end both }
+::view-transition-new(root) { animation: hold-new 1500ms step-end both }
+@keyframes hold-old { from { opacity: 1 } to { opacity: 0 } }
+@keyframes hold-new { from { opacity: 0 } to { opacity: 1 } }</style></head><body>
 <header>Gestion du personnel · Connexion</header>
 <main>
-  <div class="card"><button type="button" id="prepare">Préparer</button></div>
   <div class="card" id="view" style="min-height:220px">
     <form id="login" action="/route-next" method="post">
-      <div class="row"><label for="user">Utilisateur</label><input id="user" name="user"></div>
-      <div class="row"><label for="pass">Mot de passe</label><input id="pass" type="password"></div>
+      <div class="row"><label for="user">Utilisateur</label><input id="user" name="user" style="outline:none;caret-color:transparent"></div>
       <button type="button" id="enter">Entrer</button> <button type="button" id="enter-late">Entrer, vue tardive</button> <button type="button" id="enter-after">Entrer, vue après</button> <button type="submit" id="send">Envoyer</button>
     </form>
   </div>
@@ -200,6 +203,13 @@ function route(hold) {
 document.querySelector('#enter').addEventListener('click', () => route(0));
 document.querySelector('#enter-late').addEventListener('click', () => route(1500));
 document.querySelector('#enter-after').addEventListener('click', () => setTimeout(() => route(0), 100));
+// Enter in the field: the old view stays drawn 1.5 s over a document that no longer holds it.
+document.querySelector('#user').addEventListener('keydown', (event) => {
+  if (event.key === 'Enter') {
+    event.preventDefault();
+    document.startViewTransition(() => route(0));
+  }
+});
 </script>
 </body></html>`;
 

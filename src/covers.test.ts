@@ -112,24 +112,7 @@ describe("coversOf", () => {
   test("adds the top frame's fields sent with a step", () => {
     const top: FieldsReport = { viewport, fields: [], frames: [] };
     const sent: FieldsReport = { viewport, fields: [field(5, 5)], frames: [] };
-    expect(coversOf([{ top, others: [] }], true, sent)?.rects).toHaveLength(1);
-    expect(coversOf([{ top: null, others: [] }], true, sent)?.rects).toHaveLength(1);
-  });
-
-  test("drops a field sent with a step that the top frame said, at any moment, the capture cannot show", () => {
-    const sent: FieldsReport = { viewport, fields: [field(5, 5), field(50, 50)], frames: [] };
-    const still: FieldsReport = { viewport, fields: [], frames: [], gone: [] };
-    const gone: FieldsReport = { viewport, fields: [], frames: [], gone: [1] };
-    expect(coversOf([{ top: still, others: [] }], true, sent)?.rects).toHaveLength(2);
-    expect(
-      coversOf(
-        [
-          { top: still, others: [] },
-          { top: gone, others: [] },
-        ],
-        true,
-        sent,
-      )?.rects,
-    ).toEqual([{ left: 5, top: 5, width: 100, height: 20 }]);
+    expect(coversOf([{ top, others: [] }], true, [sent])?.rects).toHaveLength(1);
+    expect(coversOf([{ top: null, others: [] }], true, [sent])?.rects).toHaveLength(1);
   });
 });
