@@ -1,0 +1,49 @@
+# What a re-tester refused before
+
+Consult it by trigger: find the items whose trigger your diff matches, and do their check. The author does them before opening the pull request (`author.md`), the re-tester applies them to the diff (`retest.md`). Each item happened at least once; its bench scenario, when it has one, already holds part of it (`bun run bench compare --only ID`).
+
+A refusal the list did not foresee adds an item here, in the pull request that fixes it: an id, a trigger readable from a diff, the check, where it came from. An item a check or a trap now holds whole says so and shrinks to its pointer.
+
+## Typed values and their repeats
+
+- **`fold`**. Trigger: how a value or the page's text is normalised or compared (`src/mask/fold.ts`, `REPEAT_FLOOR`, case, invisible characters). Check: a value in a script whose vowels are marks (Hindi, Thai) stays masked; NFD, capitals without accents and full-width repeats are masked; a value at the floor's length and one under it; a zero-width character inside a typed value (an editor's U+200B, CKEditor's U+2060). Bench: `unicode`, `echo`. Came from: a fold that dropped every mark shrank Hindi and Thai values under the floor; a zero-width character kept a chat message in clear.
+- **`long-value`**. Trigger: how a remembered value is searched in the page's text. Check: thousands of characters typed in an editor or a text area, then three clicks: each is a step, and the time a click blocks the page stays near main's. Bench: `long`. Came from: a pattern built from a long value overflowed, and no step was recorded after it.
+- **`over-mask`**. Trigger: what the mask matches grows (a shorter floor, a looser fold, a wider scope). Check: `OVER-MASKED` lines; a common short word typed (`male`, a year) leaves the page's other words readable; the heading above and the next button's name stay readable. Came from: four-letter values and folded values masked ordinary words, a heading and a button's name.
+- **`echo`**. Trigger: where a step reads text from the page (`src/element/**`, `src/xpath/**`, the DOM block, the popup line, the element card). Check: a value the page repeats in a title, a button's name, `aria-label`, `title`, a `data-` attribute, a cell, an XPath candidate: masked in each, and in an element card. Bench: `echo`. Came from: a repeated value named the next click and its XPath.
+- **`mask-off`**. Trigger: anything under `src/mask/**` or `src/screenshots/**`. Check: with the mask unticked, `steps.json` and the images equal main's but for times and generated ids (`compare --mask off`). Came from: each masking change was checked to leave unmasked recordings alone.
+
+## Chosen options
+
+- **`option-attrs`**. Trigger: what names a chosen option (`src/mask/**` on options, the rank rule). Check: a number that is the value (`data-value="22"` for "Floor 22", a year list), its neighbours' numbers that give it by elimination, `id`, `href`, an image's `src` and `alt`, a class, a wrapper's attribute between the list and the option, an `aria-describedby` outside the list. Bench: `options`; sites `mui-country`, `mui-select`. Came from: a flag image's address named the country; a rule that kept counting numbers showed the chosen floor and year.
+- **`option-scope`**. Trigger: how far from an option the mask reaches (a list with no `listbox`, `aria-labelledby`, nesting). Check: a lone option in its list, an option inside an option, a panel named by an option: the chosen one is masked, the section's heading and the next button stay readable. Bench: `options`. Came from: a lone option masked its whole section and the next click's name; a nested option kept its attribute in clear.
+- **`custom-select`**. Trigger: how a choice becomes a step (`src/recorder/**` on clicks and keys, combobox and listbox handling). Check: react-select, MUI Select and Autocomplete, Angular Material select, by mouse and by keyboard (Tab, a letter, arrows, Enter, Space), single and multiple: one step per choice, no duplicate, masked in the text and the images. Sites: `mui-select`, `angular-select`, `demoqa-form`. Came from: a choice made by keyboard made no step; a native click on a button-option made two.
+- **`chips`**. Trigger: chips, tags, or a field left without a step. Check: a chip made with Enter, then the field left by Tab, a click elsewhere, Escape, a script's blur, the field removed, or another field typed at once: the chip is covered in the next image and masked in the text. Bench: `echo`; site `angular-chips`. Came from: a chip stayed readable once focus left the field without a step.
+
+## Editors, shadow roots, frames
+
+- **`editors`**. Trigger: typing in an editable element (`src/recorder/**` on typing, `editableText`). Check: Lexical, ProseMirror, an editor in an open shadow root (it makes a `fill` step), several paragraphs, bold mid-line, a paste; a closed shadow root stays a declared limit. Bench: `shadow`, `long`; sites `lexical`, `prosemirror`. Came from: an editor in a shadow root made no step and its text leaked.
+- **`frames`**. Trigger: frames (`src/recorder/**` on frames, `src/screenshots/frame-memory.ts`, `content_scripts` in the manifest). Check: a same-origin frame, nested three deep, a cross-origin frame, `about:blank`, `srcdoc`, `data:`, a `sandbox` frame without `allow-same-origin` (no exception per action in the console), a frame rewritten by `document.open()`, a frame removed just after typing; the value masked in the text and covered in the images; the page's own scripts read nothing of the remembered values. Bench: `frames`; site `demoqa-frame`; TinyMCE at the-internet.herokuapp.com/iframe. Came from: a sandboxed frame threw on every action; a chip typed in a same-origin frame stayed readable; a removed frame's value stayed in the text.
+
+## Screenshots
+
+- **`cover-removal`**. Trigger: a rule that drops, moves or shrinks a cover (`src/screenshots/**`). Check: a field left by Enter inside a view transition that holds the old view; an inline edit; a field replaced by a read-only copy; a page change as the field is left; `LESS-COVERED` lines and their `lost-step-NN.png`. Bench: `transitions`. Came from: a cover removed because the next capture looked the same showed the value during a view transition.
+- **`cover-place`**. Trigger: where a cover is placed (`src/screenshots/**` on boxes, scroll, zoom, frames). Check: a page scrolled, a scrolled box inside it, a field half out of a list, browser zoom at 150 %, a frame under `transform` or CSS `zoom`, a field under a dialog's dimmed backdrop. Came from: covers drawn at the unscrolled place left the value beside them.
+- **`more-covered`**. Trigger: a `more covered` line, or images that differ in `compare`. Check: open the image before counting it; the same step recorded twice with main gives the noise. Came from: a cover shifted by the layout between two runs of main.
+
+## Clicks and locators
+
+- **`drawings`**. Trigger: which element a click is recorded on (`src/recorder/**` on pointing, SVG, icons). Check: a bar of a chart, a region of a map, a star of a rating, a chip's ×, an icon alone in a wide container: the first XPath's centre lands on what was clicked (`WORSE-LOCATOR`). Bench: `icons`; site `mui-bars`. Came from: bars and regions were recorded on the chart's container, and a replay clicked its centre.
+- **`locators`**. Trigger: XPath candidates or their ranking (`src/xpath/**`). Check: on a third-party page, each first candidate evaluated on the live page finds one element, the one clicked. Bench: `compare --only sites`, `xpaths.txt`. Came from: candidates that held on the demo pages found several elements on third-party pages.
+- **`context`**. Trigger: a step's heading, label, table or list context (`src/element/**`). Check: an element in a shadow root gets the heading of its root or before its host, not the page's last; a table context on a real grid (datatables, demoqa web tables). Sites: `demoqa-webtables`. Came from: an element in a shadow root took the page's last heading.
+
+## Promises outside the mask
+
+- **`manifest`**. Trigger: `src/manifest.ts`, permissions, `content_scripts`, the CSP. Check: `dist/manifest.json` against main's holds only the intended key; no new permission, host or CSP change; no network call in `content.js`; it stops for the user's arbitration (`AGENTS.md`). Came from: a manifest key widened where the recorder runs.
+- **`readme-limits`**. Trigger: what is masked or covered changes. Check: the README's "What stays visible" and "Limits" and `docs/masking.md` say what the branch does, a limit removed only when no case of it remains, in the text as in the images. Came from: a limit removed while a case of it still leaked; a limit declared for the images only while the text showed it too.
+
+## Tooling and the tree
+
+- **`protections`**. Trigger: a protection added (a condition, a filter, a guard). Check: `bun run bench mutate` turns a check red for each; a check that waits on a delay is broken once to see it red. Came from: protections that no check guarded, found only by mutating them.
+- **`folder-move`**. Trigger: a branch ported across a move of files, or a rule's `paths:` header. Check: a rule that covers a whole folder names it with `/**`; every path the code and the docs cite exists. Came from: a ported branch replaced a folder's `/**` by the list of its files.
+- **`interrupt`**. Trigger: a tool that writes files (`bench/`, `scripts/`). Check: Ctrl+C and `kill -9` mid-run leave `git status` empty and `dist/` as it was; no argument prints the usage. Came from: an interrupted mutation left `dist/` built with the mutant.
+- **`stale-base`**. Trigger: main changed the files the branch changes since its base. Check: merge main in before the verdict, and re-check the subject on the merged head. Came from: a branch built on a masking function main had since replaced.
