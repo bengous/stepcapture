@@ -11,7 +11,7 @@ let timer: ReturnType<typeof setTimeout> | undefined;
 
 export function hideNotice(): void {
   clearTimeout(timer);
-  // notice.remove();
+  notice.remove();
 }
 
 /** Shows `text` for a few seconds, or until hidden when `lasting`. */
