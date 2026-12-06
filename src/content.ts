@@ -5,19 +5,22 @@ import { cardSavedNotice } from "./card-saved.ts";
 import { copyCard, failed } from "./copy-card.ts";
 import { descriptionOf } from "./describe.ts";
 import { targetOf } from "./element.ts";
+import { answerFields, fieldsReport } from "./fields-report.ts";
 import {
   hidingRepeats,
-  isChoice,
+  choiceAround,
   isPasswordField,
   rememberPassword,
   rememberValue,
   withoutRepeats,
 } from "./mask.ts";
-import type { PageMessage } from "./messages.ts";
+import type { FieldsReport, PageMessage } from "./messages.ts";
 import { hideNotice, showNotice } from "./notice.ts";
 import { currentPointing, pointingNow, startPointing, stopPointing } from "./pointing.ts";
 import type { Pointing } from "./pointing.ts";
+import { watchScrolls } from "./scrolled.ts";
 import type { ElementStepKind } from "./session.ts";
+import { typedLast, watchTyping } from "./typed.ts";
 
 const INTERACTIVE =
   "a[href], button, summary, label, [role=button], [role=link], [role=tab], [role=menuitem], [role=menuitemcheckbox], [role=menuitemradio], [role=option], [role=checkbox], [role=radio], [role=switch], [role=treeitem], [role=combobox], [role=slider], [role=spinbutton], input, select, textarea";
@@ -85,16 +88,6 @@ function isTyped(element: Element): boolean {
   );
 }
 
-/** The option `element` is or sits in, of a select built from other elements; `null` for none. */
-function choiceOf(element: Element): Element | null {
-  for (let current: Element | null = element; current !== null; current = current.parentElement) {
-    if (isChoice(current)) {
-      return current;
-    }
-  }
-  return null;
-}
-
 /**
  * Keeps in this page's memory the value the step masks, so that it is masked where the page shows it again: a typed
  * value, a native select's chosen options, a choice in a select built from other elements; a password always.
@@ -107,6 +100,8 @@ function remember(kind: ElementStepKind, element: Element): void {
     const password = isPasswordField(element);
     if (maskValues || password) {
       rememberValue(element.value, password);
+      // What the tester typed last, which the page may have taken: a chip input empties on Enter.
+      rememberValue(typedLast(element), password);
     }
     return;
   }
@@ -119,7 +114,7 @@ function remember(kind: ElementStepKind, element: Element): void {
     }
     return;
   }
-  const choice = choiceOf(element);
+  const choice = choiceAround(element);
   if (choice !== null) {
     rememberValue(choice.textContent, false);
     rememberValue(choice.getAttribute("aria-label") ?? "", false);
@@ -134,6 +129,7 @@ function emit(kind: ElementStepKind, element: Element, note: string): void {
   ) {
     lastFill = { element, value: element.value };
   }
+  const top = globalThis.window === globalThis.top;
   remember(kind, element);
   ask({
     type: "step",
@@ -141,10 +137,12 @@ function emit(kind: ElementStepKind, element: Element, note: string): void {
       kind,
       url: location.href,
       title: hidingRepeats(maskValues, () => withoutRepeats(document.title)),
-      frameUrl: globalThis.window === globalThis.top ? null : location.href,
+      frameUrl: top ? null : location.href,
       target: targetOf(element, count, maskValues),
       note,
     },
+    // A field is left often by what changes the page: where the fields were then is kept for its screenshot.
+    ...(kind === "fill" && top ? { fields: fieldsReport() } : {}),
   }).catch(() => {});
 }
 
@@ -290,37 +288,48 @@ passwordsShown.observe(document, {
   attributeOldValue: true,
 });
 
+watchScrolls();
+watchTyping((field, value) => {
+  const password = isPasswordField(field);
+  if (recording && (maskValues || password)) {
+    rememberValue(value, password);
+  }
+});
 globalThis.addEventListener("pointerdown", onPointerDown, true);
 globalThis.addEventListener("click", onClick, true);
 globalThis.addEventListener("change", onChange, true);
 globalThis.addEventListener("input", onInput, true);
 globalThis.addEventListener("submit", onSubmit, true);
 
-chrome.runtime.onMessage.addListener((message: PageMessage) => {
-  if (message.type === "state") {
-    ({ recording, maskValues } = message);
-    if (!recording && currentPointing() === "expect") {
-      stopPointing();
+chrome.runtime.onMessage.addListener(
+  (message: PageMessage, _sender, respond: (report: FieldsReport) => void) => {
+    if (message.type === "fields") {
+      answerFields(message.round, respond);
+    } else if (message.type === "state") {
+      ({ recording, maskValues } = message);
+      if (!recording && currentPointing() === "expect") {
+        stopPointing();
+      }
+    } else if (message.type === "copy") {
+      copyMasks = null;
+      ask({ type: "status" }).then(
+        (status) => {
+          copyMasks = status.maskValues;
+        },
+        () => {},
+      );
+      startPointing("copy", onChosen);
+    } else if (message.type === "card-saved") {
+      // A save dialog may hold the files past the next pointing, whose prompt must stay until it ends.
+      if (currentPointing() === null) {
+        showNotice(cardSavedNotice(message.files));
+      }
+    } else if (recording) {
+      startPointing("expect", onChosen);
     }
-  } else if (message.type === "copy") {
-    copyMasks = null;
-    ask({ type: "status" }).then(
-      (status) => {
-        copyMasks = status.maskValues;
-      },
-      () => {},
-    );
-    startPointing("copy", onChosen);
-  } else if (message.type === "card-saved") {
-    // A save dialog may hold the files past the next pointing, whose prompt must stay until it ends.
-    if (currentPointing() === null) {
-      showNotice(cardSavedNotice(message.files));
-    }
-  } else if (recording) {
-    startPointing("expect", onChosen);
-  }
-  return false;
-});
+    return false;
+  },
+);
 
 // oxlint-disable-next-line unicorn/prefer-top-level-await -- a manifest content script is a classic script, which has none.
 void ask({ type: "status" }).then(

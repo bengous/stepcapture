@@ -75,6 +75,12 @@ label[for="name"] {
   gap: 8px;
   color: var(--muted);
 }
+.hint {
+  margin-top: -4px;
+  padding-left: 24px;
+  font-size: 12px;
+  line-height: 1.4;
+}
 .check input {
   width: 16px;
   height: 16px;

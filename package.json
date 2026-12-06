@@ -10,7 +10,7 @@
     "fmt": "oxfmt",
     "fmt:check": "oxfmt --check",
     "test": "bun test ./src",
-    "test:e2e": "bun run build && bun e2e/extension.e2e.ts && bun e2e/settings.e2e.ts && bun e2e/worker-update.e2e.ts && bun e2e/copy-element.e2e.ts && bun e2e/context.e2e.ts && bun e2e/echo.e2e.ts && bun e2e/export.e2e.ts",
+    "test:e2e": "bun run build && bun e2e/extension.e2e.ts && bun e2e/settings.e2e.ts && bun e2e/worker-update.e2e.ts && bun e2e/copy-element.e2e.ts && bun e2e/context.e2e.ts && bun e2e/echo.e2e.ts && bun e2e/shot-mask.e2e.ts && bun e2e/shot-widgets.e2e.ts && bun e2e/export.e2e.ts",
     "verify:live": "bun run build && bun e2e/live-check.ts",
     "verify:site": "bun run build && bun e2e/site-check.ts",
     "demo-app": "bun e2e/demo-app.ts",

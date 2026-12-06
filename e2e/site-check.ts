@@ -2,7 +2,7 @@
 // page of the-internet.herokuapp.com, values masked, with a made-up user name and password so that the page itself
 // never shows them. It says whether a session reaches a third-party page with the extension loaded, records there
 // and gets its export; what is checked is what the extension wrote, which a change of the page leaves standing.
-// The screenshots are counted, not read: a typed value shows in them as on the page, mask or not (README, Data).
+// The screenshots are counted, not read: `e2e/shot-mask.e2e.ts` reads where the values are covered, on the kit's pages.
 // Not part of `bun run check`: it needs the network, and the page belongs to others.
 // Usage: bun run verify:site [folder for the export, kept; a temporary one otherwise, removed]
 import { mkdtemp, readdir, readFile, rm } from "node:fs/promises";

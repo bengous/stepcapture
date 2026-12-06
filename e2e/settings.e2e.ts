@@ -13,7 +13,7 @@ import { z } from "zod";
 import { checkFolder } from "../src/folder.ts";
 import { exportMismatch, launch, popupDriver, readExport, startApp } from "./kit.ts";
 import type { Launched } from "./kit.ts";
-import { inkIn } from "./pixels.ts";
+import { coveredIn, inkIn } from "./pixels.ts";
 
 // Folder names put to Chromium's downloads API, those it accepts and those it answers "Invalid filename" to: the
 // settings page must agree with it on each, or it would save a folder every export then fails on.
@@ -366,11 +366,14 @@ try {
     const key = recorded.steps.find(({ kind }) => kind === "fill")?.shot ?? null;
     return key === null ? null : String((await chrome.storage.local.get(key))[key]);
   });
+  // The recording masks values: the field is covered, by what the page said of its fields as it was left. That the
+  // capture comes before the page changes is read in an unmasked recording (`e2e/extension.e2e.ts`).
   const typedInk = await inkIn(app, typedShot, searchBox);
+  const covered = await coveredIn(app, typedShot, searchBox);
   check(
-    "with a cold settings cache, a field left with Enter is captured before the page changes, as JPEG",
-    typedInk > 0 && (typedShot ?? "").startsWith("data:image/jpeg"),
-    `${String(typedInk)} dark pixels in the field; ${(typedShot ?? "none").slice(0, 30)}`,
+    "with a cold settings cache, a field left with Enter is captured as JPEG, its value covered",
+    typedInk === 0 && covered > 0 && (typedShot ?? "").startsWith("data:image/jpeg"),
+    `${String(typedInk)} dark pixels and ${String(covered)} covered ones in the field; ${(typedShot ?? "none").slice(0, 30)}`,
   );
   await app.getByLabel("Nom").fill("Dupont");
   await app.locator('form[action="/done"] button[type=submit]').click();

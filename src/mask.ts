@@ -158,6 +158,16 @@ export function isChoice(element: Element): boolean {
   return element.localName !== "option" && roleOf(element) === "option";
 }
 
+/** The option `element` is or sits in, of a select built from other elements; `null` for none. */
+export function choiceAround(element: Element): Element | null {
+  for (let current: Element | null = element; current !== null; current = current.parentElement) {
+    if (isChoice(current)) {
+      return current;
+    }
+  }
+  return null;
+}
+
 /**
  * Whether the text of `element` is a value the tester typed or chose, masked with the mask option: a text area's or an
  * editable element's; a native select's, its options, one of which is chosen; an option's of a select built from other
@@ -264,6 +274,11 @@ export function rememberValue(value: string, password: boolean): void {
   if (Array.from(key).length >= REPEAT_FLOOR) {
     typedValues.set(key, (typedValues.get(key) ?? false) || password);
   }
+}
+
+/** The values remembered (`rememberValue`), lower-cased with their spaces collapsed, with whether each is a password. */
+export function rememberedValues(): ReadonlyMap<string, boolean> {
+  return typedValues;
 }
 
 /**

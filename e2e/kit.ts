@@ -123,6 +123,115 @@ customElements.define('app-preferences', class extends HTMLElement {
 </script>
 </body></html>`;
 
+// Fields that show a value wherever a screenshot can catch one: in the page, a text area, a select, an editable
+// element, a list scrolled so that a field sits half out of it, a password the page shows in clear, a frame of the
+// same origin and one of another (the same server reached as localhost), and a dialog over a dimmed page; and the
+// page's text repeating the name in a greeting and the password in a debug line.
+const MASKED = `<!doctype html><html lang="fr"><head><title>Saisie</title>${STYLE}</head><body>
+<header>Gestion du personnel · Saisie</header>
+<main>
+  <div class="card"><h6>Identité</h6>
+    <div class="row"><label for="nom">Nom</label><input id="nom"></div>
+    <div class="row"><label for="note">Note</label><textarea id="note" rows="2"></textarea></div>
+    <div class="row"><label for="canton">Canton</label><select id="canton"><option>Genève</option><option>Vaud</option></select></div>
+    <div class="row"><span>Remarque</span><div id="remark" contenteditable="true" role="textbox" aria-label="Remarque" style="border:1px solid #b8c2cc;padding:6px;min-height:24px"></div></div>
+    <div class="row"><label for="pw">Mot de passe</label><span><input id="pw" type="password"> <button type="button" id="show">Afficher</button></span></div>
+    <p id="echo">Bonjour</p><p id="debug"></p>
+  </div>
+  <div class="card"><h6 id="list-heading" style="margin:0">Liste</h6>
+    <div id="scroller" style="height:80px;overflow:auto;border:1px solid #b8c2cc"><div style="height:60px"></div><input id="inner" aria-label="Dans la liste"><div style="height:200px"></div></div>
+  </div>
+  <div class="card"><h6>Cadres</h6><iframe id="same" src="/masked-frame" title="Même origine"></iframe><iframe id="other" title="Autre origine"></iframe></div>
+  <div class="card"><button type="button" id="done">Terminer</button> <button type="button" id="open">Ouvrir le dialogue</button></div>
+</main>
+<div id="backdrop" hidden style="position:fixed;inset:0;background:rgba(0,0,0,.35)">
+  <div role="dialog" aria-label="Confirmation" style="position:absolute;top:24px;right:24px;width:320px;background:#fff;border-radius:8px;padding:16px">
+    <label for="reason">Motif</label> <input id="reason"> <button type="button" id="ok">Valider</button>
+  </div>
+</div>
+<script>
+document.querySelector('#other').src = location.protocol + '//localhost:' + location.port + '/masked-frame';
+document.querySelector('#show').addEventListener('click', () => { document.querySelector('#pw').type = 'text'; });
+document.querySelector('#open').addEventListener('click', () => { document.querySelector('#backdrop').hidden = false; });
+document.querySelector('#nom').addEventListener('input', (event) => { document.querySelector('#echo').textContent = 'Bonjour ' + event.target.value + ' !'; });
+document.querySelector('#pw').addEventListener('input', (event) => { document.querySelector('#debug').textContent = 'debug: pw=' + event.target.value; });
+</script>
+</body></html>`;
+
+const MASKED_FRAME = `<!doctype html><html lang="fr"><head><title>Code</title>${STYLE}</head><body style="background:#fff;padding:8px">
+<label for="code">Code</label> <input id="code">
+</body></html>`;
+
+const WIDGETS = `<!doctype html><html lang="fr"><head><title>Choix</title>${STYLE}
+<style>.control { display: flex; align-items: center; gap: 4px; flex-wrap: wrap; min-height: 36px; padding: 2px 8px; border: 1px solid #b8c2cc; border-radius: 4px; background: #fff }
+.control input { border: 0; padding: 4px 0; outline: none; background: transparent }
+.chip { background: #e7f0f8; border-radius: 3px; padding: 0 6px }</style></head><body>
+<header>Gestion du personnel · Choix</header>
+<main>
+  <div class="card"><h6>Choix</h6>
+    <div class="row"><span id="groupe-label">Groupe</span><div id="single" class="control">
+      <div style="display:grid;flex:1"><div id="single-value" style="grid-area:1/1">Groupe-Deux-Option-Un</div><input id="single-input" role="combobox" aria-autocomplete="list" aria-expanded="false" aria-labelledby="groupe-label" style="grid-area:1/1;width:2px"></div>
+      <span aria-hidden="true">▾</span></div></div>
+    <div class="row"><span id="tags-label">Étiquettes</span><div id="tags" class="control">
+      <span class="chip" id="chip-alpha">Puce-Alpha-81</span><span class="chip">Puce-Beta-92</span>
+      <input id="tags-input" role="combobox" aria-autocomplete="list" aria-expanded="false" aria-labelledby="tags-label" style="flex:1;min-width:60px"></div></div>
+    <div class="row"><span>Films</span><div id="mui" style="position:relative;display:flex;flex-wrap:wrap;gap:4px;padding:6px 8px">
+      <span class="chip" id="mui-chip">Film-Lima-12</span><input role="combobox" aria-autocomplete="list" aria-label="Films" style="border:0;outline:none;flex:1;min-width:40px;padding:0">
+      <fieldset aria-hidden="true" style="position:absolute;inset:-5px 0 0;margin:0;padding:0 8px;border:1px solid #b8c2cc;border-radius:4px;pointer-events:none"><legend style="font-size:11px;visibility:hidden;max-width:0.01px;padding:0"><span>Films</span></legend></fieldset></div></div>
+    <div class="row"><span>Mots-clés</span><div id="tom" class="control"><span class="chip" id="tom-chip">Puce-Mike-13 <a href="javascript:void(0)" tabindex="-1" title="Retirer">×</a></span><input role="combobox" aria-autocomplete="list" aria-label="Mots-clés" style="flex:1;min-width:40px"></div></div>
+    <div class="row"><span>Fruits</span><div id="ng" style="background:#e0e2ec;padding:2px 8px;border-radius:4px 4px 0 0;display:flex;align-items:center;gap:8px"><span class="chip" id="ng-chip">Fruit-Romeo-18</span><span><label for="ng-input" style="font-size:11px">Fruits</label> <input id="ng-input" role="combobox" aria-autocomplete="list" style="border:0;background:transparent;padding:0;width:80px"></span></div></div>
+    <div class="row"><span>Canton</span><div id="choices" class="control" role="listbox" aria-haspopup="true" tabindex="0"><div id="choices-value">Canton-November-14</div></div></div>
+    <div class="row"><span>Bureau</span><div><div id="dd-value" style="padding:4px 0">Choisir</div><ul role="listbox" aria-label="Bureau" style="margin:0;padding:0;list-style:none;display:flex;gap:12px"><li role="option" id="dd-papa">Bureau-Papa-16</li><li role="option">Bureau-Quebec-17</li></ul></div></div>
+    <div class="row"><label for="haut">Plus bas</label><input id="haut"></div>
+    <div class="row"><label for="cache">Caché</label><input id="cache"></div>
+    <div class="row"><label for="saisie">Saisie</label><div class="control"><span id="saisie-chips" style="display:contents"></span><input id="saisie" style="flex:1;min-width:60px"><button type="button" id="saisie-add" style="padding:2px 8px">Ajouter</button></div></div>
+    <div class="row"><label for="saisie2">Saisie 2</label><div class="control"><span id="saisie2-chips" style="display:contents"></span><input id="saisie2" style="flex:1;min-width:60px"></div></div>
+    <div class="row"><label for="maj">Majuscules</label><input id="maj"></div>
+    <div class="row"><label for="saisie3">Saisie 3</label><div class="control"><span id="saisie3-chips" style="display:contents"></span><input id="saisie3" style="flex:1;min-width:60px"></div></div>
+    <div class="row"><label for="apres">Après</label><input id="apres"></div>
+    <div class="row"><span>Code</span><textarea id="code" rows="1" aria-label="Code" style="-webkit-text-fill-color:transparent">Ligne-Muette-55</textarea></div>
+    <p id="prose">Le code dit Ligne-Muette-55 ici. <span id="cache-echo"></span></p>
+    <p id="herbe">Pampa grass</p>
+    <button type="button" id="done">Terminer</button>
+  </div>
+  <div class="card"><h6>Zone</h6><div id="zone" style="height:160px;overflow:auto;border:1px solid #b8c2cc;padding:8px">
+    <div style="height:60px"></div><div class="row"><label for="interne">Interne</label><input id="interne"></div><div style="height:1200px"></div><button type="button" id="zone-bas">Bas de la zone</button></div></div>
+  <div style="height:1800px"></div>
+  <div class="card"><button type="button" id="bas">Tout en bas</button></div>
+</main>
+<script>
+document.querySelector('#cache').addEventListener('change', (event) => {
+  event.target.closest('.row').style.display = 'none';
+  document.querySelector('#cache-echo').textContent = 'Reçu : ' + event.target.value;
+});
+function addChip(name = 'saisie') {
+  const field = document.querySelector('#' + name);
+  const chips = document.querySelector('#' + name + '-chips');
+  if (field.value !== '') {
+    const chip = document.createElement('span');
+    chip.className = 'chip';
+    chip.id = name + '-chip-' + (chips.childElementCount + 1);
+    chip.textContent = field.value;
+    chips.append(chip);
+    field.value = '';
+  }
+}
+for (const name of ['saisie', 'saisie2', 'saisie3']) {
+  document.querySelector('#' + name).addEventListener('keydown', (event) => {
+    if (event.key === 'Enter') {
+      event.preventDefault();
+      addChip(name);
+    }
+  });
+}
+document.querySelector('#maj').addEventListener('input', (event) => { event.target.value = event.target.value.toUpperCase(); });
+document.querySelector('#saisie-add').addEventListener('click', () => addChip());
+for (const option of document.querySelectorAll('[role=option]')) {
+  option.addEventListener('click', () => { document.querySelector('#dd-value').textContent = option.textContent; });
+}
+</script>
+</body></html>`;
+
 const PAGES: ReadonlyMap<string, string> = new Map([
   ["/form", FORM],
   ["/frame", FRAME],
@@ -132,6 +241,9 @@ const PAGES: ReadonlyMap<string, string> = new Map([
   ["/dossier", DOSSIER],
   ["/shadow", SHADOW],
   ["/sign-in", SIGN_IN],
+  ["/masked", MASKED],
+  ["/masked-frame", MASKED_FRAME],
+  ["/widgets", WIDGETS],
 ]);
 
 const EXTENSION = join(import.meta.dir, "../dist");
