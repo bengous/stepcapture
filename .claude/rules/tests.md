@@ -11,6 +11,7 @@ paths:
 # Tests, the headless flow and the live check
 
 - A check that reads a step's image waits until the recording holds that step before acting again (`stepsReach` in `e2e/shot-mask.e2e.ts`): captures are spaced `SHOT_SPACING_MS` apart (`src/screenshots/shots.ts`), and Playwright, faster than a tester, outruns them, so the screenshot would show a later state.
+- The mask's rules for any input are properties (`src/mask/properties.test.ts`, `masking.md`): a seeded generator, no library, short enough for `check:fast`. A `test.failing` there is a known defect, and its turning red means it was fixed.
 - happy-dom has no XPath engine: XPath generation and ranking are pure and take a `locate` function (how many elements an XPath finds and where the step's element is among them), faked in unit tests; the real evaluation runs in Chromium (`src/xpath/locate.ts`). A third-party page's own candidates are checked by evaluating them on it while it is still the page they were counted on: `steps` in `e2e/site.ts` gives the recording as stored, mid-scenario.
 - Playwright does not list the toolbar popup as a page. `e2e/kit.ts` opens it with `chrome.action.openPopup()` and drives it over its DevTools socket.
 - A test never writes to the user's real `~/Downloads`. `e2e/kit.ts` gives the test profile its own downloads folder and its own XDG download folder, where Chromium stages each download; keep both, and the two checks of `e2e/extension.e2e.ts` that hold them.
