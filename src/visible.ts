@@ -20,7 +20,7 @@ export function moved(rect: Rect, by: { readonly x: number; readonly y: number }
   return { ...rect, left: rect.left + by.x, top: rect.top + by.y };
 }
 
-function parentOf(element: Element): Element | null {
+export function parentOf(element: Element): Element | null {
   const parent = element.parentNode;
   if (parent instanceof Element || parent === null) {
     return parent;

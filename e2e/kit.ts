@@ -162,6 +162,27 @@ const MASKED_FRAME = `<!doctype html><html lang="fr"><head><title>Code</title>${
 <label for="code">Code</label> <input id="code">
 </body></html>`;
 
+const WIDGETS = `<!doctype html><html lang="fr"><head><title>Choix</title>${STYLE}
+<style>.control { display: flex; align-items: center; gap: 4px; flex-wrap: wrap; min-height: 36px; padding: 2px 8px; border: 1px solid #b8c2cc; border-radius: 4px; background: #fff }
+.control input { border: 0; padding: 4px 0; outline: none; background: transparent }
+.chip { background: #e7f0f8; border-radius: 3px; padding: 0 6px }</style></head><body>
+<header>Gestion du personnel · Choix</header>
+<main>
+  <div class="card"><h6>Choix</h6>
+    <div class="row"><span id="groupe-label">Groupe</span><div id="single" class="control">
+      <div style="display:grid;flex:1"><div id="single-value" style="grid-area:1/1">Groupe-Deux-Option-Un</div><input id="single-input" role="combobox" aria-autocomplete="list" aria-expanded="false" aria-labelledby="groupe-label" style="grid-area:1/1;width:2px"></div>
+      <span aria-hidden="true">▾</span></div></div>
+    <div class="row"><span id="tags-label">Étiquettes</span><div id="tags" class="control">
+      <span class="chip" id="chip-alpha">Puce-Alpha-81</span><span class="chip">Puce-Beta-92</span>
+      <input id="tags-input" role="combobox" aria-autocomplete="list" aria-expanded="false" aria-labelledby="tags-label" style="flex:1;min-width:60px"></div></div>
+    <div class="row"><label for="haut">Plus bas</label><input id="haut"></div>
+    <button type="button" id="done">Terminer</button>
+  </div>
+  <div style="height:1800px"></div>
+  <div class="card"><button type="button" id="bas">Tout en bas</button></div>
+</main>
+</body></html>`;
+
 const PAGES: ReadonlyMap<string, string> = new Map([
   ["/form", FORM],
   ["/frame", FRAME],
@@ -173,6 +194,7 @@ const PAGES: ReadonlyMap<string, string> = new Map([
   ["/sign-in", SIGN_IN],
   ["/masked", MASKED],
   ["/masked-frame", MASKED_FRAME],
+  ["/widgets", WIDGETS],
 ]);
 
 const EXTENSION = join(import.meta.dir, "../dist");

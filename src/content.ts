@@ -5,12 +5,13 @@ import { cardSavedNotice } from "./card-saved.ts";
 import { copyCard, failed } from "./copy-card.ts";
 import { descriptionOf } from "./describe.ts";
 import { targetOf } from "./element.ts";
-import { fieldsReport, reportsForItself } from "./fields.ts";
+import { fieldsReport, reportsForItself } from "./fields-report.ts";
 import { isPasswordField, rememberPassword } from "./mask.ts";
 import type { FieldsReport, PageMessage } from "./messages.ts";
 import { hideNotice, showNotice } from "./notice.ts";
 import { currentPointing, pointingNow, startPointing, stopPointing } from "./pointing.ts";
 import type { Pointing } from "./pointing.ts";
+import { watchScrolls } from "./scrolled.ts";
 import type { ElementStepKind } from "./session.ts";
 
 const INTERACTIVE =
@@ -214,6 +215,7 @@ passwordsShown.observe(document, {
   attributeOldValue: true,
 });
 
+watchScrolls();
 globalThis.addEventListener("click", onClick, true);
 globalThis.addEventListener("change", onChange, true);
 globalThis.addEventListener("input", onInput, true);
@@ -226,7 +228,11 @@ chrome.runtime.onMessage.addListener(
       if (globalThis.window === globalThis.top) {
         respond(fieldsReport());
       } else if (reportsForItself()) {
-        ask({ type: "fields", round: message.round, report: fieldsReport() }).catch(() => {});
+        ask({
+          type: "fields",
+          round: message.round,
+          report: fieldsReport(),
+        }).catch(() => {});
       }
     } else if (message.type === "state") {
       ({ recording, maskValues } = message);

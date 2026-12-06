@@ -1,6 +1,8 @@
 ---
 paths:
   - "src/fields.ts"
+  - "src/fields-report.ts"
+  - "src/scrolled.ts"
   - "src/visible.ts"
   - "src/repeats.ts"
   - "src/measure.ts"
@@ -8,6 +10,7 @@ paths:
   - "src/shots.ts"
   - "src/canvas.ts"
   - "e2e/shot-mask.e2e.ts"
+  - "e2e/shot-widgets.e2e.ts"
 ---
 
 # Covering masked values in screenshots
@@ -16,6 +19,8 @@ What is covered, and what stays visible, is the README's Data and Limits: change
 
 - A cover may be too large, never too small. A box cuts a cover only where it surely clips: an ancestor a positioned element escapes, an inline box, `display: contents`, the root and the body (whose overflow is the viewport's) do not (`src/visible.ts`). A field under a dialog is covered on top of the dialog: a dimmed backdrop lets it show through, and no measure tells an opaque cover from a translucent one.
 - The capture is never delayed for the covers: the frames are measured as `captureVisibleTab` starts and again once it returns, and both are drawn, with the top frame's fields sent with a typed field's step (the page may change right after).
+- `captureVisibleTab` copies the last frame drawn, which can predate a scroll the layout already holds: on mui.com, a click Playwright scrolled to moved the page 473 px, and the measure saw the new position while the image showed the old one. `src/scrolled.ts` keeps the document's recent scroll positions and the report covers each field at each of them; a scrolling box inside the page is not followed.
+- A custom select or tags input often leaves its combobox field empty and draws the choice in a sibling (react-select, MUI Autocomplete): such a field is covered with its widget, the ancestors up to the first framed one, stopped by another field, a label or a heading, or past 160 px or three times the field's height.
 - `chrome.tabs.sendMessage` without `frameId` reaches every frame but returns the first answer only: the top frame answers, and a frame of another origin sends its report as a request of its own (`fields`).
 - Nothing maps a frame element to its `frameId` within the permissions: `chrome.runtime.getFrameId` is absent from content scripts and extension pages in Chromium 158 (measured), and `webNavigation.getAllFrames` would be a new permission. A frame of another origin is placed by matching its viewport size to its parent's frame boxes (`src/covers.ts`); when that fails, the frame boxes are covered whole.
 - The elements of a frame of the same origin, read from its parent, belong to another realm: `instanceof` fails on them; tell elements apart by `localName`.

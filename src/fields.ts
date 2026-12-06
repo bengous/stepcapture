@@ -3,9 +3,9 @@
 // `instanceof`: the elements of a frame of the same origin, read from its parent, come from another realm.
 import { isEditable, isPasswordField } from "./mask.ts";
 import type { FieldsReport, Rect } from "./messages.ts";
-import { keepValues, repeatsIn, valueOfField } from "./repeats.ts";
+import { keepValues, valueOfField } from "./repeats.ts";
 import type { Place } from "./repeats.ts";
-import { intersect, moved, unclippedPart } from "./visible.ts";
+import { intersect, moved, parentOf, unclippedPart } from "./visible.ts";
 
 // Inputs whose look says nothing the tester typed: a box or a radio button shows a state, which the export keeps
 // too; a button shows the application's label. A password field draws dots by itself.
@@ -31,18 +31,89 @@ const VALUE_ROLES: ReadonlySet<string> = new Set([
 
 const NATIVE: ReadonlySet<string> = new Set(["input", "select", "textarea"]);
 
+// What ends the widget a combobox's field belongs to: another field, a label, a heading, a link, a frame.
+const WIDGET_ENDS =
+  "input:not([type=hidden]), select, textarea, label, legend, a[href], h1, h2, h3, h4, h5, h6, iframe, [role=combobox], [role=textbox], [role=searchbox], [contenteditable]:not([contenteditable=false])";
+// A widget is taken no taller than this, or three times its field: past it, an ancestor holds more than the widget.
+const WIDGET_MAX_HEIGHT_PX = 160;
+const WIDGET_MAX_DEPTH = 8;
+
 // Frames inside frames of the same origin are followed this deep at most; deeper ones are covered whole.
 const MAX_DEPTH = 8;
 
 type Shown = "secret" | "value" | null;
+
+/**
+ * Whether `element` is the field of a combobox a page builds: a select or tags input (react-select, MUI Autocomplete,
+ * a chip list) shows the chosen value beside its field, in elements no role names, and the field itself is often
+ * empty.
+ */
+function isComboboxField(element: Element): boolean {
+  const role = element.getAttribute("role")?.toLowerCase() ?? "";
+  const tag = element.localName;
+  if (tag === "input") {
+    const popup = element.getAttribute("aria-haspopup")?.toLowerCase() ?? "false";
+    return role === "combobox" || element.hasAttribute("aria-autocomplete") || popup !== "false";
+  }
+  return role === "combobox" && !NATIVE.has(tag);
+}
+
+/**
+ * The widget a combobox's field belongs to: its ancestors up to the first that draws a box, as long as they hold no
+ * other field, label, heading or link and are not much taller than the field. Its text is the value shown.
+ */
+function widgetOf(field: Element): Element {
+  const limit = Math.max(WIDGET_MAX_HEIGHT_PX, 3 * field.getBoundingClientRect().height);
+  const { documentElement, body } = field.ownerDocument;
+  let widget = field;
+  let up = parentOf(field);
+  for (let depth = 0; up !== null && depth < WIDGET_MAX_DEPTH; depth += 1) {
+    if (up === documentElement || up === body || up.getBoundingClientRect().height > limit) {
+      break;
+    }
+    const inner = widget;
+    const ends = Array.from(up.querySelectorAll(WIDGET_ENDS)).some(
+      (one) => one !== field && !inner.contains(one) && !one.contains(field),
+    );
+    if (ends) {
+      break;
+    }
+    widget = up;
+    // The box the page draws around the widget, its border, background or shadow, holds the value shown.
+    if (framed(up)) {
+      break;
+    }
+    up = parentOf(up);
+  }
+  return widget;
+}
+
+/** Whether `element` draws a box: a border, a background or a shadow. */
+function framed(element: Element): boolean {
+  const style = element.ownerDocument.defaultView?.getComputedStyle(element);
+  if (style === undefined) {
+    return false;
+  }
+  const sides = ["Top", "Right", "Bottom", "Left"] as const;
+  const bordered = sides.some(
+    (side) =>
+      Number.parseFloat(style.getPropertyValue(`border-${side.toLowerCase()}-width`)) > 0 &&
+      style.getPropertyValue(`border-${side.toLowerCase()}-style`) !== "none",
+  );
+  const filled = !/^(?:transparent|rgba\(.*,\s*0\))$/u.test(style.backgroundColor);
+  return bordered || filled || style.boxShadow !== "none";
+}
 
 /** Whether `element` shows a value on screen, and whether that value is a password. */
 function shownValue(element: Element): Shown {
   const tag = element.localName;
   if (tag === "input") {
     const type = (element.getAttribute("type") ?? "").toLowerCase();
-    if (NO_VALUE_SHOWN.has(type) || type === "password" || valueOfField(element) === "") {
+    if (NO_VALUE_SHOWN.has(type) || type === "password") {
       return null;
+    }
+    if (valueOfField(element) === "") {
+      return isComboboxField(element) ? "value" : null;
     }
     return isPasswordField(element) ? "secret" : "value";
   }
@@ -56,7 +127,9 @@ function shownValue(element: Element): Shown {
     isEditable(element) && (element.parentElement === null || !isEditable(element.parentElement));
   const role = element.getAttribute("role")?.toLowerCase() ?? "";
   if (editableRoot || (VALUE_ROLES.has(role) && !NATIVE.has(tag))) {
-    return element.textContent.trim() === "" && role !== "slider" ? null : "value";
+    return element.textContent.trim() === "" && role !== "slider" && role !== "combobox"
+      ? null
+      : "value";
   }
   return null;
 }
@@ -80,7 +153,7 @@ function sameOriginDocument(frame: Element): Document | null {
   }
 }
 
-interface Found {
+export interface Found {
   readonly fields: FieldsReport["fields"][number][];
   readonly frames: FieldsReport["frames"][number][];
   /** Each value a field holds, shown or not, and whether it is a password. */
@@ -88,7 +161,7 @@ interface Found {
   readonly places: Place[];
 }
 
-function emptyFound(): Found {
+export function emptyFound(): Found {
   return { fields: [], frames: [], values: new Map(), places: [] };
 }
 
@@ -122,7 +195,7 @@ function transformed(frame: Element): boolean {
 }
 
 /** Finds what `document` shows, placed by `offset` in the report's viewport and cut to `clip`. */
-function findIn(
+export function findIn(
   document: Document,
   offset: { readonly x: number; readonly y: number },
   clip: Rect,
@@ -148,7 +221,12 @@ function findIn(
     if (shown === null || !element.checkVisibility({ visibilityProperty: true })) {
       continue;
     }
-    const part = intersect(moved(unclippedPart(element, view), offset), clip);
+    // A combobox's field is covered with the widget that shows its value, and an empty one only if that shows text.
+    const covered = isComboboxField(element) ? widgetOf(element) : element;
+    if (covered !== element && covered.textContent.trim() === "" && valueOfField(element) === "") {
+      continue;
+    }
+    const part = intersect(moved(unclippedPart(covered, view), offset), clip);
     if (part !== null) {
       found.fields.push({ ...part, secret: shown === "secret" });
     }
@@ -181,28 +259,12 @@ function findInFrame(
     const within = emptyFound();
     findIn(inner, { x: 0, y: 0 }, { left: 0, top: 0, width: 1e9, height: 1e9 }, MAX_DEPTH, within);
     if (within.fields.length > 0 || within.frames.length > 0) {
-      found.fields.push({ ...visible, secret: within.fields.some(({ secret }) => secret) });
+      found.fields.push({
+        ...visible,
+        secret: within.fields.some(({ secret }) => secret),
+      });
     }
     return;
   }
   findIn(inner, { x: box.left, y: box.top }, visible, depth + 1, found);
-}
-
-/**
- * Where this frame shows a value, in its viewport: the visible part of each field that shows one, including the
- * fields of its frames of the same origin, and each frame of another origin, which reports for itself.
- */
-export function fieldsReport(): FieldsReport {
-  const viewport = { width: innerWidth, height: innerHeight };
-  const read = emptyFound();
-  findIn(document, { x: 0, y: 0 }, { left: 0, top: 0, ...viewport }, 0, read);
-  for (const place of read.places) {
-    read.fields.push(...repeatsIn(place, read.values));
-  }
-  return { viewport, fields: read.fields, frames: read.frames };
-}
-
-/** Whether this frame's parent cannot read it, so that it reports for itself: the top frame, or one of another origin. */
-export function reportsForItself(): boolean {
-  return globalThis.window === globalThis.top || globalThis.frameElement === null;
 }

@@ -46,6 +46,29 @@ describe("coversOf", () => {
     ]);
   });
 
+  test("places a frame only in a box of both its width and its height", () => {
+    const narrow = { ...frameBox, top: 500, width: 300 };
+    const top: FieldsReport = {
+      viewport,
+      fields: [],
+      frames: [
+        { box: frameBox, clip: frameBox },
+        { box: narrow, clip: narrow },
+      ],
+    };
+    const inner: FieldsReport = {
+      viewport: { width: 400, height: 100 },
+      fields: [field(0, 0)],
+      frames: [],
+    };
+    // The narrow box of the same height is not the frame's: covered whole, as a box no report fits.
+    expect(coversOf([{ top, others: [inner] }], true)?.rects).toEqual([
+      { left: 200, top: 300, width: 100, height: 20 },
+      narrow,
+    ]);
+    expect(coversOf([{ top, others: [inner] }], false)?.rects).toEqual([]);
+  });
+
   test("places a frame in each frame box of its size", () => {
     const top: FieldsReport = {
       viewport,
