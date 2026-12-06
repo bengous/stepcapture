@@ -1,6 +1,6 @@
-// One recording on a third-party page, as a check and as the worked example of `record` (`e2e/site.ts`): the sign-in
+// Recordings on third-party pages, as a check and as the worked example of `record` (`e2e/site.ts`): the sign-in
 // page of the-internet.herokuapp.com, values masked, with a made-up user name and password so that the page itself
-// never shows them. It says whether a session reaches a third-party page with the extension loaded, records there
+// never shows them; then saucedemo's shop, signed in with its demo password, which is known to have leaked. It says whether a session reaches a third-party page with the extension loaded, records there
 // and gets its export; what is checked is what the extension wrote, which a change of the page leaves standing.
 // The screenshots are counted, not read: `e2e/shot-mask.e2e.ts` reads where the values are covered, on the kit's pages.
 // Not part of `bun run check`: it needs the network, and the page belongs to others.
@@ -28,6 +28,7 @@ const ExportSchema = z.object({
 const USER = "site-check-user-4471";
 const PASSWORD = "site-check-secret-9912";
 const START = "https://the-internet.herokuapp.com/login";
+const SHOP = "https://www.saucedemo.com/";
 
 const asked = process.argv[2];
 const out =
@@ -102,6 +103,43 @@ try {
   );
   console.log(
     `\n${String(steps.length)} steps on ${START}${asked === undefined ? "" : `, the export in ${out}`}`,
+  );
+
+  // A sign-in with a password known to have leaked: Chromium's warning then takes the page's input unless the
+  // test profile turns it off (`e2e/kit.ts`), and no click after it reaches the page or the recorder (issue #40).
+  const shop = join(out, "saucedemo");
+  let added = false;
+  await record({
+    mask: false,
+    out: shop,
+    startUrl: SHOP,
+    name: "Panier",
+    scenario: async ({ page, settled }) => {
+      await page.locator("#user-name").click();
+      await page.keyboard.type("standard_user", { delay: 20 });
+      await page.locator("#password").click();
+      await page.keyboard.type("secret_sauce", { delay: 20 });
+      await page.locator("#login-button").click();
+      await page.waitForURL(/inventory/u);
+      await settled();
+      await page.locator("#add-to-cart-sauce-labs-backpack").click();
+      added = await page
+        .locator("#remove-sauce-labs-backpack")
+        .waitFor({ timeout: 5000 })
+        .then(() => true)
+        .catch(() => false);
+    },
+  });
+  const shopSteps = ExportSchema.safeParse(
+    JSON.parse(await readFile(join(shop, "steps.json"), "utf8")),
+  );
+  const shopKinds = (shopSteps.success ? shopSteps.data.steps : [])
+    .map(({ kind }) => kind)
+    .join(" ");
+  check(
+    "after signing in with a leaked demo password, the page and the recorder still hear a click",
+    added && shopKinds === "navigate fill fill click navigate click",
+    `button changed: ${String(added)}; ${shopKinds}`,
   );
 } finally {
   if (asked === undefined) {
