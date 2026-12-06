@@ -203,7 +203,8 @@ async function apply(
   }
   await writeFile(
     join(root, mutation.file ?? ""),
-    source.replace(mutation.from ?? "", mutation.to ?? ""),
+    // A function, so that a `$&` or `$'` in the new text is written as it is, not as what `replace` makes of it.
+    source.replace(mutation.from ?? "", () => mutation.to ?? ""),
   );
   return { saved, refused: "" };
 }
