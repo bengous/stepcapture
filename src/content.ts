@@ -95,12 +95,12 @@ function elementOf(node: EventTarget | null): Element | null {
 }
 
 function onInput(event: Event): void {
-  // A field in a shadow root, which `passwordsShown` does not watch, is remembered as it is typed in.
-  const typed = elementOf(event.composedPath()[0] ?? null);
-  if (typed !== null && isPasswordField(typed)) {
-    rememberPassword(typed);
+  // The element typed in, inside an open shadow root too, where `target` is the shadow root's host. A field in a shadow
+  // root, which `passwordsShown` does not watch, is remembered as it is typed in.
+  const element = elementOf(event.composedPath()[0] ?? null);
+  if (element !== null && isPasswordField(element)) {
+    rememberPassword(element);
   }
-  const element = elementOf(event.target);
   if (!recording || element === null) {
     return;
   }

@@ -149,6 +149,8 @@ function liveState(locator: Locator): Promise<LiveState> {
       const parent = element.parentElement;
       if (parent === null || !parent.isContentEditable) {
         value = element.innerText
+          .replaceAll(/[\u200B\u2060\uFEFF]/gu, "")
+          .replaceAll("\u00A0", " ")
           .split("\n")
           .map((line) => line.trimEnd())
           .filter((line) => line.trim() !== "")

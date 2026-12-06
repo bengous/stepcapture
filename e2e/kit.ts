@@ -233,18 +233,26 @@ for (const option of document.querySelectorAll('[role=option]')) {
 </body></html>`;
 
 // What the tester types in editable elements and chooses with the keyboard, which the page then shows elsewhere: a
-// note editor whose text a button publishes as a list, emptying it; a message editor the page sends and empties on
-// Enter, as a chat does; a select built as MUI builds its own, the focus moving to its options; one built as Angular
+// note editor whose text a button publishes as a list, emptying it, with a bold button that keeps the focus in it; a
+// message editor holding a zero-width space, as Lexical's and CKEditor's do, that the page sends and empties on Enter,
+// as a chat does, naming the last message in a reaction button that does not take the focus; an editor in an open
+// shadow root, copied outside it, in a button's name and a line; a title the page takes from its editor as it loses the focus; a select built as MUI builds its own, the focus moving to its options; one built as Angular
 // Material builds its own, the focus staying on it and naming the active option; a list of options that are buttons,
 // which the browser clicks on Enter. Each choice is written again in a line of the page.
 const TYPING = `<!doctype html><html lang="fr"><head><title>Saisie libre</title>${STYLE}
 <style>.editor{border:1px solid #b8c2cc;padding:6px;min-height:24px}.editor p{margin:0 0 6px}[role=listbox]{border:1px solid #b8c2cc;margin:4px 0;padding:2px}[role=option]{padding:2px 6px}[role=option]:focus,.active{background:#cfe2ff}[role=combobox]{border:1px solid #b8c2cc;padding:6px;min-height:20px}</style></head><body>
 <main><div class="card"><h6>Saisie libre</h6>
   <div class="row"><span>Note</span><div id="note" class="editor" contenteditable="true" role="textbox" aria-label="Note"><p><br></p></div></div>
-  <div class="row"><button type="button" id="publish">Publier</button></div>
+  <div class="row"><button type="button" id="bold">Gras</button> <button type="button" id="publish">Publier</button></div>
   <ul id="published" aria-label="Publiées"></ul>
-  <div class="row"><span>Message</span><div id="message" class="editor" contenteditable="true" aria-label="Message"></div></div>
+  <div class="row"><span>Message</span><div id="message" class="editor" contenteditable="true" aria-label="Message">&#8203;</div></div>
   <ul id="chat" aria-label="Discussion"></ul>
+  <div class="row"><span id="react" role="button" aria-label="Réagir">☺</span></div>
+  <div class="row"><span>Ombre</span><shadow-editor id="shadow"></shadow-editor></div>
+  <div class="row"><button type="button" id="shadow-send">Envoyer</button></div>
+  <p id="shadow-shown">Rien à envoyer</p>
+  <div class="row"><span>Titre</span><div id="title" class="editor" contenteditable="true" aria-label="Titre"></div></div>
+  <p id="title-shown">Sans titre</p>
   <div class="row"><span id="bureau-label">Bureau</span><div id="bureau" role="combobox" tabindex="0" aria-haspopup="listbox" aria-expanded="false" aria-labelledby="bureau-label"></div></div>
   <ul id="bureau-list" role="listbox" aria-labelledby="bureau-label" hidden><li role="option" tabindex="-1">Bureau-Nord-2210</li><li role="option" tabindex="-1">Bureau-Sud-4432</li><li role="option" tabindex="-1">Bureau-Est-6654</li></ul>
   <p id="bureau-picked">Aucun bureau</p>
@@ -258,6 +266,8 @@ const TYPING = `<!doctype html><html lang="fr"><head><title>Saisie libre</title>
 <div id="overlay"><div id="ville-list" role="listbox" aria-labelledby="ville-label" hidden><div role="option" id="ville-1">Ville-Alpha-3301</div><div role="option" id="ville-2">Ville-Beta-5502</div><div role="option" id="ville-3">Ville-Gamma-7703</div></div></div>
 <script>
 const $ = (selector) => document.querySelector(selector);
+$('#bold').addEventListener('mousedown', (event) => event.preventDefault());
+$('#bold').addEventListener('click', () => document.execCommand('bold'));
 $('#publish').addEventListener('click', () => {
   for (const line of $('#note').innerText.split('\\n').filter((one) => one.trim() !== '')) {
     $('#published').insertAdjacentHTML('beforeend', '<li></li>');
@@ -269,10 +279,28 @@ $('#message').addEventListener('keydown', (event) => {
   if (event.key === 'Enter' && !event.shiftKey) {
     event.preventDefault();
     $('#chat').insertAdjacentHTML('beforeend', '<li></li>');
-    $('#chat').lastElementChild.textContent = $('#message').textContent;
-    $('#message').textContent = '';
+    const sent = $('#message').textContent.replaceAll('\u200B', '');
+    $('#chat').lastElementChild.textContent = sent;
+    $('#react').setAttribute('aria-label', 'Réagir à ' + sent);
+    $('#message').textContent = '\u200B';
   }
 });
+// The reaction button and the messages keep the focus where it is, as a chat's toolbar does.
+$('#react').addEventListener('mousedown', (event) => event.preventDefault());
+$('#chat').addEventListener('mousedown', (event) => event.preventDefault());
+customElements.define('shadow-editor', class extends HTMLElement {
+  connectedCallback() {
+    const root = this.attachShadow({ mode: 'open' });
+    root.innerHTML = '<div contenteditable="true" aria-label="Ombre" class="editor" style="border:1px solid #b8c2cc;padding:6px;min-height:24px;min-width:300px"></div>';
+    const editor = root.querySelector('div');
+    editor.addEventListener('input', () => {
+      $('#shadow-send').setAttribute('aria-label', 'Envoyer ' + editor.textContent);
+      $('#shadow-shown').textContent = 'À envoyer : ' + editor.textContent;
+    });
+  }
+});
+// The title is taken from its editor as it loses the focus, which is then emptied.
+$('#title').addEventListener('focusout', () => { $('#title-shown').textContent = 'Titre : ' + $('#title').textContent; $('#title').textContent = ''; });
 // Bureau: the focus moves into the list, as in MUI's menu.
 const bureau = $('#bureau'), bureauList = $('#bureau-list');
 const bureauOptions = [...bureauList.querySelectorAll('[role=option]')];

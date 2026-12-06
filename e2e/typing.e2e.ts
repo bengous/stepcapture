@@ -1,11 +1,15 @@
 // What the tester types in an editable element and chooses with the keyboard is a step, and with the mask on it is
 // remembered: where the page shows it again, it is masked in the text and covered in the screenshots. On the kit's
-// `/typing` page: a note typed in an editor, on two lines, which a button publishes as a list and empties the editor
-// of; a message the page sends and empties on Enter, as a chat does; a select whose options take the focus (MUI's),
-// opened and chosen with keys; one that keeps the focus and names its active option (Angular Material's, react-select),
+// `/typing` page: a note typed in an editor, on two lines, a word made bold by a button that keeps the focus in the
+// editor (no second step), then published as a list by a button that empties the editor; a message typed after a
+// zero-width space the editor holds, which the page sends and empties on Enter, as a chat does, and names in a button
+// the tester clicks without the editor losing the focus; an editor in an open shadow root, whose text the page copies
+// into a button's name and a line outside it; a title the page takes from its editor as it loses the focus to Tab; a
+// select whose options take the focus (MUI's), opened and chosen with keys; one that keeps the focus and names its active option (Angular Material's, react-select),
 // opened with Space and chosen with Enter; options that are buttons, which the browser clicks on Enter, chosen once.
 // Recorded masked and not masked, in Playwright's Chromium with the unpacked extension, exported through the popup,
-// the zip read from disk; the unmasked export is replayed with `scripts/replay.ts`.
+// the zip read from disk; the unmasked export is replayed with `scripts/replay.ts`, but for the steps in the shadow
+// root, which an XPath does not reach.
 // Usage: bun e2e/typing.e2e.ts (after bun run build). `STEPCAPTURE_SHOTS=<folder>` keeps the last screenshot.
 import { mkdir, writeFile } from "node:fs/promises";
 import { rm } from "node:fs/promises";
@@ -21,19 +25,28 @@ import type { Box } from "./pixels.ts";
 
 const NOTE = ["Note-Secrete-4417", "Ligne-Deux-5528"];
 const MESSAGE = "Message-Chat-6639";
+const OMBRE = "Ombre-Secret-8801";
+const TITRE = "Titre-Secret-9902";
 const BUREAU = "Bureau-Sud-4432";
 const VILLE = "Ville-Beta-5502";
 const TAILLE = "Taille-Grande-3390";
-const SECRETS = [...NOTE, MESSAGE, BUREAU, VILLE, TAILLE];
+const SECRETS = [...NOTE, MESSAGE, OMBRE, TITRE, BUREAU, VILLE, TAILLE];
 
 // The steps, in order: what each acted on, as its kind and its name or role.
 const EXPECTED = [
   "navigate",
   "click p",
   "fill Note",
+  "click Gras",
   "click Publier",
   "click Message",
   "fill Message",
+  `click Réagir à ${MESSAGE}`,
+  "click Ombre",
+  "fill Ombre",
+  `click Envoyer ${OMBRE}`,
+  "click Titre",
+  "fill Titre",
   "click Bureau",
   `click ${BUREAU}`,
   "click Ville",
@@ -141,11 +154,16 @@ async function replay(zipPath: string): Promise<void> {
   ]);
   const output = `${stdout}${stderr}`;
   const summary = output.trimEnd().split("\n").at(-1)?.split(" · ") ?? [];
+  // An XPath does not enter a shadow root (README, Limits): the two steps on the editor in one are lost, and only they.
+  const lost = output.split("\n").filter((line) => line.startsWith("✗"));
   check(
-    "not masked: the export replays, the editors typed in again and each choice clicked after its select is opened",
-    exitCode === 0 &&
-      summary.includes(`${String(EXPECTED.length)} of ${String(EXPECTED.length)} steps replayed`) &&
-      summary.includes("0 lost steps"),
+    "not masked: the export replays, the editors typed in again and each choice clicked after its select is opened, but in a shadow root",
+    exitCode === 1 &&
+      summary.includes(
+        `${String(EXPECTED.length - 2)} of ${String(EXPECTED.length)} steps replayed`,
+      ) &&
+      lost.length === 2 &&
+      lost.every((line) => line.includes('"Ombre"')),
     output,
   );
 }
@@ -161,41 +179,58 @@ async function record(maskValues: boolean): Promise<void> {
   await popup.waitText("#summary", (text) => text.startsWith("Enregistre ·"));
   await stepsReach(1);
 
-  // The note, on two lines, then published: the editor's step comes as it loses the focus to the button.
+  // The note, on two lines, its second line made bold, then published: the editor's step comes with the bold button's,
+  // and the bold, which changes no text, makes no second one as the editor loses the focus to the publish button.
   await app.locator("#note").click();
   await app.keyboard.type(NOTE[0] ?? "");
   await app.keyboard.press("Enter");
   await app.keyboard.type(NOTE[1] ?? "");
+  await app.keyboard.press("Shift+Home");
+  await app.locator("#bold").click();
   await app.locator("#publish").click();
-  await stepsReach(4);
-  // The message, sent and emptied by the page on Enter, then left for the select.
+  await stepsReach(5);
+  // The message, sent and emptied by the page on Enter, then named by a button that leaves the focus in the editor:
+  // nothing but the step tells the recorder the message was taken.
   await app.locator("#message").click();
+  await app.keyboard.press("End");
   await app.keyboard.type(MESSAGE);
   await app.keyboard.press("Enter");
-  await app.locator("#bureau").focus();
-  await stepsReach(6);
+  await app.locator("#react").click();
+  await stepsReach(8);
+  // The editor in a shadow root, left for the button that repeats it.
+  await app.locator("#shadow div").click();
+  await app.keyboard.type(OMBRE);
+  await app.locator("#shadow-send").click();
+  await stepsReach(11);
+  // The title, left by Tab for the select: the page empties its editor as it loses the focus.
+  await app.locator("#title").click();
+  await app.keyboard.type(TITRE);
+  await app.keyboard.press("Tab");
+  await stepsReach(13);
   // Bureau: Enter opens it and moves the focus to its first option, ArrowDown to the second, Enter chooses it.
   for (const key of ["Enter", "ArrowDown", "Enter"]) {
     await app.keyboard.press(key);
   }
-  await stepsReach(8);
+  await stepsReach(15);
   // Ville: Space opens it, the focus stays on it, ArrowDown makes the second option active, Enter chooses it.
   await app.locator("#ville").focus();
   for (const key of [" ", "ArrowDown", "Enter"]) {
     await app.keyboard.press(key);
   }
-  await stepsReach(10);
+  await stepsReach(17);
   // Taille: opened with a click, its second option a button that Enter clicks.
   await app.locator("#taille").click();
   await app.keyboard.press("ArrowDown");
   await app.keyboard.press("Enter");
-  await stepsReach(12);
+  await stepsReach(19);
   await Bun.sleep(700);
   await app.locator("#done").click();
   const shown = {
     published: await textBox(app, "#published li", NOTE[0] ?? ""),
     publishedSecond: await textBox(app, "#published li", NOTE[1] ?? ""),
     chat: await textBox(app, "#chat li", MESSAGE),
+    shadow: await textBox(app, "#shadow-shown", OMBRE),
+    title: await textBox(app, "#title-shown", TITRE),
     bureau: await textBox(app, "#bureau-picked", BUREAU),
     ville: await textBox(app, "#ville-picked", VILLE),
     taille: await textBox(app, "#taille-picked", TAILLE),
@@ -228,9 +263,11 @@ async function record(maskValues: boolean): Promise<void> {
     .filter(({ kind }) => kind === "fill")
     .map(({ target }) => target?.state.value);
   check(
-    `${how}: the note's step holds its two lines${maskValues ? " masked" : ""}, the message's what the editor held as it was left`,
+    `${how}: each editor's step holds its text${maskValues ? " masked" : ""}: the note's two lines, the message's editor emptied, the shadow root's, the title's before the page took it`,
     JSON.stringify(values) ===
-      JSON.stringify(maskValues ? ["••••", "••••"] : [NOTE.join("\n"), ""]),
+      JSON.stringify(
+        maskValues ? ["••••", "••••", "••••", "••••"] : [NOTE.join("\n"), "", OMBRE, TITRE],
+      ),
     JSON.stringify(values),
   );
 
