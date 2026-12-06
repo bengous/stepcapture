@@ -111,7 +111,11 @@ export function isTypedInput(element: Element): boolean {
 
 /** Whether the page makes `element` editable: the tester types its text, as in a rich text editor. */
 export function isEditable(element: Element): boolean {
-  return (element.getAttribute("contenteditable") ?? "false").toLowerCase() !== "false";
+  return (
+    (element.getAttribute("contenteditable") ?? "false").toLowerCase() !== "false" ||
+    // A document made editable as a whole (an editor's frame, TinyMCE's classic mode): its body is the editor's root.
+    (element === element.ownerDocument.body && element.ownerDocument.designMode === "on")
+  );
 }
 
 /** Whether the tester types the text of `element`: a text area, where React also writes a controlled one's value, or an editable element. */

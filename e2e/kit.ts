@@ -415,6 +415,30 @@ for (const name of ['pays', 'livraison', 'langue', 'niveau']) {
 </script>
 </body></html>`;
 
+// Editors in frames with no address of their own: a srcdoc frame whose body is editable (TinyMCE's classic mode), a
+// blank frame made editable as a whole (`designMode`), and a blank frame the page rewrites with `document.open()` once
+// it exists, as CKEditor 4 writes its editing frame; then a button that repeats what the first frame holds.
+const BLANK_FRAMES = `<!doctype html><html lang="fr"><head><title>Cadres sans adresse</title>${STYLE}</head><body>
+<main><div class="card"><h2>Notes</h2>
+  <iframe id="srcdoc" title="Note srcdoc" srcdoc="<body contenteditable='true' style='min-height:40px'><p></p></body>" style="width:420px;height:60px"></iframe>
+  <iframe id="design" title="Note design" style="width:420px;height:60px"></iframe>
+  <iframe id="written" title="Note écrite" style="width:420px;height:60px"></iframe>
+  <div class="row"><span></span><button type="button" id="send">Envoyer</button></div><p id="echo"></p>
+</div></main>
+<script>
+document.querySelector('#design').contentDocument.designMode = 'on';
+setTimeout(() => {
+  const written = document.querySelector('#written').contentDocument;
+  written.open();
+  written.write('<!doctype html><html><body contenteditable="true" style="min-height:40px"><p></p></body></html>');
+  written.close();
+}, 300);
+document.querySelector('#send').addEventListener('click', () => {
+  document.querySelector('#echo').textContent = 'Envoyé : ' + document.querySelector('#srcdoc').contentDocument.body.innerText;
+});
+</script>
+</body></html>`;
+
 const PAGES: ReadonlyMap<string, string> = new Map([
   ["/form", FORM],
   ["/frame", FRAME],
@@ -429,6 +453,7 @@ const PAGES: ReadonlyMap<string, string> = new Map([
   ["/widgets", WIDGETS],
   ["/typing", TYPING],
   ["/choices", CHOICES],
+  ["/blank-frames", BLANK_FRAMES],
 ]);
 
 const EXTENSION = join(import.meta.dir, "../dist");

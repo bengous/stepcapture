@@ -4,6 +4,7 @@
 // that the recorder can remember it to mask where the page shows it again (`rememberValue` in `src/mask.ts`). An
 // editable element (a rich text editor) is one field, its root: a chat box empties it once Enter sends its text.
 import { editableText, editingHostOf } from "./editable.ts";
+import { listen } from "./listen.ts";
 
 const typed = new WeakMap<Element, string>();
 
@@ -49,9 +50,9 @@ export function watchTyping(
       taken(field, last);
     }
   };
-  addEventListener("beforeinput", check, true);
-  addEventListener("focusout", check, true);
-  addEventListener(
+  listen("beforeinput", check, true);
+  listen("focusout", check, true);
+  listen(
     "input",
     (event) => {
       const field = textFieldOf(event);

@@ -9,6 +9,7 @@ import { editableText, editingHostOf, isEditingHost } from "./editable.ts";
 import { targetOf } from "./element.ts";
 import { answerFields, fieldsReport } from "./fields-report.ts";
 import { watchKeyChoices } from "./key-choice.ts";
+import { listen } from "./listen.ts";
 import { locator } from "./locate.ts";
 import { hidingRepeats, isPasswordField, rememberPassword, withoutRepeats } from "./mask.ts";
 import type { FieldsReport, PageMessage } from "./messages.ts";
@@ -37,6 +38,18 @@ let lastFill: { readonly element: Element | null; readonly value: string } = {
 };
 let pressed: { readonly element: Element; readonly at: number } | null = null;
 
+/**
+ * The address of the page the step is on: a frame with no address of its own (about:blank, srcdoc) is part of the
+ * page that made it, whose address it can read, being of its origin.
+ */
+function pageUrl(): string {
+  let shown: Window = globalThis.window;
+  while (shown.location.protocol === "about:" && shown !== shown.parent) {
+    shown = shown.parent;
+  }
+  return shown.location.href;
+}
+
 function emit(kind: ElementStepKind, element: Element, note: string): void {
   hideNotice();
   keyChoices.stepped();
@@ -49,7 +62,7 @@ function emit(kind: ElementStepKind, element: Element, note: string): void {
     type: "step",
     step: {
       kind,
-      url: location.href,
+      url: pageUrl(),
       title: hidingRepeats(maskValues, () => withoutRepeats(document.title)),
       frameUrl: top ? null : location.href,
       target: targetOf(element, locator(element), maskValues),
@@ -252,12 +265,12 @@ watchTyping(
   },
   () => recording,
 );
-globalThis.addEventListener("pointerdown", onPointerDown, true);
-globalThis.addEventListener("click", onClick, true);
-globalThis.addEventListener("change", onChange, true);
-globalThis.addEventListener("input", onInput, true);
-globalThis.addEventListener("focusout", onFocusOut, true);
-globalThis.addEventListener("submit", onSubmit, true);
+listen("pointerdown", onPointerDown, true);
+listen("click", onClick, true);
+listen("change", onChange, true);
+listen("input", onInput, true);
+listen("focusout", onFocusOut, true);
+listen("submit", onSubmit, true);
 
 chrome.runtime.onMessage.addListener(
   (message: PageMessage, _sender, respond: (report: FieldsReport) => void) => {

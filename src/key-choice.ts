@@ -1,5 +1,6 @@
 // A choice made with the keyboard in a select built from other elements (MUI's, Angular Material's, react-select),
 // which sends no click: the recorder makes it the click on the option that a pointer would have made.
+import { listen } from "./listen.ts";
 import { choiceAround } from "./mask.ts";
 
 // A key that chooses an option, and the click a native button sends for it, at most this far apart, are one choice.
@@ -109,7 +110,7 @@ function onKey(
  */
 export function watchKeyChoices({ active, types, chosen }: KeyChoiceRules): KeyChoices {
   const state: KeyState = { opened: null, choice: null };
-  addEventListener(
+  listen(
     "keydown",
     (event) => {
       if (active(event)) {
