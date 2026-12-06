@@ -46,4 +46,4 @@ A leak found by hand becomes a case of the bench in the same PR as its fix, or i
 
 ## The author's part
 
-What the author runs before handing a change over, and the proof sheet they leave: [author.md](author.md). What re-testers refused before, by trigger: [checklist.md](checklist.md).
+What the author runs before handing a change over, and the proof sheet they leave: [author.md](author.md). What a change can break, by a trigger read from its diff: [checklist.md](checklist.md).
