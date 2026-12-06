@@ -1,7 +1,15 @@
 import { describe, expect, test } from "bun:test";
 
 import { isGeneratedId, rankXPaths, xpathCandidates, xpathLiteral } from "./locators.ts";
-import type { LocatorFacts } from "./locators.ts";
+import type { Found, LocatorFacts } from "./locators.ts";
+
+/** A page where each XPath finds `count(xpath)` elements, the step's element at `position` among them (1 by default). */
+const counted =
+  (count: (xpath: string) => number, position = (_xpath: string): number => 1) =>
+  (xpath: string): Found => {
+    const matches = count(xpath);
+    return { matches, position: matches > 0 ? position(xpath) : 0 };
+  };
 
 const BASE: LocatorFacts = {
   tag: "input",
@@ -14,6 +22,9 @@ const BASE: LocatorFacts = {
   leaf: true,
   scope: null,
   around: [],
+  anchor: null,
+  before: null,
+  after: "",
   path: "/html/body/form/input[2]",
 };
 
@@ -29,12 +40,18 @@ describe("xpathLiteral", () => {
 });
 
 describe("isGeneratedId", () => {
-  test.each(["mat-input-3", "ng-tns-c12-4", ":r1:", "field_12345", "a1b2c3d4-1234-5678"])(
-    "%s is generated",
-    (id) => {
-      expect(isGeneratedId(id)).toBe(true);
-    },
-  );
+  test.each([
+    "mat-input-3",
+    "ng-tns-c12-4",
+    ":r1:",
+    "«r1»",
+    "_R_1dam2d9l7aqll6H2_-input",
+    "_r_5_",
+    "field_12345",
+    "a1b2c3d4-1234-5678",
+  ])("%s is generated", (id) => {
+    expect(isGeneratedId(id)).toBe(true);
+  });
 
   test.each(["username", "saveButton", "date-naissance"])("%s is stable", (id) => {
     expect(isGeneratedId(id)).toBe(false);
@@ -75,8 +92,11 @@ describe("xpathCandidates", () => {
 
   test("anchors a wrapped control and a sibling label differently", () => {
     expect(xpathCandidates({ ...BASE, label: "Actif", labelMode: "wrapped" })[0]?.xpath).toBe(
-      "//label[contains(normalize-space(), 'Actif')]//input",
+      "//label[normalize-space()='Actif']//input",
     );
+    expect(
+      xpathCandidates({ ...BASE, tag: "select", label: "Pays", labelMode: "wrapped" })[0]?.xpath,
+    ).toBe("//label[contains(normalize-space(), 'Pays')]//select");
     expect(xpathCandidates({ ...BASE, label: "Actif", labelMode: "sibling" })[0]?.xpath).toBe(
       "//label[normalize-space()='Actif']/following::input[1]",
     );
@@ -184,9 +204,109 @@ describe("xpathCandidates through aria-labelledby", () => {
       labelMode: "wrapped",
       labelledBy: { tag: "label", text: "Nom" },
     }).filter(({ basis }) => basis === "label");
-    expect(xpaths).toEqual([
-      { xpath: "//label[contains(normalize-space(), 'Nom')]//input", basis: "label" },
+    expect(xpaths).toEqual([{ xpath: "//label[normalize-space()='Nom']//input", basis: "label" }]);
+  });
+});
+
+describe("xpathCandidates for repeated elements", () => {
+  const RADIO: LocatorFacts = {
+    ...BASE,
+    role: "radio",
+    attributes: [
+      ["type", "radio"],
+      ["name", "radio-buttons-group"],
+      ["value", "male"],
+    ],
+  };
+
+  test("tells a radio button or a box from its group by its value", () => {
+    const xpaths = xpathCandidates(RADIO);
+    expect(xpaths.slice(0, 2)).toEqual([
+      { xpath: "//input[@name='radio-buttons-group']", basis: "name" },
+      { xpath: "//input[@name='radio-buttons-group'][@value='male']", basis: "name" },
     ]);
+    const generated = xpathCandidates({
+      ...RADIO,
+      attributes: [
+        ["type", "radio"],
+        ["name", "mat-radio-group-0"],
+        ["value", "1"],
+      ],
+    });
+    expect(generated.some(({ basis }) => basis === "name")).toBe(false);
+    const text = xpathCandidates({
+      ...RADIO,
+      role: "textbox",
+      attributes: [
+        ["name", "q"],
+        ["value", "x"],
+      ],
+    });
+    expect(text.map(({ xpath }) => xpath)).not.toContain("//input[@name='q'][@value='x']");
+  });
+
+  test("names an unlabelled box by the text right after it, under its scopes too", () => {
+    const xpaths = xpathCandidates({
+      ...BASE,
+      role: "checkbox",
+      attributes: [["type", "checkbox"]],
+      after: "checkbox 1",
+      anchor: { tag: "form", name: "id", value: "checkboxes" },
+    });
+    const after =
+      "//input[@type='checkbox'][following-sibling::node()[not(self::comment() or self::text()[not(normalize-space())])][1][normalize-space()='checkbox 1']]";
+    expect(xpaths[0]).toEqual({ xpath: after, basis: "label" });
+    expect(xpaths).toContainEqual({ xpath: `//form[@id='checkboxes']${after}`, basis: "scoped" });
+  });
+
+  test("tries the other stable attributes of an element that is no field, never a value or a state", () => {
+    const link: LocatorFacts = {
+      ...BASE,
+      tag: "a",
+      role: "link",
+      text: "Add to cart",
+      leaf: false,
+      attributes: [
+        ["href", "#"],
+        ["data-product-id", "1"],
+        ["data-state", "open"],
+        ["data-value", "1"],
+        ["data-testid", "add"],
+        ["title", "Add to cart"],
+      ],
+    };
+    expect(
+      xpathCandidates(link)
+        .filter(({ basis }) => basis === "attribute")
+        .map(({ xpath }) => xpath),
+    ).toEqual(["//a[@data-product-id='1']", "//a[@title='Add to cart']"]);
+    const field = { ...BASE, attributes: [["data-row", "2"]] as const };
+    expect(xpathCandidates(field).some(({ basis }) => basis === "attribute")).toBe(false);
+    expect(
+      xpathCandidates({ ...link, attributes: [["href", "/product_details/1"]] }).find(
+        ({ basis }) => basis === "attribute",
+      )?.xpath,
+    ).toBe("//a[@href='/product_details/1']");
+  });
+
+  test("scopes under the nearest anchored ancestor, around the row too, and after the nearest anchor before", () => {
+    const xpaths = xpathCandidates({
+      ...BASE,
+      tag: "a",
+      role: "link",
+      text: "edit",
+      around: [{ tag: "tr", role: null, by: "contains", text: "http://www.frank.com" }],
+      anchor: { tag: "table", name: "id", value: "table1" },
+      before: { tag: "input", name: "id", value: "outlined-password" },
+    }).map(({ xpath }) => xpath);
+    expect(xpaths).toContain("//table[@id='table1']//a[normalize-space()='edit']");
+    expect(xpaths).toContain(
+      "//table[@id='table1']//tr[contains(normalize-space(), 'http://www.frank.com')]//a[normalize-space()='edit']",
+    );
+    expect(xpaths).toContain(
+      "//input[@id='outlined-password']/following::a[normalize-space()='edit'][1]",
+    );
+    expect(new Set(xpaths).size).toBe(xpaths.length);
   });
 });
 
@@ -201,24 +321,82 @@ describe("rankXPaths", () => {
   });
 
   test("keeps the unique candidates, in order, and leaves the path out", () => {
-    const ranked = rankXPaths(candidates, (xpath) => (xpath.startsWith("//div") ? 1 : 3));
+    const ranked = rankXPaths(
+      candidates,
+      counted((xpath) => (xpath.endsWith("//button") ? 9 : xpath.startsWith("//div") ? 1 : 3)),
+    );
     expect(ranked.map(({ basis }) => basis)).toEqual(["scoped", "scoped"]);
     expect(ranked.every(({ matches }) => matches === 1)).toBe(true);
   });
 
-  test("falls back to the ambiguous ones by fewest matches, then the path", () => {
-    const ranked = rankXPaths(candidates, (xpath) =>
-      xpath.startsWith("/html") ? 1 : xpath.startsWith("//div") ? 2 : 5,
+  test("narrows the ambiguous ones by the element's rank among their matches, fewest first, then the path", () => {
+    const ranked = rankXPaths(
+      candidates,
+      counted(
+        (xpath) =>
+          xpath.startsWith("/html")
+            ? 1
+            : xpath.endsWith("//button")
+              ? 9
+              : xpath.startsWith("//div")
+                ? 2
+                : 5,
+        (xpath) => (xpath.startsWith("/html") ? 1 : xpath.startsWith("//div") ? 2 : 4),
+      ),
+    );
+    expect(ranked).toEqual([
+      {
+        xpath:
+          "(//div[./h6[normalize-space()='Personal Details']]//button[normalize-space()='Save'])[2]",
+        basis: "rank",
+        matches: 1,
+      },
+      {
+        xpath: "(//div[./h6[normalize-space()='Personal Details']]//button[@type='submit'])[2]",
+        basis: "rank",
+        matches: 1,
+      },
+      { xpath: "(//button[normalize-space()='Save'])[4]", basis: "rank", matches: 1 },
+      { xpath: "/html/body/form/input[2]", basis: "path", matches: 1 },
+    ]);
+  });
+
+  test("leaves out a candidate that finds another element than the step's", () => {
+    const ranked = rankXPaths(
+      candidates,
+      counted(
+        () => 1,
+        (xpath) => (xpath.startsWith("//div") ? 0 : 1),
+      ),
+    );
+    expect(ranked.map(({ xpath }) => xpath)).toEqual(["//button[normalize-space()='Save']"]);
+  });
+
+  test("goes by the counts alone, unnarrowed, where the path does not find the element", () => {
+    const ranked = rankXPaths(
+      candidates,
+      counted(
+        (xpath) =>
+          xpath.startsWith("/html")
+            ? 1
+            : xpath.endsWith("//button")
+              ? 9
+              : xpath.startsWith("//div")
+                ? 2
+                : 5,
+        () => 0,
+      ),
     );
     expect(ranked.map(({ matches }) => matches)).toEqual([2, 2, 5, 1]);
-    expect(ranked.at(-1)?.basis).toBe("path");
+    expect(ranked.some(({ basis }) => basis === "rank")).toBe(false);
   });
 
   test("drops candidates that match nothing", () => {
     expect(
-      rankXPaths(candidates, (xpath) => (xpath.startsWith("/html") ? 1 : 0)).map(
-        ({ basis }) => basis,
-      ),
+      rankXPaths(
+        candidates,
+        counted((xpath) => (xpath.startsWith("/html") ? 1 : 0)),
+      ).map(({ basis }) => basis),
     ).toEqual(["path"]);
   });
 });

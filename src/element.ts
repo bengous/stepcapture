@@ -1,3 +1,4 @@
+import { anchorAbove, anchorBefore, nodeTest, textAfter } from "./anchors.ts";
 import { aroundOf } from "./around.ts";
 import { contextOf } from "./context.ts";
 import type { Context } from "./context.ts";
@@ -6,8 +7,8 @@ import type { Description } from "./describe.ts";
 import { rankXPaths, xpathCandidates } from "./locators.ts";
 import type {
   Candidate,
-  CountXPath,
   LabelMode,
+  LocateXPath,
   LocatorFacts,
   RankedXPath,
   Scope,
@@ -120,7 +121,8 @@ export function absolutePath(element: Element): string {
     const parent = current.parentElement;
     const same =
       parent === null ? [] : [...parent.children].filter((child) => child.localName === tag);
-    parts.unshift(same.length > 1 ? `${tag}[${String(same.indexOf(current) + 1)}]` : tag);
+    const test = nodeTest(current);
+    parts.unshift(same.length > 1 ? `${test}[${String(same.indexOf(current) + 1)}]` : test);
   }
   return `/${parts.join("/")}`;
 }
@@ -161,7 +163,7 @@ export function locatorFacts(
   maskValues: boolean,
 ): LocatorFacts {
   return {
-    tag: element.localName,
+    tag: nodeTest(element),
     attributes: shownAttributesOf(element, maskValues),
     role: description.role,
     label: description.label,
@@ -171,6 +173,14 @@ export function locatorFacts(
     leaf: element.childElementCount === 0,
     scope: scopeOf(element),
     around: aroundOf(element),
+    anchor: anchorAbove(element),
+    before: anchorBefore(element),
+    after: textAfter(
+      element,
+      description.label !== "" ||
+        element.hasAttribute("aria-label") ||
+        element.hasAttribute("aria-labelledby"),
+    ),
     path: absolutePath(element),
   };
 }
@@ -284,13 +294,13 @@ function unmaskedCandidates(candidates: readonly Candidate[]): Candidate[] {
  * The step's target. With `maskValues`, every text it holds, read from the page, has the values the tester typed or
  * chose masked wherever the page shows them again (`hidingRepeats`); the passwords whatever `maskValues`.
  */
-export function targetOf(element: Element, count: CountXPath, maskValues: boolean): Target {
+export function targetOf(element: Element, locate: LocateXPath, maskValues: boolean): Target {
   return hidingRepeats(maskValues, () => {
     const description = descriptionOf(element, maskValues);
     const candidates = xpathCandidates(locatorFacts(element, description, maskValues));
     return {
       description,
-      xpaths: rankXPaths(unmaskedCandidates(candidates), count),
+      xpaths: rankXPaths(unmaskedCandidates(candidates), locate),
       block: contextBlock(element, maskValues),
       context: contextOf(element, (field) => keptValueOf(field, maskValues)),
       state: stateOf(element, maskValues),
