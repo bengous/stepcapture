@@ -51,3 +51,12 @@ A Claude Code cloud session on this repository runs in the `stepcapture` environ
 
 - In the agentws Brave, extension downloads stop at their temporary name; the user's own Brave writes them. An export check in Brave runs in the user's Brave, by the user.
 - The page's `prompt()` closes on a native click under the agentws Wayland session: `e2e/live-check.ts` answers it through Playwright's `dialog` event on both seats, and a video of the run says so.
+
+## Keeping these instructions true
+
+This file is loaded into every session on the repository, and what it says is acted on without being checked again. Whoever changes the code keeps it true in the same pull request, without being asked; so with `README.md`, the `verify-stepcapture` skill and any rule under `.claude/rules/`.
+
+- A sentence the change makes false is corrected or removed: a command, a duration, a file name, a limit that no longer holds.
+- What cost time to find and the code does not show is added: a browser limit that was measured, a command that was refused, a check that fails for another reason than the code. The fact and its measure, not the account of how it was found.
+- What the code or a test already says stays out, and so does the state of the work: issues and pull requests hold that.
+- A rule that concerns some files only goes in `.claude/rules/`, with the paths it applies to, rather than lengthen this file.
