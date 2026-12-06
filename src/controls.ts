@@ -36,6 +36,29 @@ const UNTYPED_INPUTS: ReadonlySet<string> = new Set([
   "hidden",
 ]);
 
+// What names a part of a drawing as the page means it: an icon's `path` carries none of these, a chart's bar may.
+const NAMING = ["id", "aria-label", "aria-labelledby"] as const;
+
+/**
+ * The element a click on `clicked` acts on: the control around it; else, for a part of an SVG drawing that nothing
+ * names (an icon's `path`), the HTML element around the drawing, which carries what the tester meant (an id, a title).
+ */
+export function clickTargetOf(clicked: Element): Element {
+  const control = clicked.closest(INTERACTIVE);
+  if (control !== null || !(clicked instanceof SVGElement)) {
+    return control ?? clicked;
+  }
+  let drawing: Element = clicked;
+  for (let part: Element | null = clicked; part instanceof SVGElement; part = part.parentElement) {
+    if (NAMING.some((name) => part?.hasAttribute(name) === true)) {
+      return clicked;
+    }
+    drawing = part;
+  }
+  const root = drawing.getRootNode();
+  return drawing.parentElement ?? (root instanceof ShadowRoot ? root.host : clicked);
+}
+
 /** Whether the tester types in `element`: a text area, or an input that takes text. */
 export function isTyped(element: Element): boolean {
   return (

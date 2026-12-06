@@ -115,6 +115,7 @@ const SHADOW_EXPECTED: readonly (readonly [string, readonly unknown[]])[] = [
       },
     ],
   ],
+  ["click an icon drawn in SVG, outside any structure", []],
 ];
 
 /** What each step's `context` must be, by the order of the steps. */
@@ -488,7 +489,24 @@ try {
   await app.getByRole("listitem").nth(1).getByRole("button", { name: "Ouvrir" }).click();
   await app.getByRole("button", { name: "Langue" }).click();
   await app.getByRole("option", { name: "Deutsch" }).click();
-  checkContexts((await settled())?.steps ?? [], SHADOW_EXPECTED);
+  // The icon's path is what the pointer hits, as on demoqa's web tables.
+  await app.locator("#edit-record-2 path").click();
+  const shadowSteps = (await settled())?.steps ?? [];
+  checkContexts(shadowSteps, SHADOW_EXPECTED);
+  const headings = shadowSteps.slice(1, 4).map((step) => step.target?.description.heading);
+  check(
+    "a step in a shadow root is under the heading before its host, not the page's last one",
+    headings.every((heading) => heading === "Préférences"),
+    JSON.stringify(headings),
+  );
+  const icon = shadowSteps[4]?.target;
+  check(
+    "a click on an icon's SVG path is the click on the element around the icon",
+    icon?.description.tag === "span" &&
+      icon.description.heading === "Historique" &&
+      icon.xpaths[0]?.xpath === "//span[@id='edit-record-2']",
+    JSON.stringify(icon?.description) + JSON.stringify(icon?.xpaths[0]),
+  );
 } finally {
   await context.close();
   await server.stop(true);

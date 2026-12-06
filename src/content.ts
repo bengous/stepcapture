@@ -2,7 +2,7 @@
 // worker, and lets them point at an element to write an expected result or to copy its card.
 import { ask } from "./ask.ts";
 import { cardSavedNotice } from "./card-saved.ts";
-import { INTERACTIVE, isField, isTyped, typedValueOf } from "./controls.ts";
+import { clickTargetOf, isField, isTyped, typedValueOf } from "./controls.ts";
 import { copyCard, failed } from "./copy-card.ts";
 import { descriptionOf } from "./describe.ts";
 import { editableText, editingHostOf, isEditingHost } from "./editable.ts";
@@ -155,7 +155,7 @@ function clickedOf(event: MouseEvent): Element | null {
 
 function onClick(event: MouseEvent): void {
   const clicked = clickedOf(event);
-  const element = clicked?.closest(INTERACTIVE) ?? clicked;
+  const element = clicked === null ? null : clickTargetOf(clicked);
   if (!recording || pointingNow(event) || element === null || !event.isTrusted) {
     return;
   }
