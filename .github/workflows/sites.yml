@@ -1,8 +1,14 @@
 # `bun run verify:site`: a recording on two third-party pages. Those pages change without notice, so this runs
-# apart from the pull requests' checks, every Monday and on demand, and its failure says "look", not "broken".
+# apart from the pull requests' checks: every Monday, on demand, and on a pull request that changes the site check.
+# Its failure says "look at the page", not "the change is broken".
 name: sites
 
 on:
+  pull_request:
+    paths:
+      - ".github/workflows/sites.yml"
+      - "e2e/site.ts"
+      - "e2e/site-check.ts"
   schedule:
     - cron: "17 5 * * 1"
   workflow_dispatch:

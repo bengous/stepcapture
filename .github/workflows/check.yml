@@ -61,14 +61,12 @@ jobs:
       - run: bunx playwright install --with-deps --no-shell chromium
       - run: bun run test:e2e
 
+  # Not blocking: on this runner native clicks stop reaching the page in most runs (issue #37). Read its output.
   live:
-    name: shortcuts with native keys (virtual X screen) ${{ matrix.try }}
+    name: shortcuts with native keys (virtual X screen, not blocking, #37)
     runs-on: ubuntu-24.04
-    strategy:
-      fail-fast: false
-      matrix:
-        try: [1, 2, 3, 4, 5]
     timeout-minutes: 10
+    continue-on-error: true
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:

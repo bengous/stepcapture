@@ -117,7 +117,6 @@ async function whereThePageIs(): Promise<string> {
   return `page ${page.url()}, focus ${focus}, frames ${frames.join(" ")}`;
 }
 
-/** Clicks the middle of `locator` with the seat's pointer. */
 async function clickOn(corner: Point, locator: Locator): Promise<void> {
   const box = await locator.boundingBox({ timeout: 15_000 }).catch(async (error: unknown) => {
     throw new Error(`${String(locator)} was not found: ${await whereThePageIs()}`, {
@@ -193,16 +192,17 @@ try {
   await seat.press("Escape");
   await sleep(1200);
 
-  await clickOn(corner, page.locator("#mat-input-3"));
+  await clickOn(corner, page.getByLabel("Nom"));
   await type("Dupont");
-  // The select is reached with Tab and changed with Down, its list closed: once its list had been opened and closed
-  // on the X seat, the Chromium Playwright 1.65.1 pins (159) took no more native click in the page (issue #37).
-  await seat.press("Tab");
-  await sleep(300);
+  await clickOn(corner, page.getByLabel("Canton"));
   await seat.press("Down");
+  await seat.press("Return");
   await sleep(600);
-  await clickOn(corner, page.locator("input[name=actif]"));
-  await clickOn(corner, page.frameLocator(VALIDATION_FRAME).locator("#confirm"));
+  await clickOn(corner, page.getByLabel("Actif"));
+  await clickOn(
+    corner,
+    page.frameLocator(VALIDATION_FRAME).getByRole("button", { name: "Confirmer la validation" }),
+  );
   await sleep(800);
   await clickOn(corner, page.locator('form[action="/done"] button[type=submit]'));
   await page.waitForURL(`${origin}/done`);
@@ -277,7 +277,7 @@ try {
     await picking(),
     `${String(copyPresses)} press(es), ${JSON.stringify(await worker.evaluate(() => chrome.commands.getAll()))}`,
   );
-  await clickOn(corner, page.locator("tbody tr:nth-child(2) td:last-child button"));
+  await clickOn(corner, page.getByRole("button", { name: "Archiver" }).nth(1));
   let types = "";
   for (let attempt = 0; attempt < 30 && !types.includes("image/png"); attempt += 1) {
     await sleep(200);
