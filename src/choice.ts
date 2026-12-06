@@ -12,9 +12,9 @@ import {
   isTypedInput,
   MASK,
   rememberValue,
-  roleOf,
   withoutRepeats,
 } from "./mask.ts";
+import { describedAround, listAround, looseListOf, optionsAt } from "./option-list.ts";
 
 // Attributes that say an option's state or its place in the list, never which option it is: kept inside the options
 // with the mask, as the rank of the chosen one is.
@@ -67,16 +67,6 @@ function sharedCache(): WeakMap<Element, ReadonlySet<string>> | null {
   return known;
 }
 
-/** The list `element` sits in: the nearest `listbox` around it; `null` for none. */
-function listAround(element: Element): Element | null {
-  for (let current = element.parentElement; current !== null; current = current.parentElement) {
-    if (roleOf(current) === "listbox") {
-      return current;
-    }
-  }
-  return null;
-}
-
 function optionsIn(element: Element): Element[] {
   return [element, ...element.querySelectorAll("[role]")].filter((one) => isChoice(one));
 }
@@ -98,14 +88,38 @@ function unitOf(option: Element, list: Element): Element {
 }
 
 /**
- * The option's part of a list (`unitOf`) that `element` is or sits in, with the list, or the option alone and its
- * parent outside a `listbox`; `null` for an element of no option.
+ * The list of options `element` sits in when no `listbox` holds them (`looseListOf` in `src/option-list.ts`), for the
+ * option it is, sits in or wraps alone; `null` for an option alone, or for an element of no option.
+ */
+function looseListAround(element: Element): Element | null {
+  const reading = currentReading() ?? ownReading;
+  const options = optionsAt(element, reading);
+  if (options.length === 0) {
+    return null;
+  }
+  const inside = options.filter((one) => element.contains(one));
+  const option: Element | undefined =
+    choiceAround(element) ?? (inside.length === 1 ? inside[0] : undefined);
+  const list = option === undefined ? null : looseListOf(option, reading);
+  return list !== null && list !== element && list.contains(element) ? list : null;
+}
+
+/**
+ * The option's part of a list (`unitOf`) that `element` is or sits in, with the list: the nearest `listbox` around it,
+ * else the nearest element that holds another option close to it (`looseListAround`); the option alone and its parent for an option
+ * alone outside a `listbox`; what labels or describes an option, outside it, with that option's list
+ * (`describedAround`); `null` for an element of no option.
  */
 function choiceUnit(element: Element): { readonly unit: Element; readonly list: Element } | null {
-  const list = listAround(element);
+  const list = listAround(element) ?? looseListAround(element);
   if (list === null) {
     const option = choiceAround(element);
-    return option === null ? null : { unit: option, list: option.parentElement ?? option };
+    if (option !== null) {
+      return { unit: option, list: option.parentElement ?? option };
+    }
+    const found = describedAround(element, currentReading() ?? ownReading);
+    const around = found === null ? null : choiceUnit(found.option);
+    return found === null || around === null ? null : { unit: found.described, list: around.list };
   }
   let unit: Element | null = null;
   for (
@@ -113,15 +127,25 @@ function choiceUnit(element: Element): { readonly unit: Element; readonly list: 
     current !== null && current !== list;
     current = current.parentElement
   ) {
+    // An option, or an element in one, is its part whatever options it holds (a list nested in an option).
+    if (choiceAround(current) !== null) {
+      unit = current;
+      continue;
+    }
     const count = optionsIn(current).length;
     if (count > 1) {
       break;
     }
-    if (count === 1 || choiceAround(current) !== null) {
+    if (count === 1) {
       unit = current;
     }
   }
-  return unit === null ? null : { unit, list };
+  if (unit === null) {
+    const found = describedAround(element, currentReading() ?? ownReading);
+    const around = found === null ? null : choiceUnit(found.option);
+    return found === null || around === null ? null : { unit: found.described, list: around.list };
+  }
+  return { unit, list };
 }
 
 /** Whether `element` is an option built from other elements, sits in one or wraps one alone in its list. */
