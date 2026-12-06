@@ -5,7 +5,7 @@
 # Every step may fail without failing the script: a non-zero exit keeps sessions from starting.
 set -uo pipefail
 
-# bsdtar, which src/zip.test.ts lists an export with, as Windows' tar does.
+# bsdtar, which src/export/zip.test.ts lists an export with, as Windows' tar does.
 # A new machine holds no package lists: without the update, apt-get finds no such package.
 if ! command -v bsdtar >/dev/null; then
   apt-get update -qq || echo "setup: apt-get update failed"

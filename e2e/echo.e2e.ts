@@ -13,7 +13,7 @@ import { join } from "node:path";
 
 import { z } from "zod";
 
-import { SessionSchema } from "../src/session.ts";
+import { SessionSchema } from "../src/export/session.ts";
 import { launch, popupDriver, readExport, startApp } from "./kit.ts";
 
 const USER = "agent.dupont-4417";
@@ -96,7 +96,7 @@ async function cardOfPassword(app: Awaited<ReturnType<typeof context.newPage>>):
     await Bun.sleep(100);
     card = await app.evaluate(() => navigator.clipboard.readText()).catch(() => "");
   }
-  // A second click within GESTURE_MS (src/pointing.ts) would be the rest of the pointing gesture.
+  // A second click within GESTURE_MS (src/recorder/pointing.ts) would be the rest of the pointing gesture.
   await Bun.sleep(700);
   return card;
 }

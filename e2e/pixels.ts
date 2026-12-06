@@ -18,7 +18,7 @@ export function inkIn(page: Page, dataUrl: string | null, box: Box | null): Prom
   return pixelsIn(page, dataUrl, box, "ink");
 }
 
-/** How many pixels inside `box` have the fill of the cover drawn on a masked value (`coverDrawing` in `src/canvas.ts`). */
+/** How many pixels inside `box` have the fill of the cover drawn on a masked value (`coverDrawing` in `src/screenshots/canvas.ts`). */
 export function coveredIn(page: Page, dataUrl: string | null, box: Box | null): Promise<number> {
   return pixelsIn(page, dataUrl, box, "cover");
 }

@@ -10,8 +10,8 @@ import { rm } from "node:fs/promises";
 
 import type { Locator } from "playwright";
 
-import { SessionSchema } from "../src/session.ts";
-import type { Session } from "../src/session.ts";
+import { SessionSchema } from "../src/export/session.ts";
+import type { Session } from "../src/export/session.ts";
 import { launch, popupDriver, startApp } from "./kit.ts";
 import { coveredIn, inkIn } from "./pixels.ts";
 import type { Box } from "./pixels.ts";
