@@ -117,6 +117,11 @@ async function whereThePageIs(): Promise<string> {
   return `page ${page.url()}, focus ${focus}, frames ${frames.join(" ")}`;
 }
 
+/**
+ * Clicks the middle of `locator` with the seat's pointer. Found by CSS, never by `getByLabel` or `getByRole`: in the
+ * Chromium the pinned Playwright brings (159), shown on the X seat, those found nothing once a native select had been
+ * used, while CSS found the element (issue #37).
+ */
 async function clickOn(corner: Point, locator: Locator): Promise<void> {
   const box = await locator.boundingBox({ timeout: 15_000 }).catch(async (error: unknown) => {
     throw new Error(`${String(locator)} was not found: ${await whereThePageIs()}`, {
@@ -192,17 +197,14 @@ try {
   await seat.press("Escape");
   await sleep(1200);
 
-  await clickOn(corner, page.getByLabel("Nom"));
+  await clickOn(corner, page.locator("#mat-input-3"));
   await type("Dupont");
-  await clickOn(corner, page.getByLabel("Canton"));
+  await clickOn(corner, page.locator("#canton"));
   await seat.press("Down");
   await seat.press("Return");
   await sleep(600);
-  await clickOn(corner, page.getByLabel("Actif"));
-  await clickOn(
-    corner,
-    page.frameLocator(VALIDATION_FRAME).getByRole("button", { name: "Confirmer la validation" }),
-  );
+  await clickOn(corner, page.locator("input[name=actif]"));
+  await clickOn(corner, page.frameLocator(VALIDATION_FRAME).locator("#confirm"));
   await sleep(800);
   await clickOn(corner, page.locator('form[action="/done"] button[type=submit]'));
   await page.waitForURL(`${origin}/done`);
@@ -277,7 +279,7 @@ try {
     await picking(),
     `${String(copyPresses)} press(es), ${JSON.stringify(await worker.evaluate(() => chrome.commands.getAll()))}`,
   );
-  await clickOn(corner, page.getByRole("button", { name: "Archiver" }).nth(1));
+  await clickOn(corner, page.locator("tbody tr:nth-child(2) td:last-child button"));
   let types = "";
   for (let attempt = 0; attempt < 30 && !types.includes("image/png"); attempt += 1) {
     await sleep(200);
