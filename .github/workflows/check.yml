@@ -1,0 +1,84 @@
+# The checks of `bun run check`, on every pull request and on main: a status to read instead of a run to repeat.
+# What each job proves, and what it leaves to a person: `.claude/rules/tests.md`.
+# Nothing here reaches `dist/` or the extension, and nothing needs a secret.
+name: check
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: check-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  BUN_VERSION: 1.4.4
+
+jobs:
+  fast:
+    name: types, lint, format, unit tests, build
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+        with:
+          bun-version: ${{ env.BUN_VERSION }}
+      # src/export/zip.test.ts lists an export with bsdtar, as Windows' tar does.
+      - name: bsdtar
+        run: command -v bsdtar || { sudo apt-get update -qq && sudo apt-get install -y --no-install-recommends libarchive-tools; }
+      - run: bun install --frozen-lockfile
+      - run: bun run check:fast
+      # The build refuses an output that holds a network call (FORBIDDEN in scripts/build.ts).
+      - run: bun run build
+
+  e2e:
+    name: headless flow
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+        with:
+          bun-version: ${{ env.BUN_VERSION }}
+      - name: bsdtar
+        run: command -v bsdtar || { sudo apt-get update -qq && sudo apt-get install -y --no-install-recommends libarchive-tools; }
+      - run: bun install --frozen-lockfile
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/.cache/ms-playwright
+          key: playwright-${{ runner.os }}-${{ hashFiles('bun.lock') }}
+      # The pinned Playwright's own Chromium (the kit launches channel "chromium"), and the libraries it needs.
+      - run: bunx playwright install --with-deps --no-shell chromium
+      - run: bun run test:e2e
+
+  live:
+    name: shortcuts with native keys (virtual X screen)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+        with:
+          bun-version: ${{ env.BUN_VERSION }}
+      # Xvfb for the screen, libXtst for native keys and pointer (e2e/x-seat.ts).
+      - name: Xvfb, libXtst
+        run: command -v Xvfb && ldconfig -p | grep -q libXtst.so.6 || { sudo apt-get update -qq && sudo apt-get install -y --no-install-recommends xvfb libxtst6; }
+      - run: bun install --frozen-lockfile
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/.cache/ms-playwright
+          key: playwright-${{ runner.os }}-${{ hashFiles('bun.lock') }}
+      - run: bunx playwright install --with-deps --no-shell chromium
+      - run: bun run verify:live -- --seat x

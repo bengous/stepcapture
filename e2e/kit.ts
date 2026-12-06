@@ -681,7 +681,12 @@ export interface PopupDriver {
   readonly click: (selector: string) => Promise<unknown>;
   readonly text: (selector: string) => Promise<string>;
   readonly visible: (selector: string) => Promise<boolean>;
-  readonly waitText: (selector: string, accept: (value: string) => boolean) => Promise<string>;
+  /** Waits until the text of `selector` passes `accept`, `seconds` at most (5 unless said). */
+  readonly waitText: (
+    selector: string,
+    accept: (value: string) => boolean,
+    seconds?: number,
+  ) => Promise<string>;
   readonly start: (name: string) => Promise<unknown>;
   /** Writes what the popup shows to a PNG file. */
   readonly screenshot: (file: string) => Promise<void>;
@@ -750,8 +755,12 @@ export function popupDriver(worker: Worker, port: number): PopupDriver {
     return shown === true;
   }
 
-  async function waitText(selector: string, accept: (value: string) => boolean): Promise<string> {
-    const accepted = await poll(50, 100, async () => {
+  async function waitText(
+    selector: string,
+    accept: (value: string) => boolean,
+    seconds = 5,
+  ): Promise<string> {
+    const accepted = await poll(seconds * 10, 100, async () => {
       const value = await text(selector);
       return accept(value) ? value : undefined;
     });
