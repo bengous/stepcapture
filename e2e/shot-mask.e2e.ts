@@ -2,7 +2,7 @@
 // export, in Playwright's Chromium with the unpacked extension at twice the pixel density, on the kit's `/masked`
 // page: a typed field, a text area, a select, an editable element, a password shown in clear, the page's text that
 // repeats the name and the password, a field half scrolled out of a list, a field in a frame of the same origin and
-// one in a frame of another, then a field in a dialog over the dimmed page. Recorded masked, not masked, and masked with the page zoomed to 150 %; each time exported through
+// one in a frame of another, then a frame scaled down, each beside a chip the frame's page made of what was typed in another of its fields, then a field in a dialog over the dimmed page. Recorded masked, not masked, and masked with the page zoomed to 150 %; each time exported through
 // the popup, the zip read from disk, and the screenshots of the two last clicks read where each field sits. Without
 // the mask the values show, but for the password shown in clear, which is covered either way.
 // Usage: bun e2e/shot-mask.e2e.ts (after bun run build). `STEPCAPTURE_SHOTS=<folder>` keeps the screenshots read.
@@ -25,6 +25,9 @@ const VALUES = {
   inner: "Liste-Secret-9",
   same: "Code-Meme-1234",
   other: "Code-Autre-5678",
+  sameTag: "Puce-Meme-2468",
+  otherTag: "Puce-Autre-1357",
+  scaledTag: "Puce-Reduite-8080",
   reason: "Motif-Secret-77",
 };
 
@@ -152,6 +155,9 @@ async function fieldBoxes(app: Page): Promise<Record<string, Box | null>> {
     inner: await seen(app.locator("#inner"), app.locator("#scroller")),
     same: await seen(same.locator("#code")),
     other: await seen(other.locator("#code")),
+    sameTag: await seen(same.locator("#tags .chip")),
+    otherTag: await seen(other.locator("#tags .chip")),
+    scaledTag: await seen(app.frameLocator("#scaled").locator("#tags .chip")),
   };
 }
 
@@ -200,8 +206,21 @@ async function record(maskValues: boolean, zoom: number): Promise<void> {
   await app.locator("#pw").fill(VALUES.pw);
   await app.locator("#show").click();
   await app.locator("#inner").fill(VALUES.inner);
-  await app.frameLocator("#same").locator("#code").fill(VALUES.same);
-  await app.frameLocator("#other").locator("#code").fill(VALUES.other);
+  // In each frame, a chip the page makes of what is typed on Enter, emptying its field, which no step says: only the
+  // frame's own recorder remembers it.
+  for (const [frame, tag, code] of [
+    ["#same", VALUES.sameTag, VALUES.same],
+    ["#other", VALUES.otherTag, VALUES.other],
+    // A frame scaled by a transform, whose fields cannot be placed: covered whole when it shows a value.
+    ["#scaled", VALUES.scaledTag, null],
+  ] as const) {
+    await app.frameLocator(frame).locator("#tag").click();
+    await app.keyboard.type(tag);
+    await app.keyboard.press("Enter");
+    if (code !== null) {
+      await app.frameLocator(frame).locator("#code").fill(code);
+    }
+  }
   // The page opens on a step; each field, the remark's click and the button that shows the password made one, the
   // frame of another origin's field not yet: it is left by the next click.
   await stepsReach(9);
@@ -275,7 +294,7 @@ async function record(maskValues: boolean, zoom: number): Promise<void> {
     `${how}: ${maskValues ? "no value shows, in its field or repeated by the page" : "every value shows, but the password, shown in clear and repeated"} in the screenshot`,
     Object.entries(ink).every(([name, dark]) =>
       shownWithout.includes(name) ? dark > 0 : dark === 0 && (cover[name] ?? 0) > 0,
-    ) && Object.keys(ink).length >= (zoom === 1 ? 10 : 4),
+    ) && Object.keys(ink).length >= (zoom === 1 ? 13 : 4),
     `dark ${JSON.stringify(ink)}, covered ${JSON.stringify(cover)}`,
   );
   check(
