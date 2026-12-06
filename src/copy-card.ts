@@ -3,7 +3,7 @@
 import { ask } from "./ask.ts";
 import { SAVING_CARD } from "./card-saved.ts";
 import { targetOf } from "./element.ts";
-import type { CountXPath } from "./locators.ts";
+import type { LocateXPath } from "./locators.ts";
 import { hidingRepeats, withoutRepeats } from "./mask.ts";
 import type { Box, Card, PngDataUrl } from "./messages.ts";
 import { showNotice } from "./notice.ts";
@@ -51,13 +51,13 @@ const copied = (items: Record<string, Promise<Blob>>): Promise<boolean> =>
 
 export async function copyCard(
   element: Element,
-  count: CountXPath,
+  locate: LocateXPath,
   maskValues: boolean,
 ): Promise<void> {
   const card: Card = {
     url: location.href,
     title: hidingRepeats(maskValues, () => withoutRepeats(document.title)),
-    target: targetOf(element, count, maskValues),
+    target: targetOf(element, locate, maskValues),
   };
   const box = boxOf(element);
   const rendering = afterPaint().then(() => ask({ type: "card", card, box }));

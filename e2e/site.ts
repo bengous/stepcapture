@@ -25,6 +25,11 @@ export interface SiteTools {
   /** How many steps the recording holds now. */
   readonly stepCount: () => Promise<number>;
   /**
+   * The steps the recording holds now, as stored (`src/session.ts`): to evaluate a step's XPath candidates on the
+   * page while it is still the page they were counted on.
+   */
+  readonly steps: () => Promise<unknown[]>;
+  /**
    * Copies the card of `target` as the copy shortcut then a click on the element do, and writes it to
    * `out/card-<label>.md`. Gives the card's text, "" when the page gave none within 5 s.
    */
@@ -63,6 +68,13 @@ export async function record({
         "session",
       );
       return session?.steps.length ?? 0;
+    });
+  const steps = (): Promise<unknown[]> =>
+    worker.evaluate(async () => {
+      const { session } = await chrome.storage.local.get<{ session?: { steps: unknown[] } }>(
+        "session",
+      );
+      return session?.steps ?? [];
     });
   const settled = async (): Promise<void> => {
     let count = -1;
@@ -109,7 +121,7 @@ export async function record({
       return card.startsWith("## Element:") ? card : "";
     };
 
-    await scenario({ page, settled, stepCount, copyCard });
+    await scenario({ page, settled, stepCount, steps, copyCard });
     await settled();
 
     await page.bringToFront();

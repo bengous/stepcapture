@@ -6,6 +6,7 @@ import { copyCard, failed } from "./copy-card.ts";
 import { descriptionOf } from "./describe.ts";
 import { targetOf } from "./element.ts";
 import { answerFields, fieldsReport } from "./fields-report.ts";
+import { locator } from "./locate.ts";
 import {
   hidingRepeats,
   choiceAround,
@@ -72,15 +73,6 @@ let lastFill: { readonly element: Element | null; readonly value: string } = {
 };
 let pressed: { readonly element: Element; readonly at: number } | null = null;
 
-function count(xpath: string): number {
-  try {
-    return document.evaluate(`count(${xpath})`, document, null, XPathResult.NUMBER_TYPE, null)
-      .numberValue;
-  } catch {
-    return 0;
-  }
-}
-
 function isTyped(element: Element): boolean {
   return (
     element instanceof HTMLTextAreaElement ||
@@ -138,7 +130,7 @@ function emit(kind: ElementStepKind, element: Element, note: string): void {
       url: location.href,
       title: hidingRepeats(maskValues, () => withoutRepeats(document.title)),
       frameUrl: top ? null : location.href,
-      target: targetOf(element, count, maskValues),
+      target: targetOf(element, locator(element), maskValues),
       note,
     },
     // A field is left often by what changes the page: where the fields were then is kept for its screenshot.
@@ -262,7 +254,7 @@ function onSubmit(event: SubmitEvent): void {
 
 function onChosen(pointing: Pointing, element: Element): void {
   if (pointing === "copy") {
-    copyCard(element, count, copyMasks ?? true).catch(failed);
+    copyCard(element, locator(element), copyMasks ?? true).catch(failed);
     return;
   }
   const { name, text, tag } = descriptionOf(element, maskValues);
