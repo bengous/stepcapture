@@ -17,7 +17,7 @@ A Chrome, Edge and Brave extension: what it records, the export format and the p
 | `src/settings/` | the settings' shape, defaults and schema, the export folder |
 | `src/pages/` | the popup and the settings page, with their html and css |
 
-`e2e/` holds the headless checks (`*.e2e.ts`) and their kit; `scripts/` the build, the replay, the cloud setup and the README's demo GIF (`scripts/demo.ts`). A new file goes in its subject's folder, and a rule that covers a whole folder names it with `/**` (`src/mask/**`); the build names the folder of each entry point (`ENTRY_FOLDERS` in `scripts/build.ts`).
+`e2e/` holds the headless checks (`*.e2e.ts`) and their kit; `scripts/` the build, the e2e runner, the replay, the cloud setup and the README's demo GIF (`scripts/demo.ts`); `.github/workflows/` the CI. A new file goes in its subject's folder, and a rule that covers a whole folder names it with `/**` (`src/mask/**`); the build names the folder of each entry point (`ENTRY_FOLDERS` in `scripts/build.ts`).
 
 This file holds what every change needs. What concerns some files only is a rule under `.claude/rules/`, which names those files in its `paths`: Claude Code loads it when it reads one of them; another agent reads it before changing them.
 
@@ -31,7 +31,7 @@ This file holds what every change needs. What concerns some files only is a rule
 | `recorder.md` | the frames the recorder runs in, its window listeners, a frame's address in a step, what frames share of the mask |
 | `masking.md` | what a step reads from the page (its name, its XPath candidates, the DOM block), and how a value is masked there |
 | `screenshot-covers.md` | the grey covers drawn on screenshots |
-| `tests.md` | the unit tests, how an XPath is counted, `e2e/`, the live check and its seats |
+| `tests.md` | the unit tests, how an XPath is counted, `e2e/`, the live check and its seats, the CI |
 
 The `verify-stepcapture` skill (`.agents/skills/`, linked from `.claude/skills/`) is how a change is shown to work: the behavior, from the headless flow to the user's Brave.
 
@@ -52,14 +52,16 @@ The `verify-stepcapture` skill (`.agents/skills/`, linked from `.claude/skills/`
 
 ## Commands
 
-- `bun run check` runs the typecheck, the lint, the format check, the unit tests and the headless flow, on pages `e2e/kit.ts` serves on the loopback: it reaches no other host. It takes about four minutes on a workstation and about nine in a cloud session (8 min 41 s and 9 min 14 s at 0.12.1), too close to what a foreground command may wait there (ten): run it in the background, wait for it, and read its exit code, since the headless flow prints one `ok` or `FAIL` line per check and no total. A file of `e2e/` runs alone with `bun e2e/NAME.e2e.ts` after `bun run build`.
+- `bun run check:fast`: typecheck, lint, format check, unit tests, in about three seconds. Run it while iterating; `bun test src/FOLDER` runs one subject's unit tests.
+- `bun run check`: `check:fast`, then the headless flow (`bun run test:e2e`, `scripts/e2e.ts`): every `e2e/*.e2e.ts`, six at a time, on pages `e2e/kit.ts` serves on the loopback, reaching no other host. About two minutes in a cloud session (1 min 48 s at 0.12.6; nine, one file at a time, before), bounded by its longest file; it ends on a total and answers by its exit code. `bun run test:e2e NAME…` runs those files only.
+- The CI (`.github/workflows/check.yml`) runs `check:fast` and the build, the headless flow, and `verify:live` on a virtual X screen, on every pull request and on `main`. Green `types, lint, format, unit tests, build` and `headless flow` on a branch's head are the proof of those: read them, do not run them again to show it. The live job does not block yet (#37). `tests.md` says how to read it and what it leaves out.
 - `bun run verify:live` presses the shortcuts with native keys in a shown Chromium, about thirty seconds; `bun run verify:site` records on two third-party pages, about thirty seconds. Both print `ok` or `FAIL` lines and answer by their exit code. `tests.md` says how they run.
 
 ## Cloud sessions
 
 A Claude Code cloud session on this repository runs in the `stepcapture` environment, whose setup script is `scripts/cloud-setup.sh`. The environment keeps its own copy: a change to that file is proposed to the environment too, and reaches new sessions once the environment is built again.
 
-- There, `bun install --frozen-lockfile && bun run check` and `bun run verify:live` (on the X seat) pass with no other preparation. The script installs `bsdtar` and links the Chromium revision the pinned Playwright looks for to the one build the image holds (the image sets `PLAYWRIGHT_SKIP_BROWSER_DOWNLOAD`). After a Playwright bump, run the script again in the session, from the directory above the checkout: `(cd .. && bash stepcapture/scripts/cloud-setup.sh)`.
+- There, `bun install --frozen-lockfile && bun run check` and `bun run verify:live` (on the X seat) pass with no other preparation. The script installs `bsdtar` and links the Chromium revision the pinned Playwright looks for to the one build the image holds (the image sets `PLAYWRIGHT_SKIP_BROWSER_DOWNLOAD`). After a Playwright bump, run the script again in the session, from the directory above the checkout: `(cd .. && bash stepcapture/scripts/cloud-setup.sh)`. The build there is not the pinned one (Chromium 158 under revision 1255, which Playwright 1.65.1 pins as 159); the CI runs the pinned one, and a check has passed in a session and failed there (#37).
 - A session started in another environment lacks the link and `bsdtar`: say so, and run the script by hand rather than work around each failure.
 - What a check needs is installed by the setup script. A session in Auto mode was refused `apt-get install`, `npm install` and `bun add` of packages outside the lockfile.
 - `bun run check` and `bun run verify:live` need no network. The network is limited to the package registries and to the third-party pages the `verify-stepcapture` skill lists; another page needs its host added to the environment, by its owner's approval.

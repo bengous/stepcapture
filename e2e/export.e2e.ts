@@ -17,6 +17,8 @@ import { exportMismatch, launch, popupDriver, readExport, startApp, unzipProblem
 import type { Launched, PopupDriver } from "./kit.ts";
 
 const LARGE_STEPS = 100;
+/** How long the popup may say the export of those steps is being prepared: 26 s were measured alone (issue #53). */
+const BUILD_SECONDS = 120;
 const NOISE = { width: 640, height: 360 };
 const failures: string[] = [];
 
@@ -190,7 +192,12 @@ try {
     building === "Préparation de l'export…",
     building,
   );
-  const again = await popup.waitText("#exported", (text) => text.startsWith("Export annulé"));
+  // The zip of a hundred full-size screenshots takes some seconds to build, more on a loaded machine (issue #53).
+  const again = await popup.waitText(
+    "#exported",
+    (text) => text.startsWith("Export annulé"),
+    BUILD_SECONDS,
+  );
   const twice = await downloadsEnded(asking, 2);
   check(
     "once built, that export too is one download, cancelled and said so",
@@ -236,7 +243,11 @@ try {
   await popup.waitText("#summary", (text) => text.includes(`${String(LARGE_STEPS)} étapes`));
   const started = Date.now();
   await popup.click("#export");
-  const said = await popup.waitText("#exported", (text) => text.startsWith("Exporté"));
+  const said = await popup.waitText(
+    "#exported",
+    (text) => text.startsWith("Exporté"),
+    BUILD_SECONDS,
+  );
   const [written] = await downloadsEnded(large, 1);
   const seconds = (Date.now() - started) / 1000;
   const zip = await readExport(written?.filename ?? "");

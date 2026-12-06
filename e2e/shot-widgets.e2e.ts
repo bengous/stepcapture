@@ -310,9 +310,15 @@ async function record(maskValues: boolean): Promise<void> {
   await app.close();
 }
 
+// `masked` or `clear` runs that recording only: `scripts/e2e.ts` runs the two side by side, each in its own browser.
+const only = process.argv[2];
 try {
-  await record(true);
-  await record(false);
+  if (only !== "clear") {
+    await record(true);
+  }
+  if (only !== "masked") {
+    await record(false);
+  }
 } finally {
   await context.close();
   await server.stop(true);

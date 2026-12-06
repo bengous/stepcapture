@@ -15,6 +15,8 @@ const COPIED = "Élément copié. Collez-le dans votre conversation.";
 const CARD_FOLDER = "recette/cartes";
 const COPY_PROMPT = "Stepcapture : cliquez sur l'élément à copier (Échap pour annuler).";
 const NOTICE_RGB = [0x1d, 0x27, 0x33] as const;
+/** The corner of a screenshot where the notice shows: 16 px from the right and bottom, 420 px wide at most. */
+const NOTICE_CORNER = { width: 460, height: 240 } as const;
 const OUTLINE_RGB = [0xe0, 0x31, 0x31] as const;
 const HIGHLIGHT_RGB = [0xd9, 0x48, 0x0f] as const;
 
@@ -173,15 +175,17 @@ interface Pixels {
   readonly notice: number;
   readonly outline: number;
   readonly highlight: number;
+  /** Where the first pixels of the notice's colour are, `x,y`, for the report of a failure. */
+  readonly noticeAt: readonly string[];
 }
 
-/** An image's size, and how many of its pixels have the notice's colour and the outline's. */
+/** An image's size, and how many of its pixels have the notice's colour (in its corner), the outline's and the highlight's. */
 function pixelsOf(dataUrl: string | null): Promise<Pixels | null> {
   if (dataUrl === null) {
     return Promise.resolve(null);
   }
   return page.evaluate(
-    async ({ url, notice, outline, highlight }) => {
+    async ({ url, notice, corner, outline, highlight }) => {
       const bytes = Uint8Array.from(
         atob(url.slice(url.indexOf(",") + 1)),
         (char) => char.codePointAt(0) ?? 0,
@@ -196,10 +200,24 @@ function pixelsOf(dataUrl: string | null): Promise<Pixels | null> {
       const near = (at: number, rgb: readonly number[]): boolean =>
         rgb.every((value, offset) => Math.abs((data[at + offset] ?? 0) - value) < 6);
       let noticeCount = 0;
+      const noticeAt: string[] = [];
       let outlineCount = 0;
       let highlightCount = 0;
       for (let at = 0; at < data.length; at += 4) {
-        noticeCount += near(at, notice) ? 1 : 0;
+        // The notice sits in the bottom right corner (`src/recorder/notice.ts`); its colour is also the one of a
+        // page's dark text, whose glyphs hold a few such pixels with some fonts, as the CI runner's do.
+        const x = (at / 4) % bitmap.width;
+        const y = Math.floor(at / 4 / bitmap.width);
+        if (
+          x >= bitmap.width - corner.width &&
+          y >= bitmap.height - corner.height &&
+          near(at, notice)
+        ) {
+          noticeCount += 1;
+          if (noticeAt.length < 8) {
+            noticeAt.push(`${String(x)},${String(y)}`);
+          }
+        }
         outlineCount += near(at, outline) ? 1 : 0;
         highlightCount += near(at, highlight) ? 1 : 0;
       }
@@ -207,6 +225,7 @@ function pixelsOf(dataUrl: string | null): Promise<Pixels | null> {
         width: bitmap.width,
         height: bitmap.height,
         notice: noticeCount,
+        noticeAt,
         outline: outlineCount,
         highlight: highlightCount,
       };
@@ -214,6 +233,7 @@ function pixelsOf(dataUrl: string | null): Promise<Pixels | null> {
     {
       url: dataUrl,
       notice: [...NOTICE_RGB],
+      corner: NOTICE_CORNER,
       outline: [...OUTLINE_RGB],
       highlight: [...HIGHLIGHT_RGB],
     },
