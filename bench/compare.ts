@@ -179,7 +179,7 @@ async function imageFindings(side: Side, reader: Reader, dir: string): Promise<s
   if (first !== undefined) {
     const worst = less.reduce((one, other) => (other.lost > one.lost ? other : one), first);
     lines.push(
-      `LESS-COVERED ${String(less.length)} image(s), ${less.map(({ name }) => name.replace(/\.\w+$/u, "")).join(" ")}: up to ${String(worst.lost)} px covered in base are not in head, ${String(worst.ink)} of them dark as text (base varies by ${String(worst.noise)}), in ${worst.name} at ${worst.box}; lost pixels in red in ${join(dir, "lost-*.png")}`,
+      `LESS-COVERED ${String(less.length)} image(s), ${less.map(({ name }) => name.replace(/\.\w+$/u, "")).join(" ")}: up to ${String(worst.lost)} px covered in base are not in head, ${String(worst.ink)} of them dark as text (base varies by ${String(worst.noise)}), in ${worst.name} at ${worst.box}; lost pixels tinted red in ${join(dir, "lost-*.png")}`,
     );
   }
   if (gained > 0) {

@@ -27,7 +27,7 @@ export interface Covers {
 }
 
 export interface Reader {
-  /** Compares two step images (a third, base's second run, for the noise); writes `mark` with lost pixels in red. */
+  /** Compares two step images (a third, base's second run, for the noise); writes `mark`, lost pixels tinted red. */
   readonly covers: (
     base: string,
     head: string,
@@ -123,7 +123,13 @@ function measure(
         Math.max(right, x),
         Math.max(bottom, y),
       ];
-      marked.data.set([255, 0, 0, 255], pixel * 4);
+      // Tinted, not painted over: what the head image shows there stays readable, dark red on pink.
+      const [red, green, blue] = [
+        second.data[at] ?? 0,
+        second.data[at + 1] ?? 0,
+        second.data[at + 2] ?? 0,
+      ];
+      marked.data.set([Math.min(255, red + 120), green / 2, blue / 2, 255], at);
     }
     let mark = "";
     if (lost > 0) {

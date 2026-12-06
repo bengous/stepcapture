@@ -14,7 +14,7 @@ const OPTIONS = `<!doctype html><html lang="fr"><head><meta charset="utf-8"><tit
   </div></section>
 <section id="s-floor"><h2>Étage</h2>
   <ul role="listbox" id="floor-list" aria-label="Étages">
-    <li role="option" tabindex="-1" data-value="12">Floor 12</li><li role="option" tabindex="-1" data-value="22">Floor 22</li><li role="option" tabindex="-1" data-value="37">Floor 37</li>
+    <li role="option" tabindex="-1" data-value="21" class="MuiMenuItem-root">Floor 21</li><li role="option" tabindex="-1" data-value="22" class="MuiMenuItem-root">Floor 22</li><li role="option" tabindex="-1" data-value="23" class="MuiMenuItem-root">Floor 23</li>
   </ul></section>
 <section id="s-city"><h2>Ville</h2>
   <div role="combobox" id="city-field" aria-controls="city-list" tabindex="0"><span class="city-display">Choisir une ville</span><input type="hidden" id="city-hidden" value=""></div>
@@ -63,13 +63,14 @@ export const scenarios: readonly Scenario[] = [
     start: "/options",
     catches:
       "What names a chosen option beyond its text (#44, #45): a number that is the value (Floor 22, 1988, first " +
-      "round of #45), codes, ids, classes, image alt, a link's href; a wrapper's attribute and a description outside " +
+      "round of #45, and its neighbours' numbers, which give it by elimination), codes, ids, classes, image alt, a link's href; a wrapper's attribute and a description outside " +
       "a list with no listbox (#51); an option inside an option (#58, first round); and a lone option whose heading " +
       "and next button must stay readable (#58, first round over-masked them).",
     alsoIn: "e2e/choice-mask.e2e.ts",
     secrets: [
       "1988",
-      /data-value="22"|='22'/u,
+      /data-value="19(?:87|89)"|year-19(?:87|89)/u,
+      /data-value="2[123]"|='22'/u,
       "Floor 22",
       /zemblo/iu,
       "zmbl",

@@ -87,7 +87,7 @@ async function runCheck(check: string): Promise<Outcome> {
         head: "",
         scenarios: chosen(what),
         mask: "on",
-        noise: false,
+        noise: true,
         out,
         parallel: 2,
         reuse: false,
@@ -216,12 +216,13 @@ export async function mutate(args: readonly string[]): Promise<number> {
       }
     }
   }
-  let survived = 0;
+  let [survived, skipped] = [0, 0];
   try {
     for (const mutation of mutations) {
       const refused = await apply(mutation);
       if (refused !== "") {
         console.log(`SKIPPED  ${mutation.name}: ${refused}`);
+        skipped += 1;
         await restore();
         continue;
       }
@@ -253,7 +254,7 @@ export async function mutate(args: readonly string[]): Promise<number> {
     buildHere();
   }
   console.log(
-    `\n${String(mutations.length - survived)} of ${String(mutations.length)} mutations turned a check red; dist/ rebuilt from the restored code.`,
+    `\n${String(mutations.length - survived - skipped)} of ${String(mutations.length)} mutations turned a check red${skipped > 0 ? `, ${String(skipped)} could not be applied` : ""}; dist/ rebuilt from the restored code.`,
   );
-  return survived === 0 ? 0 : 1;
+  return survived === 0 && skipped === 0 ? 0 : 1;
 }

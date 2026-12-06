@@ -5,11 +5,11 @@ import type { Mutation } from "../mutate.ts";
 
 export const mutations: readonly Mutation[] = [
   {
-    name: "a same-origin frame's remembered values are not read (#38, PR #55)",
-    file: "src/screenshots/fields.ts",
-    from: "  rememberedIn(inner.defaultView, found.remembered);\n",
+    name: "a frame's remembered values are not shared with the frames of its origin (#38, PR #55, PR #57)",
+    file: "src/recorder/content.ts",
+    from: "shareRemembered();",
     to: "",
-    checks: ["e2e:shot-mask", "bench:frames"],
+    checks: ["trap:frames", "bench:frames"],
   },
   {
     name: "values compared without their Unicode fold (#50, PR #58)",

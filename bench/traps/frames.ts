@@ -56,20 +56,11 @@ export const scenarios: readonly Scenario[] = [
     start: "/frames",
     catches:
       "A chip typed in a frame nested in a frame of the page's origin (#38, #55), a field of a same-origin frame the " +
-      "top page repeats, a field in a frame of another origin, and one in a frame with no address that the page " +
-      "repeats (#42, PR #57).",
-    alsoIn: "e2e/shot-mask.e2e.ts (a frame of each origin, a scaled frame), e2e/extension.e2e.ts",
-    secrets: ["Bittern-Chip-3301", "Gadwall-Cross-3304"],
-    known: [
-      {
-        secret: "Shrike-Frame-3302",
-        why: "the top page's text repeating a frame's value is not masked (README, Data: 'in another frame'); PR #57 masks it",
-      },
-      {
-        secret: "Wigeon-Blank-3303",
-        why: "a frame with no address gets no recorder until PR #57 (match_origin_as_fallback) is merged",
-      },
-    ],
+      "top page repeats (on main before PR #57 it stayed in the text), a field in a frame of another origin, and one " +
+      "in a frame with no address that the page repeats (#42, PR #57).",
+    alsoIn:
+      "e2e/shot-mask.e2e.ts (a frame of each origin, a scaled frame), e2e/blank-frames.e2e.ts",
+    secrets: ["Bittern-Chip-3301", "Shrike-Frame-3302", "Wigeon-Blank-3303", "Gadwall-Cross-3304"],
     visible: ["Après"],
     minSteps: 5,
     run: async ({ page, settled, act }) => {

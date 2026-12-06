@@ -140,16 +140,21 @@ export function hidden(run: Run, scenario: Scenario): string[] {
 
 /**
  * The text of a run with what changes between two recordings of the same build blanked: times, durations, the
- * tab, the version, the worker's file name, the loopback port, ids a page generates (`mat-select-3`, `:r1:`).
+ * tab, the version, the worker's file name, the loopback port, ids a page generates (`mat-select-3`, `:r1:`), the
+ * hashed class names of CSS-in-JS libraries.
  */
 export function normalised(text: string): string {
-  return text
-    .replaceAll(/\d{4}-\d{2}-\d{2}[T ]\d{2}:\d{2}(?::\d{2}(?:\.\d+)?)?Z?/gu, "<time>")
-    .replaceAll(/\b\d{1,2}:\d{2}:\d{2}\b/gu, "<clock>")
-    .replaceAll(/"tabId": ?\d+/gu, '"tabId": <n>')
-    .replaceAll(/(127\.0\.0\.1|localhost):\d+/gu, "$1:<port>")
-    .replaceAll(/(?<![\d.])0\.\d+\.\d+(?:\.\d+)?(?![\d.])/gu, "<version>")
-    .replaceAll(/\+\d+(?:\.\d+)? ?s\b/gu, "+<s>")
-    .replaceAll(/background-[\da-f]+\.js/gu, "background-<hash>.js")
-    .replaceAll(/\b(mat-[a-z-]+-|cdk-[a-z-]+-|mui-|:r)\d+:?/gu, "$1<n>");
+  return (
+    text
+      .replaceAll(/\d{4}-\d{2}-\d{2}[T ]\d{2}:\d{2}(?::\d{2}(?:\.\d+)?)?Z?/gu, "<time>")
+      .replaceAll(/\b\d{1,2}:\d{2}:\d{2}\b/gu, "<clock>")
+      .replaceAll(/"tabId": ?\d+/gu, '"tabId": <n>')
+      .replaceAll(/(127\.0\.0\.1|localhost):\d+/gu, "$1:<port>")
+      .replaceAll(/(?<![\d.])0\.\d+\.\d+(?:\.\d+)?(?![\d.])/gu, "<version>")
+      .replaceAll(/\+\d+(?:\.\d+)? ?s\b/gu, "+<s>")
+      .replaceAll(/background-[\da-f]+\.js/gu, "background-<hash>.js")
+      .replaceAll(/\b(mat-[a-z-]+-|cdk-[a-z-]+-|mui-|:r)\d+:?/gu, "$1<n>")
+      // Emotion's class names (react-select, MUI) hash the element's style, which a hover changes.
+      .replaceAll(/\bcss-[\da-z]{5,8}(?=-|\b)/gu, "css-<hash>")
+  );
 }
