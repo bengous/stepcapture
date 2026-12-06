@@ -1,6 +1,6 @@
 # Stepcapture: a manual browser test recorded for agents
 
-A Chrome, Edge and Brave extension: what it records, the export format and the permissions are in `README.md`. Built for the SCS mission (État de Vaud), whose testers run Windows with no Node or Bun and whose IT decides what the browser may load; the README is the document that IT reads.
+A Chrome, Edge and Brave extension: what it records, the export format and the permissions are in `README.md` and the pages under `docs/` it links to. Built for the SCS mission (État de Vaud), whose testers run Windows with no Node or Bun and whose IT decides what the browser may load; the README is the document that IT reads.
 
 `src/` has one folder per subject, each with its unit tests; its root holds only what every context imports: the manifest, the command names, the requests (`messages.ts`, `ask.ts`) and `zod.ts`.
 
@@ -17,7 +17,7 @@ A Chrome, Edge and Brave extension: what it records, the export format and the p
 | `src/settings/` | the settings' shape, defaults and schema, the export folder |
 | `src/pages/` | the popup and the settings page, with their html and css |
 
-`e2e/` holds the headless checks (`*.e2e.ts`) and their kit; `bench/` the verification bench (trap pages, third-party scenarios, the comparison with main, the mutations); `scripts/` the build, the replay and the cloud setup. A new file goes in its subject's folder, and a rule that covers a whole folder names it with `/**` (`src/mask/**`); the build names the folder of each entry point (`ENTRY_FOLDERS` in `scripts/build.ts`).
+`e2e/` holds the headless checks (`*.e2e.ts`) and their kit; `bench/` the verification bench (trap pages, third-party scenarios, the comparison with main, the mutations); `scripts/` the build, the e2e runner, the replay, the cloud setup and the README's demo GIF (`scripts/demo.ts`); `.github/workflows/` the CI. A new file goes in its subject's folder, and a rule that covers a whole folder names it with `/**` (`src/mask/**`); the build names the folder of each entry point (`ENTRY_FOLDERS` in `scripts/build.ts`).
 
 This file holds what every change needs. What concerns some files only is a rule under `.claude/rules/`, which names those files in its `paths`: Claude Code loads it when it reads one of them; another agent reads it before changing them.
 
@@ -31,7 +31,7 @@ This file holds what every change needs. What concerns some files only is a rule
 | `recorder.md` | the frames the recorder runs in, its window listeners, a frame's address in a step, what frames share of the mask |
 | `masking.md` | what a step reads from the page (its name, its XPath candidates, the DOM block), and how a value is masked there |
 | `screenshot-covers.md` | the grey covers drawn on screenshots |
-| `tests.md` | the unit tests, how an XPath is counted, `e2e/`, the live check and its seats |
+| `tests.md` | the unit tests, how an XPath is counted, `e2e/`, the live check and its seats, the CI |
 | `bench.md` | the verification bench, `bench/` |
 
 The `verify-stepcapture` skill (`.agents/skills/`, linked from `.claude/skills/`) is how a change is shown to work: the behavior, from the headless flow to the user's Brave. Its `bench.md` is how a change is verified against main with `bun run bench`, scaled to what the change can break, and the author's checklist before handing a change over.
@@ -42,18 +42,20 @@ The `verify-stepcapture` skill (`.agents/skills/`, linked from `.claude/skills/`
 - The runtime sends nothing over the network. The README promises it to the client's IT and `connect-src 'none'` enforces it for the popup and the service worker only; the content script runs under the page's policy, so that promise rests on its code. The build refuses an output that holds a network call (`FORBIDDEN` in `scripts/build.ts`): a runtime dependency must pass it.
 - The MV3 CSP forbids `eval` and `new Function`. zod, the one runtime dependency, runs `jitless` (`src/zod.ts`, which every schema imports `z` from); the proof is the end-to-end check that the service worker logs no CSP refusal.
 - zod stays out of the content script, which runs in every frame of every page: no module it imports reaches `src/zod.ts`, it takes only types from the schema modules (`import type`) and asks through `src/ask.ts`, and the service worker alone parses (`RequestSchema`, `SessionSchema`).
-- What the tester asks to mask does not come out, in the export, the popup or an element card. The README's Data and Limits say what is masked and what stays visible, for the client's IT: they change with the code. How it is done is in `masking.md` and `screenshot-covers.md`.
+- What the tester asks to mask does not come out, in the export, the popup or an element card. The README's "What stays visible" and "Limits", and `docs/masking.md`, say what is masked and what stays visible, for the client's IT: they change with the code. How it is done is in `masking.md` and `screenshot-covers.md`.
 - `src/manifest.ts` is the manifest. Bump its `VERSION` with each change that ships; its `key` fixes the ID `dfbdjffmipjbpnkljiabijmhmclgmdjn`, on which the user's toolbar pin and shortcuts depend.
 
 ## Types
 
-- `src/export/session.ts` holds the recording as stored and as exported, as zod schemas the types come from: its field names and values are the `steps.json` format agents read. Tighten a schema there; change a field only as an export format change, with the README's "What a step holds" and `bun run replay` (`scripts/replay.ts`), which reads it. A schema drops the keys it does not name, so a field missing there never reaches storage.
+- `src/export/session.ts` holds the recording as stored and as exported, as zod schemas the types come from: its field names and values are the `steps.json` format agents read. Tighten a schema there; change a field only as an export format change, with `docs/steps-format.md` and `bun run replay` (`scripts/replay.ts`), which reads it. A schema drops the keys it does not name, so a field missing there never reaches storage.
 - `src/messages.ts` holds every request between popup, page and service worker with its reply. A new request starts in `RequestSchema` there: the service worker's `handle` then fails to compile until it answers it with the promised reply.
 - `tsconfig.json` checks the runtime (`chrome`, DOM, no Bun); `tsconfig.tools.json` checks the unit tests, `e2e/`, `bench/` and `scripts/` (Bun).
 
 ## Commands
 
-- `bun run check` runs the typecheck, the lint, the format check, the unit tests and the headless flow, on pages `e2e/kit.ts` serves on the loopback: it reaches no other host. It takes about four minutes on a workstation and about nine in a cloud session (8 min 41 s and 9 min 14 s at 0.12.1), too close to what a foreground command may wait there (ten): run it in the background, wait for it, and read its exit code, since the headless flow prints one `ok` or `FAIL` line per check and no total. A file of `e2e/` runs alone with `bun e2e/NAME.e2e.ts` after `bun run build`.
+- `bun run check:fast`: typecheck, lint, format check, unit tests, in about three seconds. Run it while iterating; `bun test src/FOLDER` runs one subject's unit tests.
+- `bun run check`: `check:fast`, then the headless flow (`bun run test:e2e`, `scripts/e2e.ts`): every `e2e/*.e2e.ts`, six at a time, on pages `e2e/kit.ts` serves on the loopback, reaching no other host. About two minutes in a cloud session (1 min 48 s at 0.12.6; nine, one file at a time, before), bounded by its longest file; it ends on a total and answers by its exit code. `bun run test:e2e NAME…` runs those files only.
+- The CI (`.github/workflows/check.yml`) runs `check:fast` and the build, the headless flow, and `verify:live` on a virtual X screen, on every pull request and on `main`. Green `types, lint, format, unit tests, build` and `headless flow` on a branch's head are the proof of those: read them, do not run them again to show it. The live job does not block yet (#37). `tests.md` says how to read it and what it leaves out.
 - `bun run bench compare` records the trap pages with main's build and the working tree's, masked and not, and reports what differs: about 7 minutes in a cloud session; `bun run bench` alone lists its commands.
 - `bun run verify:live` presses the shortcuts with native keys in a shown Chromium, about thirty seconds; `bun run verify:site` records on two third-party pages, about thirty seconds. Both print `ok` or `FAIL` lines and answer by their exit code. `tests.md` says how they run.
 
@@ -61,7 +63,7 @@ The `verify-stepcapture` skill (`.agents/skills/`, linked from `.claude/skills/`
 
 A Claude Code cloud session on this repository runs in the `stepcapture` environment, whose setup script is `scripts/cloud-setup.sh`. The environment keeps its own copy: a change to that file is proposed to the environment too, and reaches new sessions once the environment is built again.
 
-- There, `bun install --frozen-lockfile && bun run check` and `bun run verify:live` (on the X seat) pass with no other preparation. The script installs `bsdtar` and links the Chromium revision the pinned Playwright looks for to the one build the image holds (the image sets `PLAYWRIGHT_SKIP_BROWSER_DOWNLOAD`). After a Playwright bump, run the script again in the session, from the directory above the checkout: `(cd .. && bash stepcapture/scripts/cloud-setup.sh)`.
+- There, `bun install --frozen-lockfile && bun run check` and `bun run verify:live` (on the X seat) pass with no other preparation. The script installs `bsdtar` and links the Chromium revision the pinned Playwright looks for to the one build the image holds (the image sets `PLAYWRIGHT_SKIP_BROWSER_DOWNLOAD`). After a Playwright bump, run the script again in the session, from the directory above the checkout: `(cd .. && bash stepcapture/scripts/cloud-setup.sh)`. The build there is not the pinned one (Chromium 158 under revision 1255, which Playwright 1.65.1 pins as 159); the CI runs the pinned one, and a check has passed in a session and failed there (#37).
 - A session started in another environment lacks the link and `bsdtar`: say so, and run the script by hand rather than work around each failure.
 - What a check needs is installed by the setup script. A session in Auto mode was refused `apt-get install`, `npm install` and `bun add` of packages outside the lockfile.
 - `bun run check` and `bun run verify:live` need no network. The network is limited to the package registries and to the third-party pages the `verify-stepcapture` skill lists; another page needs its host added to the environment, by its owner's approval.
@@ -69,7 +71,7 @@ A Claude Code cloud session on this repository runs in the `stepcapture` environ
 
 ## Keeping these instructions true
 
-This file, the rules and the skill are loaded into sessions on the repository, and what they say is acted on without being checked again. Whoever changes the code keeps them true in the same pull request, without being asked; so with `README.md`.
+This file, the rules and the skill are loaded into sessions on the repository, and what they say is acted on without being checked again. Whoever changes the code keeps them true in the same pull request, without being asked; so with `README.md` and `docs/`.
 
 - A sentence the change makes false is corrected or removed: a command, a duration, a file name, a limit that no longer holds.
 - What cost time to find and the code does not show is added: a browser limit that was measured, a command that was refused, a check that fails for another reason than the code. The fact and its measure, not the account of how it was found.
