@@ -16,6 +16,8 @@ export interface CompareOptions {
   readonly baseDist?: string;
   /** A ref to build, or "" for the working tree as it is. */
   readonly head: string;
+  /** A build to use as head instead of building `head`, which then only names it. */
+  readonly headDist?: string;
   readonly scenarios: readonly Scenario[];
   readonly mask: string;
   readonly noise: boolean;
@@ -230,9 +232,11 @@ export async function compare(
         ? await buildOf(options.base, join(builds, "base"))
         : { dist: options.baseDist, commit: "given" };
     const head =
-      options.head === ""
-        ? { dist: buildHere(), commit: "working tree" }
-        : await buildOf(options.head, join(builds, "head"));
+      options.headDist === undefined
+        ? options.head === ""
+          ? { dist: await buildHere(join(builds, "head")), commit: "working tree" }
+          : await buildOf(options.head, join(builds, "head"))
+        : { dist: options.headDist, commit: "given" };
     named.base = `${options.base} (${base.commit})`;
     named.head = `${options.head || "the working tree"} (${head.commit})`;
     say(
@@ -247,7 +251,7 @@ export async function compare(
     if (options.baseDist === undefined) {
       await dropBuild(join(builds, "base"));
     }
-    if (options.head !== "") {
+    if (options.headDist === undefined) {
       await dropBuild(join(builds, "head"));
     }
   }

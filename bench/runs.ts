@@ -1,7 +1,7 @@
 // Builds of the extension to compare, and recordings run a few at a time.
 import { existsSync } from "node:fs";
-import { mkdir, rm, symlink } from "node:fs/promises";
-import { join } from "node:path";
+import { cp, lstat, mkdir, readlink, rm, symlink } from "node:fs/promises";
+import { dirname, join } from "node:path";
 
 export const ROOT = join(import.meta.dir, "..");
 
@@ -10,13 +10,39 @@ function run(command: readonly string[], cwd: string): { code: number; out: stri
   return { code: done.exitCode, out: `${done.stdout.toString()}${done.stderr.toString()}` };
 }
 
-/** The checkout's own `dist/`, built from the working tree as it is, uncommitted changes included. */
-export function buildHere(): string {
-  const built = run(["bun", "scripts/build.ts"], ROOT);
-  if (built.code !== 0) {
-    throw new Error(`bun run build failed:\n${built.out}`);
+/**
+ * A copy of the working tree as it is (tracked and untracked files, uncommitted changes included, ignored files left
+ * out) in `into`, sharing the checkout's node_modules.
+ */
+export async function copyOfCheckout(into: string): Promise<void> {
+  const listed = Bun.spawnSync(["git", "ls-files", "-z", "-co", "--exclude-standard"], {
+    cwd: ROOT,
+    stdout: "pipe",
+  });
+  const files = listed.stdout
+    .toString()
+    .split("\0")
+    .filter((file) => file !== "" && existsSync(join(ROOT, file)));
+  for (const file of files) {
+    const [from, to] = [join(ROOT, file), join(into, file)];
+    await mkdir(dirname(to), { recursive: true });
+    await ((await lstat(from)).isSymbolicLink() ? symlink(await readlink(from), to) : cp(from, to));
   }
-  return join(ROOT, "dist");
+  await symlink(join(ROOT, "node_modules"), join(into, "node_modules"));
+}
+
+/**
+ * A build of the working tree as it is, uncommitted changes included, made in a copy under `into`: the checkout's own
+ * `dist/` is left alone, so `bun run check` or a recording can run there at the same time. Gives its `dist/`.
+ */
+export async function buildHere(into: string): Promise<string> {
+  await rm(into, { recursive: true, force: true });
+  await copyOfCheckout(into);
+  const built = run(["bun", "scripts/build.ts"], into);
+  if (built.code !== 0) {
+    throw new Error(`The build of the working tree failed:\n${built.out}`);
+  }
+  return join(into, "dist");
 }
 
 /**

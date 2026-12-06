@@ -4,7 +4,7 @@
 //   list                         the scenarios, what each catches, and the e2e check that already holds part of it
 //   serve [port]                 serves the trap pages, to open one in a browser
 //   leaks   [--only S] [--dist D] [--out O] [--parallel N]
-//                                records each scenario masked with one build (the checkout's, built first) and
+//                                records each scenario masked with one build (the working tree's, built in a copy) and
 //                                reports what shows that must not: LEAK, OVER-MASKED, SHORT
 //   compare [--base REF] [--head REF] [--only S] [--mask on|off|both] [--no-noise] [--out O] [--parallel N] [--reuse]
 //                                builds main (or REF) and the working tree (or REF), records the scenarios with both,
@@ -14,7 +14,7 @@
 //                                applies each mutation, rebuilds dist/, runs its checks, says RED or GREEN, restores
 //
 // S is `traps` (the default), `sites`, `all` or ids separated by commas. Exit code 1 when something is found.
-import { mkdtemp } from "node:fs/promises";
+import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 
@@ -58,9 +58,14 @@ switch (command) {
     break;
   }
   case "leaks": {
-    const dist = flag("dist") ? resolve(option("dist", "dist")) : buildHere();
     const folder = await out("leaks");
+    const dist = flag("dist")
+      ? resolve(option("dist", "dist"))
+      : await buildHere(join(folder, "build"));
     const verdicts = await leaks(chosen(option("only", "traps")), dist, folder, parallel);
+    if (!flag("dist")) {
+      await rm(join(folder, "build"), { recursive: true, force: true });
+    }
     for (const verdict of verdicts) {
       console.log(`${verdict.passed ? "ok  " : "FAIL"} ${verdict.scenario}`);
       for (const line of verdict.lines) {
