@@ -1,16 +1,7 @@
 ---
 paths:
-  - "src/screenshots/fields.ts"
-  - "src/screenshots/fields-report.ts"
-  - "src/screenshots/scrolled.ts"
+  - "src/screenshots/**"
   - "src/recorder/typed.ts"
-  - "src/screenshots/visible.ts"
-  - "src/screenshots/repeats.ts"
-  - "src/screenshots/measure.ts"
-  - "src/screenshots/covers.ts"
-  - "src/screenshots/shots.ts"
-  - "src/screenshots/canvas.ts"
-  - "src/screenshots/frame-memory.ts"
   - "e2e/shot-mask.e2e.ts"
   - "e2e/shot-widgets.e2e.ts"
   - "e2e/shot-route.e2e.ts"
