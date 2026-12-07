@@ -1,5 +1,6 @@
 // Clicks on drawings: an icon alone in a span, in a button, from a sprite; a bar of a chart, a region of a map, a
-// star of a rating; an icon alone in a wide table cell; the × of a chip. What `xpaths.txt` says of each is whether a
+// star of a rating, in a block and in a span that wraps it; an icon alone in a wide table cell, alone in a wide block,
+// its listener on the drawing; the × of a chip. What `xpaths.txt` says of each is whether a
 // replay clicking the centre of the first XPath reaches what the tester clicked.
 import { type Scenario, typeIn } from "../scenario.ts";
 import { STYLE, type TrapPage } from "./style.ts";
@@ -24,6 +25,9 @@ const ICONS = `<!doctype html><html lang="fr"><head><meta charset="utf-8"><title
 <div id="map"><svg width="300" height="80" viewBox="0 0 300 80"><path class="region" data-name="Vaud" d="M0 0h140v80H0z"></path><path class="region" data-name="Geneve" d="M160 0h140v80H160z"></path></svg></div>
 <h2>Note</h2>
 <div id="rating"><svg width="60" height="12" viewBox="0 0 60 12"><path d="M0 0h10v12H0z"></path><path d="M12 0h10v12H12z"></path><path d="M24 0h10v12H24z"></path><path d="M36 0h10v12H36z"></path><path d="M48 0h10v12H48z"></path></svg></div>
+<p>Votre avis : <span id="stars"><svg width="60" height="12" viewBox="0 0 60 12"><path d="M0 0h10v12H0z"></path><path d="M12 0h10v12H12z"></path><path d="M24 0h10v12H24z"></path><path d="M36 0h10v12H36z"></path><path d="M48 0h10v12H48z"></path></svg></span></p>
+<h2>Pièce jointe</h2>
+<div id="attachment"><svg class="del" viewBox="0 0 10 10" width="20" height="20">${SQ}</svg></div>
 <h2>Étiquettes</h2>
 <label for="tag">Étiquette</label> <input id="tag"> <div id="tags"></div>
 <h2>Tableau</h2>
@@ -43,6 +47,7 @@ document.querySelector('#add').addEventListener('click', () => {
   tr.innerHTML = '<td>' + v + '</td><td class="act"><span class="edit" title="Modifier ' + v + '" data-person="' + v + '">' + x + '</span></td>';
   document.querySelector('#t tbody').append(tr);
 });
+document.querySelector('#attachment svg').addEventListener('click', () => { document.querySelector('#attachment').dataset.removed = '1'; });
 document.addEventListener('click', (e) => { document.querySelector('#log').textContent = 'clic ' + e.target.localName; });
 </script></body></html>`;
 
@@ -55,12 +60,13 @@ export const scenarios: readonly Scenario[] = [
     start: "/icons",
     catches:
       "A click on a drawing recorded on what a replay can reach (#39, #56): an icon alone (its span), a bar of a " +
-      "chart and a region of a map (themselves, not the chart: #56 first round), a star of a rating (#69), the × " +
-      "of a chip, an edit icon in a row named by a value typed (masked).",
+      "chart and a region of a map (themselves, not the chart: #56 first round), a star of a rating in a block or " +
+      "in a span around it, an icon alone in a wide block (#69), the × of a chip, an edit icon in a row named by a " +
+      "value typed (masked).",
     alsoIn: "e2e/context.e2e.ts",
     secrets: ["Pipit-Row-6601", "Twite-Tag-6602"],
     visible: ["Supprimer"],
-    minSteps: 10,
+    minSteps: 12,
     run: async ({ page, act, settled }) => {
       await act("button-icon", page.locator("#b1 svg path"));
       await act("span-icon", page.locator("#s1 svg path"));
@@ -70,6 +76,8 @@ export const scenarios: readonly Scenario[] = [
       await act("bar-named", page.locator("#chart rect").nth(3));
       await act("region-geneve", page.locator("[data-name=Geneve]"));
       await act("star-4", page.locator("#rating path").nth(3));
+      await act("star-4-span", page.locator("#stars path").nth(3));
+      await act("block-icon", page.locator("#attachment path"));
       await typeIn(page.locator("#tag"), "Twite-Tag-6602");
       await page.keyboard.press("Enter");
       await typeIn(page.locator("#nom"), "Pipit-Row-6601");
