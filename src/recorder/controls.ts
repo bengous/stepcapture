@@ -51,11 +51,47 @@ function holdsOnly(container: ParentNode, drawing: Element): boolean {
   );
 }
 
+// The parts of a drawing that paint, outside the definitions a drawing only refers to.
+const PAINTED = "path, rect, circle, ellipse, line, polyline, polygon, text, use, image";
+const UNPAINTED = "defs, symbol, clipPath, mask, pattern, marker";
+
+/** Whether the closed boxes `a` and `b` share a point. */
+function meet(a: DOMRect, b: DOMRect): boolean {
+  return a.left <= b.right && b.left <= a.right && a.top <= b.bottom && b.top <= a.bottom;
+}
+
+/** Whether `box` holds the centre of `around`. */
+function holdsCentre(box: DOMRect, around: DOMRect): boolean {
+  const [x, y] = [around.left + around.width / 2, around.top + around.height / 2];
+  return box.left <= x && x <= box.right && box.top <= y && y <= box.bottom;
+}
+
+/**
+ * Whether `clicked`, a part of `drawing`, is one of several things the drawing shows (a star of a rating, a bar of a
+ * sparkline): it meets no other painted part. The strokes of one icon meet; a rating's stars stand apart.
+ */
+function standsApart(clicked: Element, drawing: Element): boolean {
+  if (clicked === drawing) {
+    return false;
+  }
+  const box = clicked.getBoundingClientRect();
+  const others = [...drawing.querySelectorAll(PAINTED)]
+    .filter(
+      (part) => part !== clicked && !part.contains(clicked) && part.closest(UNPAINTED) === null,
+    )
+    .map((part) => part.getBoundingClientRect())
+    .filter((other) => other.width > 0 || other.height > 0);
+  return others.length > 0 && others.every((other) => !meet(box, other));
+}
+
 /**
  * The element a click on `clicked` acts on: the control around it; else, for a part of an icon drawn in SVG that
  * nothing names (its `path`), the HTML element the icon is the whole content of, which carries what the tester meant
- * (an id, a title). A part of a larger drawing (a chart's bar, a map's region) or of an icon beside other content (a
- * chip's ×) stays the target: the step and its XPath point at what was clicked, not at the middle of what holds it.
+ * (an id, a title). It climbs only where a click at that element's centre reaches what was clicked: the centre lands
+ * on the drawing, and on the part clicked when that part stands apart from the others. A part of a larger drawing (a
+ * chart's bar, a map's region), of an icon beside other content (a chip's ×), of an icon alone in a wider element (a
+ * table cell), or a star of a small rating stays the target: the step and its XPath point at what was clicked, not at
+ * the middle of what holds it.
  */
 export function clickTargetOf(clicked: Element): Element {
   const control = clicked.closest(INTERACTIVE);
@@ -77,11 +113,17 @@ export function clickTargetOf(clicked: Element): Element {
         ? [root, root.host]
         : [null, null]
       : [drawing.parentElement, drawing.parentElement];
+  if (home === null || container === null || !holdsOnly(home, drawing)) {
+    return clicked;
+  }
   const box = drawing.getBoundingClientRect();
-  const icon = box.width <= ICON_PX && box.height <= ICON_PX;
-  return home !== null && container !== null && icon && holdsOnly(home, drawing)
-    ? container
-    : clicked;
+  const centre = container.getBoundingClientRect();
+  const reached =
+    box.width <= ICON_PX &&
+    box.height <= ICON_PX &&
+    holdsCentre(box, centre) &&
+    (!standsApart(clicked, drawing) || holdsCentre(clicked.getBoundingClientRect(), centre));
+  return reached ? container : clicked;
 }
 
 /** Whether the tester types in `element`: a text area, or an input that takes text. */
