@@ -1,18 +1,18 @@
 // How a value the tester typed or chose and the page's text are compared, so that two texts that look the same, or
 // differ only by their accents, compare equal: the text export (`withoutRepeats` in `src/mask/mask.ts`) and the screenshots'
 // net (`src/screenshots/repeats.ts`) look for each value, folded (`exactKey`, `looseKey`), in the page's text folded the same way
-// (`folded`, `loosened`), then mask or cover that part of the text as the page wrote it (`rangesOf`). A value is looked
-// for as a string, not as a regular expression: Chromium refuses a pattern of a few thousand words (a long text typed
-// in an editor, remembered whole) with a stack overflow, which dropped every later step.
+// (`folded`, `loosened`, `marked`), then mask or cover that part of the text as the page wrote it (`rangesOf`,
+// `looseRangesOf`). A value is looked for as a string, not as a regular expression: Chromium refuses a pattern of a few
+// thousand words (a long text typed in an editor, remembered whole) with a stack overflow, which dropped every later step.
 
 // What a value and the page's text are compared as (`folded`): without the characters that draw nothing (an editor's
 // fillers U+200B, CKEditor's U+2060, U+FEFF, joiners, marks of direction), each character in its compatibility
 // decomposition (NFKD: a full-width letter, a ligature, a non-breaking space, a superscript digit) without the accents
 // that combine with a letter (as NFD writes `é`, or as a title in capitals leaves it out) and the optional vowel points of
-// Hebrew and Arabic. Two texts that look the same, or differ only by those, then compare equal: a value typed with `é` as
-// one character is found where the page writes it as `e` and a combining accent, or as `E` alone. Only those marks: in
-// Devanagari, Thai, Lao and the like a combining mark is a vowel or a virama, a letter of the word (`दिल्ली` without
-// them is three letters), and Japanese voicing marks tell `カ` from `ガ`.
+// Hebrew and Arabic, and the marks it keeps in their canonical order. Two texts that look the same, or differ only by
+// those, then compare equal: a value typed with `é` as one character is found where the page writes it as `e` and a
+// combining accent, or as `E` alone. Only those marks: in Devanagari, Thai, Lao and the like a combining mark is a vowel
+// or a virama, a letter of the word (`दिल्ली` without them is three letters), and Japanese voicing marks tell `カ` from `ガ`.
 const INVISIBLE = /^\p{Cf}$/u;
 // The combining marks dropped, by code point: accents (U+0300 to U+036F and their extensions), Hebrew points and Arabic
 // vowel signs. A pattern of them is refused by the linter, which takes a range bound for a mark that combines.
@@ -31,26 +31,74 @@ const DROPPED_MARKS: ReadonlyArray<readonly [number, number]> = [
   [0x06_70, 0x06_70],
 ];
 
+/** The shortest typed value whose repeats are masked: a shorter one would mask ordinary words everywhere. */
+export const REPEAT_FLOOR = 4;
+
+/** Whether `char`, one code point, is one of the marks the fold drops (`DROPPED_MARKS`). */
+function isDroppedMark(char: string): boolean {
+  const point = char.codePointAt(0) ?? 0;
+  return DROPPED_MARKS.some(([low, high]) => point >= low && point <= high);
+}
+
 /** Whether the fold drops `char`, one code point (`folded`). */
 function droppedInFold(char: string): boolean {
-  const point = char.codePointAt(0) ?? 0;
-  return INVISIBLE.test(char) || DROPPED_MARKS.some(([low, high]) => point >= low && point <= high);
+  return INVISIBLE.test(char) || isDroppedMark(char);
 }
+
+// How a text is folded: `exact` as it is spaced and cased (a field's value, `exactKey`); `loose` whatever its case and
+// spacing (a remembered value, `looseKey`); `marked` as `loose`, its accents and points kept (a remembered value whose
+// letters without them are fewer than `REPEAT_FLOOR`).
+type Fold = "exact" | "loose" | "marked";
+
+// A dash, as a page may write a hyphen the tester typed: a hyphen, a non-breaking one, an en or em dash, a minus sign.
+const DASH = /^[\p{Pd}−]$/u;
 const NOT_ASCII = /[^\0-\u007F]/gu;
 const ASCII_ONLY = /^[\0-\u007F]*$/u;
+// Spacing that a loose fold does not keep as it is: a run of spaces, a space other than U+0020, a space by a hyphen.
+const UNEVEN_SPACING = /[^\S ]| {2}| -|- /u;
 const SPACES = /\s+/gu;
-// Spacing that `loosened` does not keep as it is: a run of spaces, or a space other than U+0020.
-const UNEVEN_SPACING = /[^\S ]| {2}/u;
-// Each character's fold, as it is worked out once per page: `normalize` on a whole long text is slower.
-const foldedChars = new Map<string, string>();
+// Two marks or more in a row, which a page that normalises its text may write in another order.
+const MARK_RUN = /\p{M}{2,}/gu;
+const MARK = /^\p{M}$/u;
 
-function foldedChar(char: string): string {
-  let fold = foldedChars.get(char);
+/**
+ * `char` in lower case whatever its case: each letter's capital, lowered, until that holds. `ß` is `ss` (its capital
+ * is `SS`), `ẞ` too, the dotless `ı` is `i` (its capital is `I`), a final sigma is a sigma. A mark stays a mark: Greek's
+ * iota subscript (`ᾳ`, `ΑΙ` in capitals) is an accent a page may leave out. Checked over every code point, decomposed:
+ * no other letter's capital, lowered, is longer than the letter.
+ */
+function caseFolded(char: string): string {
+  let fold = char;
+  for (let round = 0; round < 3; round += 1) {
+    const next = Array.from(fold, (one) =>
+      MARK.test(one) ? one : one.toUpperCase().toLowerCase(),
+    ).join("");
+    if (next === fold) {
+      break;
+    }
+    fold = next;
+  }
+  return fold;
+}
+
+// Each character's fold, as it is worked out once per page: `normalize` on a whole long text is slower.
+const foldedChars: Record<Fold, Map<string, string>> = {
+  exact: new Map(),
+  loose: new Map(),
+  marked: new Map(),
+};
+
+function foldedChar(char: string, how: Fold): string {
+  let fold = foldedChars[how].get(char);
   if (fold === undefined) {
-    fold = Array.from(char.normalize("NFKD"))
-      .filter((one) => !droppedInFold(one))
+    const parts = Array.from(char.normalize("NFKD"));
+    const cased =
+      how === "exact" ? parts : Array.from(caseFolded(parts.join("")).normalize("NFKD"));
+    fold = cased
+      .filter((one) => !(how === "marked" ? INVISIBLE.test(one) : droppedInFold(one)))
+      .map((one) => (how !== "exact" && DASH.test(one) ? "-" : one))
       .join("");
-    foldedChars.set(char, fold);
+    foldedChars[how].set(char, fold);
   }
   return fold;
 }
@@ -66,17 +114,21 @@ export interface Folded {
   readonly ends: readonly number[] | null;
 }
 
-/** `text` folded as values are compared (`droppedInFold`), with the way back to it. */
-export function folded(text: string): Folded {
-  if (ASCII_ONLY.test(text)) {
-    return { text, starts: null, ends: null };
-  }
+interface Mapped {
+  text: string;
+  starts: number[];
+  ends: number[];
+}
+
+/** `text`, each character folded on its own (`foldedChar`), with the way back to it. */
+function charsFolded(text: string, how: Fold): Mapped {
   const parts: string[] = [];
   const starts: number[] = [];
   const ends: number[] = [];
   let last = 0;
   const kept = (from: number, to: number): void => {
-    parts.push(text.slice(from, to));
+    const part = text.slice(from, to);
+    parts.push(how === "exact" ? part : part.toLowerCase());
     for (let index = from; index < to; index += 1) {
       starts.push(index);
       ends.push(index + 1);
@@ -86,7 +138,7 @@ export function folded(text: string): Folded {
     const char = match[0];
     kept(last, match.index);
     last = match.index + char.length;
-    const fold = foldedChar(char);
+    const fold = foldedChar(char, how);
     if (fold === "") {
       // A dropped character goes with the one before it, so that a match ending there covers it.
       if (ends.length > 0) {
@@ -104,37 +156,101 @@ export function folded(text: string): Folded {
   return { text: parts.join(""), starts, ends };
 }
 
-// Lower case keeps a folded text's length (checked over every code point); the final sigma is a sigma.
-const lowered = (text: string): string => text.toLowerCase().replaceAll("ς", "σ");
-
-/** `text` folded (`folded`), each run of spaces one space and in lower case: a value whatever its case and spacing. */
-export function loosened(text: string): Folded {
-  const fold = folded(text);
-  if (!UNEVEN_SPACING.test(fold.text)) {
-    return { ...fold, text: lowered(fold.text) };
+/**
+ * `fold` with each run of marks in its canonical order, as `normalize` puts them (by combining class): the order a
+ * keyboard typed them in (a Thai tone mark before the vowel below it) and the one a page that normalises its text writes
+ * then compare equal. The characters of a run that moved come from the whole run.
+ */
+function inCanonicalOrder(fold: Mapped): Mapped {
+  let { text } = fold;
+  for (const match of fold.text.matchAll(MARK_RUN)) {
+    const run = match[0];
+    const ordered = run.normalize("NFD");
+    if (ordered === run || ordered.length !== run.length) {
+      continue;
+    }
+    const from = match.index;
+    const to = from + run.length;
+    const start = Math.min(...fold.starts.slice(from, to));
+    const end = Math.max(...fold.ends.slice(from, to));
+    text = `${text.slice(0, from)}${ordered}${text.slice(to)}`;
+    fold.starts.fill(start, from, to);
+    fold.ends.fill(end, from, to);
   }
-  const startOf = (index: number): number => fold.starts?.[index] ?? index;
-  const endOf = (index: number): number => fold.ends?.[index] ?? index + 1;
+  return { ...fold, text };
+}
+
+/** `fold` with each run of spaces one space, and none beside a hyphen (`a - b` as `a-b`), with the way back. */
+function evenlySpaced(fold: Mapped): Mapped {
+  const { text } = fold;
+  if (!UNEVEN_SPACING.test(text)) {
+    return fold;
+  }
   const parts: string[] = [];
   const starts: number[] = [];
   const ends: number[] = [];
   let last = 0;
   const kept = (from: number, to: number): void => {
-    parts.push(fold.text.slice(from, to));
+    parts.push(text.slice(from, to));
     for (let index = from; index < to; index += 1) {
-      starts.push(startOf(index));
-      ends.push(endOf(index));
+      starts.push(fold.starts[index] ?? index);
+      ends.push(fold.ends[index] ?? index + 1);
     }
   };
-  for (const match of fold.text.matchAll(SPACES)) {
+  for (const match of text.matchAll(SPACES)) {
     kept(last, match.index);
     last = match.index + match[0].length;
-    parts.push(" ");
-    starts.push(startOf(match.index));
-    ends.push(endOf(last - 1));
+    const start = fold.starts[match.index] ?? match.index;
+    const end = fold.ends[last - 1] ?? last;
+    if (text[match.index - 1] === "-" && ends.length > 0) {
+      // The spaces after a hyphen go with it.
+      ends[ends.length - 1] = end;
+    } else if (text[last] === "-") {
+      // The spaces before a hyphen go with it.
+      parts.push("-");
+      starts.push(start);
+      ends.push(fold.ends[last] ?? last + 1);
+      last += 1;
+    } else {
+      parts.push(" ");
+      starts.push(start);
+      ends.push(end);
+    }
   }
-  kept(last, fold.text.length);
-  return { text: lowered(parts.join("")), starts, ends };
+  kept(last, text.length);
+  return { text: parts.join(""), starts, ends };
+}
+
+function foldedAs(text: string, how: Fold): Folded {
+  if (how === "exact" && ASCII_ONLY.test(text)) {
+    return { text, starts: null, ends: null };
+  }
+  if (how !== "exact" && ASCII_ONLY.test(text) && !UNEVEN_SPACING.test(text)) {
+    return { text: text.toLowerCase(), starts: null, ends: null };
+  }
+  let fold = charsFolded(text, how);
+  if (!ASCII_ONLY.test(text)) {
+    fold = inCanonicalOrder(fold);
+  }
+  return how === "exact" ? fold : evenlySpaced(fold);
+}
+
+/** `text` folded as values are compared (`droppedInFold`), with the way back to it. */
+export function folded(text: string): Folded {
+  return foldedAs(text, "exact");
+}
+
+/**
+ * `text` folded (`folded`), whatever its case (`caseFolded`) and spacing, each dash a hyphen: a value whatever its case,
+ * its spacing and the dash a page writes for its hyphen.
+ */
+export function loosened(text: string): Folded {
+  return foldedAs(text, "loose");
+}
+
+/** `text` as `loosened`, its accents, Hebrew points and Arabic vowel marks kept. */
+export function marked(text: string): Folded {
+  return foldedAs(text, "marked");
 }
 
 /** `value` as it is looked for where the page shows it as it is spaced and cased (`folded`). */
@@ -144,7 +260,8 @@ export function exactKey(value: string): string {
 
 /**
  * How many characters the tester typed in `value`, as a keyboard types them (NFC), but for those that draw nothing and
- * a run of spaces counted once: the floor below which a value is not looked for counts these, not its fold.
+ * a run of spaces counted once, and none beside a dash: the floor below which a value is not looked for counts these,
+ * not its fold.
  */
 export function typedLength(value: string): number {
   return Array.from(
@@ -152,21 +269,41 @@ export function typedLength(value: string): number {
       .normalize("NFC")
       .replaceAll(/\p{Cf}/gu, "")
       .replaceAll(/\s+/gu, " ")
+      .replaceAll(/ ?([\p{Pd}−]) ?/gu, "$1")
       .trim(),
   ).length;
 }
 
-/** `value` as it is looked for whatever its case and spacing (`loosened`), without the spaces around it. */
+/**
+ * `value` as it is looked for whatever its case and spacing (`loosened`), without the spaces around it; when that is
+ * shorter than `REPEAT_FLOOR` (`ẹ̀ṣẹ̀` is `ese`, a vowelled Arabic word of two letters), with its accents and points
+ * (`marked`): two or three letters would mask ordinary words everywhere. Folding a key again gives the key.
+ */
 export function looseKey(value: string): string {
-  return loosened(value).text.trim();
+  const key = loosened(value).text.trim();
+  return Array.from(key).length >= REPEAT_FLOOR ? key : marked(value).text.trim();
 }
 
-/**
- * Where any of `sought` (keys, `exactKey` or `looseKey`) shows in the folded text, as sorted ranges of the text it was
- * folded from; ranges that overlap make one, so that two values sharing a part are masked as one.
- */
-export function rangesOf(fold: Folded, sought: Iterable<string>): Array<readonly [number, number]> {
-  const found: Array<readonly [number, number]> = [];
+// Whether each key seen is looked for with its accents (`isMarkedKey`): a page's text is searched for the same keys at each
+// element of a step.
+const markedKeys = new Map<string, boolean>();
+
+/** Whether `key` (`looseKey`) is looked for with its accents and points (`marked`). */
+function isMarkedKey(key: string): boolean {
+  let withMarks = markedKeys.get(key);
+  if (withMarks === undefined) {
+    withMarks = Array.from(key).some((char) => isDroppedMark(char));
+    markedKeys.set(key, withMarks);
+  }
+  return withMarks;
+}
+
+/** Where each of `sought` shows in `fold`, as ranges of the text it was folded from, in no order. */
+function foundIn(
+  fold: Folded,
+  sought: Iterable<string>,
+  found: Array<readonly [number, number]>,
+): void {
   for (const key of sought) {
     if (key === "") {
       continue;
@@ -175,6 +312,10 @@ export function rangesOf(fold: Folded, sought: Iterable<string>): Array<readonly
       found.push([fold.starts?.[at] ?? at, fold.ends?.[at + key.length - 1] ?? at + key.length]);
     }
   }
+}
+
+/** `found`, sorted, ranges that overlap made one, so that two values sharing a part are masked as one. */
+function merged(found: Array<readonly [number, number]>): Array<readonly [number, number]> {
   found.sort((left, right) => left[0] - right[0]);
   const ranges: Array<readonly [number, number]> = [];
   for (const [start, end] of found) {
@@ -186,4 +327,40 @@ export function rangesOf(fold: Folded, sought: Iterable<string>): Array<readonly
     }
   }
   return ranges;
+}
+
+/**
+ * Where any of `sought` (keys, `exactKey`, or `looseKey` of a value whose key is not `marked`) shows in the folded
+ * text, as sorted ranges of the text it was folded from; ranges that overlap make one.
+ */
+export function rangesOf(fold: Folded, sought: Iterable<string>): Array<readonly [number, number]> {
+  const found: Array<readonly [number, number]> = [];
+  foundIn(fold, sought, found);
+  return merged(found);
+}
+
+/**
+ * Where `text` shows each of a list of remembered values (`looseKey`), as sorted ranges of `text`: a key with its accents
+ * looked for in the text `marked`, any other `loosened`. Each fold of `text` is worked out once, for every list.
+ */
+export function looseRangesOf(
+  text: string,
+): (sought: Iterable<string>) => Array<readonly [number, number]> {
+  let loose: Folded | null = null;
+  let withMarks: Folded | null = null;
+  return (sought) => {
+    const keys = [...sought];
+    const found: Array<readonly [number, number]> = [];
+    const plain = keys.filter((key) => !isMarkedKey(key));
+    const accented = keys.filter((key) => isMarkedKey(key));
+    if (plain.length > 0) {
+      loose ??= loosened(text);
+      foundIn(loose, plain, found);
+    }
+    if (accented.length > 0) {
+      withMarks ??= marked(text);
+      foundIn(withMarks, accented, found);
+    }
+    return merged(found);
+  };
 }

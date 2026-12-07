@@ -100,6 +100,8 @@ const SCRIPTS = {
   compatibility: chars("ＡＢＣａｂｃ０１２ﬁﬂﬀﬃ①²㎏…℅"),
   // Accents written alone, as a letter: their decomposition is a space and a combining accent.
   spacingAccents: chars("´¨˜¸¯˘˙˚˛˝"),
+  // The dashes a page may write for a hyphen: a hyphen, a non-breaking one, an en and an em dash, a minus sign.
+  dashes: chars("-\u2010\u2011\u2013\u2014\u2212"),
   emoji: ["😀", "👍🏽", "👨\u200D👩\u200D👧", "❤\uFE0F"],
 } as const;
 type Script = keyof typeof SCRIPTS;
@@ -296,11 +298,6 @@ const POINTS: ReadonlyArray<readonly [number, number]> = [
   [0x06_70, 0x06_70],
 ];
 
-/** Whether `text` holds a mark, a code point of `ranges` that Unicode counts as a mark. */
-function holdsMark(text: string, ranges: ReadonlyArray<readonly [number, number]>): boolean {
-  return Array.from(text).some((char) => isMarkOf(char, ranges));
-}
-
 function isMarkOf(char: string, ranges: ReadonlyArray<readonly [number, number]>): boolean {
   const point = char.codePointAt(0) ?? 0;
   return /^\p{M}$/u.test(char) && ranges.some(([low, high]) => point >= low && point <= high);
@@ -328,6 +325,13 @@ const VARIANTS = {
     // `\s` holds U+FEFF, which draws nothing: a space is what Unicode calls one.
     value.replaceAll(/\p{White_Space}+/gu, () =>
       Array.from({ length: between(random, 1, 3) }, () => pick(random, SPACES)).join(""),
+    ),
+  // A hyphen written as another dash, with spaces around it or not (`docs/masking.md`, "Values the page shows again").
+  dashed: (value: string, random: Random): string =>
+    value.replaceAll(/[\p{Pd}\u2212]/gu, () =>
+      [pick(random, ["", " ", "  "]), pick(random, SCRIPTS.dashes), pick(random, ["", " "])].join(
+        "",
+      ),
     ),
   invisible: (value: string, random: Random): string =>
     Array.from(value, (char) => (random() < 0.3 ? `${char}${pick(random, INVISIBLE)}` : char)).join(
@@ -359,60 +363,40 @@ function someVariants(
   return Array.from({ length: between(random, 1, 3) }, () => pick(random, from));
 }
 
+/** `text` as a remembered value is compared, its accents set aside whatever its length. */
+const lettersOf = (text: string): string => loosened(text).text.trim();
+
 /**
- * Why the case of `value` may leave it readable, as a limit: a letter whose capital is written with two (README, "a
- * letter spelt as two (`ß` as `ss`)": `ß` as `SS`, `ᾳ` as `ΑΙ`), or the Turkish dotless `ı`, whose capital `I` lowers to
- * `i` outside a Turkish locale (a defect not fixed yet, `test.failing` below). `null` when its case is matched.
+ * Why the case of `value` may leave it readable, as a limit: a letter whose capital is written with two that are not its
+ * decomposition (README, "a letter spelt as two": Greek's `ᾳ` as `ΑΙ`, its iota subscript an accent a page may leave
+ * out). `null` when its case is matched.
  */
 function caseLimit(value: string): string | null {
   for (const char of Array.from(value.normalize("NFC"))) {
-    // The capital of the letter, or of its small letter: `ẞ`'s is itself, its small letter's `SS`.
+    // The capital of the letter, or of its small letter.
     const capital = [char.toUpperCase(), char.toLowerCase().toUpperCase()]
-      .map((one) => looseKey(one))
-      .find((one) => one !== looseKey(char));
-    if (capital === undefined) {
-      continue;
-    }
-    if (char === "ı") {
-      return "the dotless ı, matched as i in capitals (issue #61)";
-    }
-    if (Array.from(capital).length > Array.from(looseKey(char)).length) {
+      .map((one) => lettersOf(one))
+      .find((one) => one !== lettersOf(char));
+    if (capital !== undefined && Array.from(capital).length > Array.from(lettersOf(char)).length) {
       return `README: a letter spelt as two (${char} as ${capital})`;
     }
   }
   return null;
 }
 
-const NORMALIZING: ReadonlySet<Variant> = new Set(["nfc", "nfd", "nfkc", "nfkd", "withoutAccents"]);
-
 /**
- * Why `value`, written back by `variants`, may stay readable, as a limit the README declares or a defect not fixed yet
- * (each with a `test.failing` example below); `null` when it must be masked.
+ * Why `value`, written back by `variants`, may stay readable, as a limit the README or `docs/masking.md` declares;
+ * `null` when it must be masked.
  */
 function limitOf(value: string, variants: readonly Variant[]): string | null {
-  if (looseKey(value) === "") {
-    // Accents written alone are a space and an accent in NFKD: a value of them alone folds to nothing.
-    return "a value of accents written alone is not remembered (issue #81)";
-  }
   if (variants.some((variant) => CASE.has(variant))) {
     const limit = caseLimit(value);
     if (limit !== null) {
       return limit;
     }
   }
-  // The fold takes each character apart, as typed: two marks of one letter typed out of their canonical order (a Thai
-  // tone mark before a vowel sign below, a virama before a nukta) are not found where the page normalises them.
-  // Only a mark the fold keeps can be found out of order: an accent, a point or a vowel mark it drops leaves nothing.
-  const asTyped = Array.from(value, (char) => char.normalize("NFKD")).join("");
-  const keptMark = Array.from(value.normalize("NFKD")).some(
-    (char) => /^\p{M}$/u.test(char) && !isMarkOf(char, [...ACCENTS, ...POINTS]),
-  );
-  if (
-    keptMark &&
-    variants.some((variant) => NORMALIZING.has(variant)) &&
-    asTyped !== value.normalize("NFKD")
-  ) {
-    return "marks typed out of their canonical order (issue #80)";
+  if (variants.includes("withoutAccents") && Array.from(lettersOf(value)).length < FLOOR) {
+    return "docs/masking.md: a value of fewer letters than the floor without its accents is looked for with them";
   }
   return null;
 }
@@ -705,10 +689,11 @@ describe("no leak", () => {
         const shownAgain = writtenBack(seeded(input.seed), value, input.variants);
         const root = window.document.createElement("div");
         // The text cut at code points into pieces, each in an element nested `depth` deep or in the root itself.
-        const points = Array.from(`${input.before}${shownAgain}${input.after}`);
+        const points = Array.from(`${input.before}${OPEN}${shownAgain}${CLOSE}${input.after}`);
         const at = [...new Set(input.cuts.map((cut) => Math.floor(cut * points.length)))].toSorted(
           (a, b) => a - b,
         );
+        const pieces: Array<{ readonly node: Text; readonly text: string }> = [];
         let last = 0;
         for (const [index, end] of [...at, points.length].entries()) {
           const piece = points.slice(last, end).join("");
@@ -719,15 +704,32 @@ describe("no leak", () => {
             parent.append(child);
             parent = child;
           }
-          parent.append(window.document.createTextNode(piece));
+          const node = window.document.createTextNode(piece);
+          parent.append(node);
+          pieces.push({ node: node as unknown as Text, text: piece });
         }
         shared.hidingRepeats(true, () => {
           shared.maskRepeats(root as unknown as Element);
         });
-        const out = root.textContent;
-        return out.includes(shownAgain) || rangesOf(loosened(out), [looseKey(value)]).length > 0
-          ? `${escaped(shownAgain)} still shows in ${escaped(out)}`
-          : null;
+        // What each piece left of the value: a piece the mask did not replace whole keeps its part of the value
+        // readable unless its own text masked it; the part between the brackets is the value's, wherever they fell.
+        let inside = false;
+        const left: string[] = [];
+        for (const { node, text } of pieces) {
+          const opens = text.includes(OPEN);
+          const closes = text.includes(CLOSE);
+          const holdsValue = inside || opens;
+          inside = (inside || opens) && !closes;
+          if (!holdsValue || node.textContent === MASK) {
+            continue;
+          }
+          const out = node.textContent;
+          left.push(readableBetween(`${opens ? "" : OPEN}${out}${closes || !inside ? "" : CLOSE}`));
+        }
+        const readable = left.join("");
+        return readable === ""
+          ? null
+          : `${escaped(shownAgain)} leaves ${escaped(readable)} readable in ${escaped(root.textContent)}`;
       },
     );
   });
@@ -765,32 +767,13 @@ describe("no leak", () => {
 });
 
 /**
- * Why a value of `FLOOR` characters or more, as typed, may be looked for as a shorter key, as a limit: a
- * vowelled Arabic or pointed Hebrew value masks its bare form (`docs/masking.md`, "Values the page shows again"); a letter whose
- * marks NFC cannot join to it (`q\u0303`, Yoruba's `ẹ\u0300`) folds to the letter alone (a defect not fixed yet, `test.failing`
- * below). `null` when nothing excuses it.
- */
-function shortKeyLimit(value: string): string | null {
-  if (holdsMark(value, POINTS)) {
-    return "docs/masking.md: a vowelled Arabic or pointed Hebrew value masks its bare form";
-  }
-  if (holdsMark(value.normalize("NFC"), ACCENTS)) {
-    return "marks NFC does not join to their letter, dropped by the fold (issue #66)";
-  }
-  if (Array.from(value).some((char) => /^ \p{M}/u.test(char.normalize("NFKD")))) {
-    return "accents written alone fold to a space (issue #81)";
-  }
-  return null;
-}
-
-/**
- * A text as a caseless script compares: each character in NFKD, without what draws nothing, each run of spaces one
- * space. Character by character: the marks of two characters are not reordered (see the canonical order below).
+ * A text as a caseless script compares: without what draws nothing, in NFKD, its marks in their canonical order, each
+ * run of spaces one space.
  */
 function asCaselessReads(text: string): string {
-  return Array.from(text, (char) => char.normalize("NFKD"))
-    .join("")
+  return text
     .replaceAll(/\p{Cf}/gu, "")
+    .normalize("NFKD")
     .replaceAll(/\s+/gu, " ");
 }
 
@@ -809,7 +792,7 @@ describe("not more than the value", () => {
       800,
       (random) => ({ value: typedValue(random) }),
       async ({ value }) => {
-        if (typedLength(value) < FLOOR || shortKeyLimit(value) !== null) {
+        if (typedLength(value) < FLOOR) {
           return null;
         }
         const mask = await freshMask();
@@ -820,6 +803,23 @@ describe("not more than the value", () => {
         return short === undefined
           ? null
           : `looked for as ${escaped(short)}, ${String(Array.from(short).length)} characters`;
+      },
+    );
+  });
+
+  test("a value of fewer characters than the floor, as typed, is not remembered, whatever its fold's length", async () => {
+    await holds(
+      "nothing remembered under the floor",
+      500,
+      (random) => ({ value: word(random, someScripts(random), between(random, 1, FLOOR - 1)) }),
+      async ({ value }) => {
+        if (typedLength(value) >= FLOOR) {
+          return null;
+        }
+        const mask = await freshMask();
+        mask.rememberValue(value, false);
+        const kept = [...mask.rememberedValues().keys()];
+        return kept.length === 0 ? null : `remembered as ${escaped(kept.join(", "))}`;
       },
     );
   });
@@ -872,6 +872,20 @@ describe("not more than the value", () => {
 });
 
 describe("the same text whatever the reading", () => {
+  test("a key folded again is the same key: the frames of a page hand each other their keys", async () => {
+    await holds(
+      "a key is its own key",
+      500,
+      (random) => ({ value: typedValue(random) }),
+      ({ value }) => {
+        const key = looseKey(value);
+        return looseKey(key) === key
+          ? null
+          : `${escaped(key)} folds again to ${escaped(looseKey(key))}`;
+      },
+    );
+  });
+
   test("masking a masked text changes nothing", async () => {
     await holds("idempotent", 500, leakCase, async (input) => {
       const text = `${input.before}${input.values.join(pick(seeded(input.seed), SPACES))}${input.after}`;
@@ -1036,48 +1050,74 @@ describe("no throw, no pattern built from a value, a bounded time", () => {
   });
 });
 
+// Inputs the rules found leaking or masking too much once, each the smallest found, kept as examples to read.
+describe("examples the rules found", () => {
+  test("#61: a dotless ı is matched as an i in capitals", async () => {
+    expect(await maskedWith(["Işıklar"], [false], "IŞIKLAR, ışıklar", true)).toBe("••••, ••••");
+  });
+
+  test("#72: a ß written SS, and a hyphen written as another dash with spaces around it", async () => {
+    const value = "Élodie Müller-Straße";
+    const page = [
+      value.toUpperCase(),
+      value.replace("-", "  \u2010 "),
+      "ELODIE MULLER \u2013 STRASSE",
+    ];
+    expect(await maskedWith([value], [false], page.join(" / "), true)).toBe("•••• / •••• / ••••");
+  });
+
+  test("#80: a Thai tone mark typed before the vowel below is found where the page writes it in NFC", async () => {
+    // ป, the tone mark U+0E48, then the vowel below U+0E38: the order a Thai keyboard accepts, not the canonical one.
+    const typed = `${String.fromCodePoint(0x0e_1b, 0x0e_48, 0x0e_38)}ม กด`;
+    expect(await maskedWith([typed], [false], `ไป ${typed.normalize("NFC")}!`, true)).toBe(
+      `ไป ${MASK}!`,
+    );
+  });
+
+  test("#66: a value whose letters without their marks are under the floor is looked for with them", async () => {
+    const yoruba = "ẹ\u0300ṣẹ\u0300".normalize("NFC");
+    expect(await maskedWith([yoruba], [false], "these presence ESE", true)).toBe(
+      "these presence ESE",
+    );
+    expect(await maskedWith([yoruba], [false], `Ọjọ ${yoruba.toUpperCase()}`, true)).toBe(
+      `Ọjọ ${MASK}`,
+    );
+    expect(await maskedWith(["مِنْ"], [false], "ضمن الأمن مِنْ", true)).toBe(`ضمن الأمن ${MASK}`);
+  });
+
+  test("#81: accents written alone are looked for as accents, not as spaces", async () => {
+    expect(await maskedWith(["´´´x"], [false], "xenon box ´´´x", true)).toBe(`xenon box ${MASK}`);
+    expect(await maskedWith(["¨¨¨¨"], [false], "Bonjour ¨¨¨¨!", true)).toBe(`Bonjour ${MASK}!`);
+  });
+
+  test("a value split across elements is found before a shorter value masks one of its pieces", async () => {
+    const mask = await freshMask();
+    mask.rememberValue("Jean", false);
+    mask.rememberValue("Jean-Pierre Dupont", false);
+    const root = window.document.createElement("p");
+    root.innerHTML = "<span>Bonjour</span> <em><b>Jean</b>-Pierre Dupont</em>";
+    mask.hidingRepeats(true, () => {
+      mask.maskRepeats(root as unknown as Element);
+    });
+    expect(root.textContent).not.toContain("Pierre");
+    expect(root.querySelector("span")?.textContent).toBe("Bonjour");
+  });
+});
+
 // The defects the rules above make room for, each the smallest input found: `test.failing` passes while the defect
-// stays and fails once it is fixed, which is when its exception comes out of `limitOf` or `shortKeyLimit`.
+// stays and fails once it is fixed, which is when its exception comes out of the rule.
 describe("defects found and not fixed yet", () => {
-  test.failing(
-    "#61: the dotless ı, matched as i in capitals, leaves IŞIKLAR readable",
-    async () => {
-      expect(await maskedWith(["Işıklar"], [false], "IŞIKLAR", true)).toBe(MASK);
-    },
-  );
-
-  test.failing(
-    "#66: a Yoruba value whose marks NFC cannot join is looked for as three letters",
-    async () => {
-      const value = "ẹ\u0300ṣẹ\u0300".normalize("NFC");
-      expect(await maskedWith([value], [false], "these", true)).toBe("these");
-    },
-  );
-
-  test.failing(
-    "#80: a Thai tone mark typed before the vowel below is not found where the page writes it in NFC",
-    async () => {
-      // ป, the tone mark U+0E48, then the vowel below U+0E38: the order a Thai keyboard accepts, not the canonical one.
-      const typed = `${String.fromCodePoint(0x0e_1b, 0x0e_48, 0x0e_38)}ม กด`;
-      expect(await maskedWith([typed], [false], typed.normalize("NFC"), true)).toBe(MASK);
-    },
-  );
-
   test.failing(
     "#82: once an option was chosen, a class is split at U+FEFF and its value read as two",
     async () => {
       const choice = await freshChoice();
       choice.rememberChoice(chosenOption());
-      shared.rememberValue("Zfeff-class-8282", false);
+      shared.rememberValue("Zfeffclass8282", false);
       const element = window.document.createElement("div") as unknown as Element;
-      const written = `Zfeff-${BYTE_ORDER_MARK}class-8282`;
+      const written = `Zfeff${BYTE_ORDER_MARK}class8282`;
       expect(
         shared.hidingRepeats(true, () => choice.shownEchoes(element, true)(["class", written])),
       ).toBe(MASK);
     },
   );
-
-  test.failing("#81: accents written alone fold to spaces: ´´´x masks every x", async () => {
-    expect(await maskedWith(["´´´x"], [false], "xenon box", true)).toBe("xenon box");
-  });
 });

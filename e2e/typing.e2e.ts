@@ -5,7 +5,8 @@
 // zero-width space the editor holds, which the page sends and empties on Enter, as a chat does, and names in a button
 // the tester clicks without the editor losing the focus; an editor in an open shadow root, whose text the page copies
 // into a button's name and a line outside it; a title the page takes from its editor as it loses the focus to Tab and
-// shows again with its accents decomposed (NFD), in capitals without them and in a button's title; a
+// shows again with its accents decomposed (NFD), in capitals without them (`ß` as `SS`, its hyphens as another dash)
+// and in a button's title; a
 // select whose options take the focus (MUI's), opened and chosen with keys; one that keeps the focus and names its active option (Angular Material's, react-select),
 // opened with Space and chosen with Enter; options that are buttons, which the browser clicks on Enter, chosen once.
 // Then a text of 4000 words pasted in a text area, remembered whole, after which the last step is still recorded.
@@ -28,10 +29,11 @@ import type { Box } from "./pixels.ts";
 const NOTE = ["Note-Secrete-4417", "Ligne-Deux-5528"];
 const MESSAGE = "Message-Chat-6639";
 const OMBRE = "Ombre-Secret-8801";
-const TITRE = "Titre-Été-Crème-9902";
-// The title as the page shows it again: its accents decomposed (NFD), and in capitals without them.
+const TITRE = "Titre-Été-Straße-9902";
+// The title as the page shows it again: its accents decomposed (NFD), and in capitals without them, `ß` as `SS`, each
+// hyphen another dash between spaces.
 const TITRE_NFD = TITRE.normalize("NFD");
-const TITRE_CAPS = TITRE_NFD.replaceAll(/\p{M}/gu, "").toUpperCase();
+const TITRE_CAPS = TITRE_NFD.replaceAll(/\p{M}/gu, "").toUpperCase().replaceAll("-", " \u2010 ");
 const BUREAU = "Bureau-Sud-4432";
 const VILLE = "Ville-Beta-5502";
 const TAILLE = "Taille-Grande-3390";

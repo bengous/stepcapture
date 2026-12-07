@@ -1,5 +1,9 @@
-// A typed value the page repeats in another Unicode form: decomposed, in capitals without accents, with a ligature,
-// in full width, with invisible characters inserted, and in scripts whose vowels are combining marks (Hindi, Thai).
+// A typed value the page repeats in another Unicode form: decomposed, in capitals without accents or with a letter
+// whose capital is two (`ß`) or another letter's (`ı`), with a ligature, in full width, with invisible characters
+// inserted, with another dash for its hyphen, and in scripts whose vowels are combining marks (Hindi, Thai, marks
+// typed out of their canonical order). A value whose letters without their accents are under the floor (Yoruba, a
+// short vowelled Arabic word) must leave ordinary words that hold those letters readable. A value split across
+// elements, a shorter value typed in one of its pieces, is masked whole in the DOM block.
 import { insertIn, type Scenario } from "../scenario.ts";
 import { STYLE, type TrapPage } from "./style.ts";
 
@@ -20,9 +24,27 @@ const CASES: readonly (readonly [string, string, readonly string[]])[] = [
   ["nbsp", "Chemin des Crêtes", ["Chemin des Crêtes", "CHEMIN DES CRETES"]],
   ["zw", "Message-Zwsp-6601", ["Message​-Zwsp-6601", "Message-Zwsp⁠-6601"]],
   ["shy", "Hyphenation-7702", ["Hyphen­ation-7702", "﻿Hyphenation-7702"]],
-  ["sz", "Straße-Nord", ["STRASSE-NORD"]],
+  ["sz", "Straße-Nord", ["STRASSE-NORD", "Strasse \u2013 Nord"]],
   ["tr", "Işıklar", ["IŞIKLAR"]],
+  [
+    "dash",
+    "Müller-Lindenau",
+    ["MÜLLER \u2010 LINDENAU", "Müller\u2011Lindenau", "Müller \u2212 Lindenau"],
+  ],
+  // ป, the tone mark, then the vowel below: the order a Thai keyboard accepts; the page writes it in NFC.
+  [
+    "thai",
+    "\u0E1B\u0E48\u0E38\u0E21 \u0E01\u0E14",
+    ["\u0E1B\u0E48\u0E38\u0E21 \u0E01\u0E14".normalize("NFC")],
+  ],
+  ["yo", "ẹ̀ṣẹ̀".normalize("NFC"), ["Ẹ̀ṢẸ̀".normalize("NFC"), "these presence"]],
+  ["arv", "مِنْ", ["مِنْ", "ضمن الأمن"]],
+  ["first", "Jeanne", ["Jeanne"]],
+  ["split", "Jeanne-Pierrette Dumontel", ["<b>Jeanne</b>-Pierrette Dumontel"]],
 ];
+
+// The forms that hold other words than the value, which must stay readable.
+const ORDINARY = new Set(["these presence", "ضمن الأمن"]);
 
 const UNICODE = `<!doctype html><html lang="fr"><head><meta charset="utf-8"><title>Formulaire</title>${STYLE}</head><body>
 <h1>Unicode</h1><div class="cols"><form onsubmit="return false">
@@ -36,8 +58,6 @@ ${CASES.flatMap(([id, , forms]) => forms.map((form, index) => `<li><button id="r
 
 export const pages: readonly (readonly [string, TrapPage])[] = [["/unicode", UNICODE]];
 
-const LIMITS = new Set(["sz", "tr"]);
-
 export const scenarios: readonly Scenario[] = [
   {
     id: "unicode",
@@ -45,19 +65,19 @@ export const scenarios: readonly Scenario[] = [
     start: "/unicode",
     catches:
       "A value repeated in another Unicode form (#50), or with invisible characters (#43), and values in scripts " +
-      "whose vowels are marks, which a fold that drops every mark shrinks under the floor (#58, first round).",
+      "whose vowels are marks, which a fold that drops every mark shrinks under the floor (#58, first round); " +
+      "ß and ı in capitals (#61, #72), another dash (#72), marks out of order (#80), a key under the floor once " +
+      "folded masking ordinary words (#66), a value split across elements with a shorter one in a piece.",
     alsoIn: "e2e/typing.e2e.ts (NFD and capitals of an editor's title), src/mask/fold.test.ts",
-    secrets: CASES.filter(([id]) => !LIMITS.has(id)).flatMap(([, value, forms]) => [
-      value,
-      ...forms,
-    ]),
-    known: [
-      { secret: "Straße-Nord", why: "ß written SS by the page (#72)" },
-      { secret: "STRASSE-NORD", why: "ß written SS by the page (#72)" },
-      { secret: "Işıklar", why: "Turkish dotless i in capitals, declared" },
-      { secret: "IŞIKLAR", why: "Turkish dotless i in capitals, declared" },
+    secrets: [
+      ...CASES.flatMap(([, value, forms]) => [
+        value,
+        ...forms.filter((form) => !ORDINARY.has(form) && !form.includes("<")),
+      ]),
+      "Pierrette Dumontel",
     ],
-    visible: ["Afficher", "Terminer"],
+    known: [],
+    visible: ["Afficher", "Terminer", ...ORDINARY],
     minSteps: 2 + CASES.length,
     run: async ({ page, settled }) => {
       for (const [id, value] of CASES) {
