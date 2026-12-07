@@ -232,6 +232,9 @@ export async function xSeat(): Promise<Seat> {
     env: { DISPLAY: screen.display, WAYLAND_DISPLAY: "" },
     args: [
       "--ozone-platform=x11",
+      // Xvfb has no GPU: without this switch, the browser's window can stay blank for seconds while the GPU process
+      // gives up, and the page hears no pointer or click until it is drawn.
+      "--disable-gpu",
       "--window-position=0,0",
       `--window-size=${String(WIDTH)},${String(HEIGHT)}`,
     ],

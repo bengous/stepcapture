@@ -74,13 +74,7 @@ const { context, worker, port, profile, downloads } = await launch({
   headless: false,
   viewport: null,
   env: { ...definedEnv(), ...seat.env },
-  args: [
-    ...seat.args,
-    "--lang=fr",
-    "--no-first-run",
-    // TEMPORARY (investigation): extra switches from the CI's matrix.
-    ...(process.env["LIVE_EXTRA_ARGS"] ?? "").split(" ").filter((arg) => arg !== ""),
-  ],
+  args: [...seat.args, "--lang=fr", "--no-first-run"],
 });
 const popup = popupDriver(worker, port);
 const page = context.pages()[0] ?? (await context.newPage());
@@ -106,7 +100,7 @@ async function pageOrigin(): Promise<Point> {
   });
   // A move to where the pointer already is sends no event, and Xvfb starts it at the screen's centre: the pointer
   // goes elsewhere first, and the page must have heard it, else every click would miss it (issue #37).
-  for (let attempt = 0; attempt < 30; attempt += 1) {
+  for (let attempt = 0; attempt < 10; attempt += 1) {
     await move(400 + (attempt % 5) * 50, 300);
     await sleep(150);
     await page.evaluate(() => document.documentElement.removeAttribute("data-pointer"));
@@ -114,7 +108,9 @@ async function pageOrigin(): Promise<Point> {
     await sleep(300);
     const heard = await page.evaluate(() => document.documentElement.getAttribute("data-pointer"));
     if (heard !== null) {
-      console.log(`The page heard the pointer at attempt ${String(attempt + 1)}`);
+      if (attempt > 0) {
+        console.log(`The page heard the pointer at attempt ${String(attempt + 1)}.`);
+      }
       const [x = 0, y = 0] = heard.split(",").map(Number);
       return { x: 960 - x, y: 540 - y };
     }
@@ -123,40 +119,42 @@ async function pageOrigin(): Promise<Point> {
   throw new Error(`The page never heard the pointer move: ${await whereThePageIs()}`);
 }
 
-/** TEMPORARY (investigation): the X screen as a small JPEG in base64, and its windows, printed into the log. */
+/**
+ * The X screen as a small JPEG, in base64 between two marker lines of the output: a session reads a CI log but cannot
+ * download the CI's video. Decode it with
+ * `sed 's/^[^ ]* //' LOG | awk '/^SCREEN-BEGIN/{f=1;next}/^SCREEN-END/{f=0}f' | base64 -d > screen.jpg` (the CI
+ * starts each line with a time).
+ */
 function dumpScreen(): void {
   const display = seat.env["DISPLAY"];
   if (seat.name !== "x" || display === undefined) {
     return;
   }
-  const shot = Bun.spawnSync([
-    "ffmpeg",
-    "-loglevel",
-    "error",
-    "-f",
-    "x11grab",
-    "-video_size",
-    "1920x1080",
-    "-i",
-    display,
-    "-frames:v",
-    "1",
-    "-vf",
-    "scale=960:-2",
-    "-q:v",
-    "6",
-    "-f",
-    "mjpeg",
-    "-",
-  ]);
-  console.log(`SCREEN-BEGIN\n${Buffer.from(shot.stdout).toString("base64")}\nSCREEN-END`);
-  try {
-    const tree = Bun.spawnSync(["xwininfo", "-root", "-tree"], {
-      env: { ...process.env, DISPLAY: display },
-    });
-    console.log(`WINDOWS\n${tree.stdout.toString()}${tree.stderr.toString()}`);
-  } catch (error) {
-    console.log(`WINDOWS unreadable: ${String(error)}`);
+  const shot =
+    Bun.which("ffmpeg") === null
+      ? null
+      : Bun.spawnSync([
+          "ffmpeg",
+          "-loglevel",
+          "error",
+          "-f",
+          "x11grab",
+          "-video_size",
+          "1920x1080",
+          "-i",
+          display,
+          "-frames:v",
+          "1",
+          "-vf",
+          "scale=960:-2",
+          "-q:v",
+          "6",
+          "-f",
+          "mjpeg",
+          "-",
+        ]);
+  if (shot !== null) {
+    console.log(`SCREEN-BEGIN\n${Buffer.from(shot.stdout).toString("base64")}\nSCREEN-END`);
   }
 }
 
