@@ -112,7 +112,45 @@ async function pageOrigin(): Promise<Point> {
       return { x: 960 - x, y: 540 - y };
     }
   }
+  dumpScreen();
   throw new Error(`The page never heard the pointer move: ${await whereThePageIs()}`);
+}
+
+/** TEMPORARY (investigation): the X screen as a small JPEG in base64, and its windows, printed into the log. */
+function dumpScreen(): void {
+  const display = seat.env["DISPLAY"];
+  if (seat.name !== "x" || display === undefined) {
+    return;
+  }
+  const shot = Bun.spawnSync([
+    "ffmpeg",
+    "-loglevel",
+    "error",
+    "-f",
+    "x11grab",
+    "-video_size",
+    "1920x1080",
+    "-i",
+    display,
+    "-frames:v",
+    "1",
+    "-vf",
+    "scale=960:-2",
+    "-q:v",
+    "6",
+    "-f",
+    "mjpeg",
+    "-",
+  ]);
+  console.log(`SCREEN-BEGIN\n${Buffer.from(shot.stdout).toString("base64")}\nSCREEN-END`);
+  try {
+    const tree = Bun.spawnSync(["xwininfo", "-root", "-tree"], {
+      env: { ...process.env, DISPLAY: display },
+    });
+    console.log(`WINDOWS\n${tree.stdout.toString()}${tree.stderr.toString()}`);
+  } catch (error) {
+    console.log(`WINDOWS unreadable: ${String(error)}`);
+  }
 }
 
 /** Where the page stood when an element was not found: its address, its focus, its frames (issue #37). */
@@ -157,6 +195,7 @@ async function whereThePageIs(): Promise<string> {
 
 async function clickOn(corner: Point, locator: Locator): Promise<void> {
   const box = await locator.boundingBox({ timeout: 15_000 }).catch(async (error: unknown) => {
+    dumpScreen();
     throw new Error(`${String(locator)} was not found: ${await whereThePageIs()}`, {
       cause: error,
     });
