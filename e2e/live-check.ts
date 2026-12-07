@@ -88,6 +88,15 @@ async function pageOrigin(): Promise<Point> {
         `${String(event.clientX)},${String(event.clientY)}`,
       );
     });
+    document.addEventListener(
+      "mousedown",
+      (event) => {
+        const target = event.target instanceof Element ? event.target.tagName.toLowerCase() : "?";
+        document.documentElement.dataset["presses"] =
+          `${document.documentElement.dataset["presses"] ?? ""} ${target}@${String(event.clientX)},${String(event.clientY)}`;
+      },
+      true,
+    );
   });
   await move(960, 540);
   await sleep(300);
@@ -112,7 +121,7 @@ async function whereThePageIs(): Promise<string> {
         }
       })();
       const where = active === null ? "none" : `${active.tagName.toLowerCase()}#${active.id}`;
-      return `${where}, ${String(document.querySelectorAll("label").length)} labels, ${String(open)} select open, ready ${document.readyState}`;
+      return `${where}, page focused ${String(document.hasFocus())}, presses heard${document.documentElement.dataset["presses"] ?? " none"}, ${String(document.querySelectorAll("label").length)} labels, ${String(open)} select open, ready ${document.readyState}`;
     })
     .catch((error: unknown) => `unreadable (${String(error)})`);
   const frames = await Promise.all(
@@ -217,6 +226,7 @@ try {
   console.log(`Form page once recording: ${await whereThePageIs()}`);
 
   await clickOn(corner, page.getByLabel("Nom"));
+  console.log(`Form page after the click on Nom: ${await whereThePageIs()}`);
   await type("Dupont");
   await clickOn(corner, page.getByLabel("Canton"));
   await seat.press("Down");
