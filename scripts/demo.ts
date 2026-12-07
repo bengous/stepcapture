@@ -5,7 +5,7 @@
 // result is typed natively when the seat lets it, else answered through Playwright: the caption says it is typed.
 // Usage: bun run build && bun scripts/demo.ts [docs/demo.gif] [--seat agentws|x] [--keep FOLDER]
 // Needs ffmpeg with libfreetype and fontconfig, and Xvfb or agentws: a cloud session of this repository has them.
-import { mkdir, mkdtemp, readdir, rm, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, readdir, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 
@@ -45,18 +45,6 @@ if (seat.name === "agentws") {
 }
 const sleep = (ms: number): Promise<void> => Bun.sleep(ms);
 
-// The profile is written here rather than by the kit, to turn off the translation bar a French page opens.
-const profile = await mkdtemp(join(tmpdir(), "stepcapture-demo-profile-"));
-await mkdir(join(profile, "Default"), { recursive: true });
-await writeFile(
-  join(profile, "Default", "Preferences"),
-  JSON.stringify({
-    download: { default_directory: join(profile, "Downloads"), prompt_for_download: false },
-    profile: { password_manager_leak_detection: false },
-    translate: { enabled: false },
-  }),
-);
-
 const { server, origin } = startApp();
 /** The export and the card, shown at the end on pages of their own, served beside the demo application. */
 const shown = new Map<string, { type: string; body: Blob | string }>();
@@ -71,10 +59,9 @@ const viewer = Bun.serve({
 });
 const viewerOrigin = `http://127.0.0.1:${String(viewer.port)}`;
 
-const { context, worker, port, downloads } = await launch({
+const { context, worker, port, profile, downloads } = await launch({
   headless: false,
   viewport: null,
-  profile,
   env: { ...definedEnv(), ...seat.env },
   args: [
     ...seat.args,

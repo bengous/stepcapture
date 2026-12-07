@@ -635,6 +635,16 @@ async function evaluateAt(socketUrl: string, expression: string): Promise<unknow
   return reply.result?.result?.value;
 }
 
+/** The browser the checks run on, as a report names it: its version and the binary that holds it. */
+export async function browserVersion(): Promise<string> {
+  const browser = await chromium.launch({ channel: "chromium", headless: true });
+  try {
+    return `Chromium ${browser.version()} at ${chromium.executablePath()}`;
+  } finally {
+    await browser.close();
+  }
+}
+
 export interface LaunchOptions {
   readonly headless: boolean;
   readonly slowMo?: number;
@@ -681,6 +691,10 @@ export async function launch({
         // "change your password" dialog, which no one closes in a headless browser and which takes every click and
         // key from the page: the page, and the recorder, then hear nothing (issue #40).
         profile: { password_manager_leak_detection: false },
+        // The kit's pages are French and Chromium on Linux takes the system's language, whatever `--lang` says: a
+        // shown browser opens its translation bubble over them, which takes the focus, and where Google's service
+        // answers (the CI) the page is often translated mid-check: its labels change, the checks find nothing (#37).
+        translate: { enabled: false },
       }),
     );
   }

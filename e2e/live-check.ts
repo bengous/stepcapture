@@ -11,6 +11,7 @@ import type { Locator } from "playwright";
 import { z } from "zod";
 
 import {
+  browserVersion,
   definedEnv,
   exportMismatch,
   launch,
@@ -65,6 +66,7 @@ const sleep = (ms: number): Promise<void> => Bun.sleep(ms);
 
 const seat = await seatFor(option("--seat"));
 console.log(`Seat: ${seat.name}`);
+console.log(`Browser: ${await browserVersion()}`);
 const { shortcut, type, move, click } = seat;
 const stopRecording = recordTo === null ? null : await seat.record(recordTo);
 const { server, origin } = startApp();
@@ -86,15 +88,74 @@ async function pageOrigin(): Promise<Point> {
         `${String(event.clientX)},${String(event.clientY)}`,
       );
     });
+    document.addEventListener(
+      "mousedown",
+      (event) => {
+        const target = event.target instanceof Element ? event.target.tagName.toLowerCase() : "?";
+        document.documentElement.dataset["presses"] =
+          `${document.documentElement.dataset["presses"] ?? ""} ${target}@${String(event.clientX)},${String(event.clientY)}`;
+      },
+      true,
+    );
   });
-  await move(960, 540);
-  await sleep(300);
-  const [x = 0, y = 0] = (
-    await page.evaluate(() => document.documentElement.getAttribute("data-pointer") ?? "0,0")
-  )
-    .split(",")
-    .map(Number);
-  return { x: 960 - x, y: 540 - y };
+  // A move to where the pointer already is sends no event, and Xvfb starts it at the screen's centre: the pointer
+  // goes elsewhere first, and the page must have heard it, else every click would miss it (issue #37).
+  for (let attempt = 0; attempt < 10; attempt += 1) {
+    await move(400 + (attempt % 5) * 50, 300);
+    await sleep(150);
+    await page.evaluate(() => document.documentElement.removeAttribute("data-pointer"));
+    await move(960, 540);
+    await sleep(300);
+    const heard = await page.evaluate(() => document.documentElement.getAttribute("data-pointer"));
+    if (heard !== null) {
+      if (attempt > 0) {
+        console.log(`The page heard the pointer at attempt ${String(attempt + 1)}.`);
+      }
+      const [x = 0, y = 0] = heard.split(",").map(Number);
+      return { x: 960 - x, y: 540 - y };
+    }
+  }
+  dumpScreen();
+  throw new Error(`The page never heard the pointer move: ${await whereThePageIs()}`);
+}
+
+/**
+ * The X screen as a small JPEG, in base64 between two marker lines of the output: a session reads a CI log but cannot
+ * download the CI's video. Decode it with
+ * `sed 's/^[^ ]* //' LOG | awk '/^SCREEN-BEGIN/{f=1;next}/^SCREEN-END/{f=0}f' | base64 -d > screen.jpg` (the CI
+ * starts each line with a time).
+ */
+function dumpScreen(): void {
+  const display = seat.env["DISPLAY"];
+  if (seat.name !== "x" || display === undefined) {
+    return;
+  }
+  const shot =
+    Bun.which("ffmpeg") === null
+      ? null
+      : Bun.spawnSync([
+          "ffmpeg",
+          "-loglevel",
+          "error",
+          "-f",
+          "x11grab",
+          "-video_size",
+          "1920x1080",
+          "-i",
+          display,
+          "-frames:v",
+          "1",
+          "-vf",
+          "scale=960:-2",
+          "-q:v",
+          "6",
+          "-f",
+          "mjpeg",
+          "-",
+        ]);
+  if (shot !== null) {
+    console.log(`SCREEN-BEGIN\n${Buffer.from(shot.stdout).toString("base64")}\nSCREEN-END`);
+  }
 }
 
 /** Where the page stood when an element was not found: its address, its focus, its frames (issue #37). */
@@ -110,15 +171,36 @@ async function whereThePageIs(): Promise<string> {
         }
       })();
       const where = active === null ? "none" : `${active.tagName.toLowerCase()}#${active.id}`;
-      return `${where}, ${String(document.querySelectorAll("label").length)} labels, ${String(open)} select open, ready ${document.readyState}`;
+      return `${where}, page focused ${String(document.hasFocus())}, presses heard${document.documentElement.dataset["presses"] ?? " none"}, ${String(document.querySelectorAll("label").length)} labels, ${String(open)} select open, ready ${document.readyState}`;
     })
     .catch((error: unknown) => `unreadable (${String(error)})`);
-  const frames = page.frames().map((frame) => frame.url() || "(no address)");
-  return `page ${page.url()}, focus ${focus}, frames ${frames.join(" ")}`;
+  const frames = await Promise.all(
+    page.frames().map(async (frame) => {
+      const element = await frame.frameElement().catch(() => null);
+      const markup =
+        element === null
+          ? "top"
+          : await element
+              .evaluate(
+                (node) =>
+                  `${(node as Element).outerHTML.slice(0, 300)} in <${node.parentElement?.tagName ?? "?"}>`,
+              )
+              .catch((error: unknown) => `unreadable (${String(error)})`);
+      return `\n  ${frame.url() || "(no address)"} name "${frame.name()}" ${markup}`;
+    }),
+  );
+  const shown = await page
+    .evaluate(
+      () =>
+        `lang ${navigator.language}, html class "${document.documentElement.className}", labels ${[...document.querySelectorAll("label")].map((label) => JSON.stringify(label.textContent)).join(" ")}`,
+    )
+    .catch((error: unknown) => `unreadable (${String(error)})`);
+  return `page ${page.url()}, focus ${focus}, ${shown}, frames${frames.join("")}`;
 }
 
 async function clickOn(corner: Point, locator: Locator): Promise<void> {
   const box = await locator.boundingBox({ timeout: 15_000 }).catch(async (error: unknown) => {
+    dumpScreen();
     throw new Error(`${String(locator)} was not found: ${await whereThePageIs()}`, {
       cause: error,
     });
@@ -170,6 +252,7 @@ try {
   await page.goto(`${origin}/form`);
   await sleep(1500);
   const corner = await pageOrigin();
+  console.log(`Page corner on the screen: ${String(corner.x)},${String(corner.y)}`);
 
   await shortcut("s");
   const opened = await popup.attach().then(
@@ -191,6 +274,8 @@ try {
   check("Enter in the popup starts the recording", started !== "", started);
   await seat.press("Escape");
   await sleep(1200);
+  // Printed in every run, not only on a failure: a frame the page does not create has been seen on it (issue #27).
+  console.log(`Form page once recording: ${await whereThePageIs()}`);
 
   await clickOn(corner, page.getByLabel("Nom"));
   await type("Dupont");
