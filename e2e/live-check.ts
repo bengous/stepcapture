@@ -74,7 +74,13 @@ const { context, worker, port, profile, downloads } = await launch({
   headless: false,
   viewport: null,
   env: { ...definedEnv(), ...seat.env },
-  args: [...seat.args, "--lang=fr", "--no-first-run"],
+  args: [
+    ...seat.args,
+    "--lang=fr",
+    "--no-first-run",
+    // TEMPORARY (investigation): extra switches from the CI's matrix.
+    ...(process.env["LIVE_EXTRA_ARGS"] ?? "").split(" ").filter((arg) => arg !== ""),
+  ],
 });
 const popup = popupDriver(worker, port);
 const page = context.pages()[0] ?? (await context.newPage());
