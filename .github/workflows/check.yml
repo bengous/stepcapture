@@ -84,7 +84,7 @@ jobs:
           bun-version: ${{ env.BUN_VERSION }}
       # Xvfb for the screen, libXtst for native keys and pointer (e2e/x-seat.ts).
       - name: Xvfb, libXtst, ffmpeg
-        run: command -v Xvfb ffmpeg && ldconfig -p | grep -q libXtst.so.6 || { sudo apt-get update -qq && sudo apt-get install -y --no-install-recommends xvfb libxtst6 ffmpeg; }
+        run: command -v Xvfb && command -v ffmpeg && ldconfig -p | grep -q libXtst.so.6 || { sudo apt-get update -qq && sudo apt-get install -y --no-install-recommends xvfb libxtst6 ffmpeg; }
       - run: bun install --frozen-lockfile
       - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
