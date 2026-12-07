@@ -98,14 +98,21 @@ async function pageOrigin(): Promise<Point> {
       true,
     );
   });
-  await move(960, 540);
-  await sleep(300);
-  const [x = 0, y = 0] = (
-    await page.evaluate(() => document.documentElement.getAttribute("data-pointer") ?? "0,0")
-  )
-    .split(",")
-    .map(Number);
-  return { x: 960 - x, y: 540 - y };
+  // A move to where the pointer already is sends no event, and Xvfb starts it at the screen's centre: the pointer
+  // goes elsewhere first, and the page must have heard it, else every click would miss it (issue #37).
+  for (let attempt = 0; attempt < 5; attempt += 1) {
+    await move(400 + attempt * 50, 300);
+    await sleep(150);
+    await page.evaluate(() => document.documentElement.removeAttribute("data-pointer"));
+    await move(960, 540);
+    await sleep(300);
+    const heard = await page.evaluate(() => document.documentElement.getAttribute("data-pointer"));
+    if (heard !== null) {
+      const [x = 0, y = 0] = heard.split(",").map(Number);
+      return { x: 960 - x, y: 540 - y };
+    }
+  }
+  throw new Error(`The page never heard the pointer move: ${await whereThePageIs()}`);
 }
 
 /** Where the page stood when an element was not found: its address, its focus, its frames (issue #37). */
@@ -201,6 +208,7 @@ try {
   await page.goto(`${origin}/form`);
   await sleep(1500);
   const corner = await pageOrigin();
+  console.log(`Page corner on the screen: ${String(corner.x)},${String(corner.y)}`);
 
   await shortcut("s");
   const opened = await popup.attach().then(
