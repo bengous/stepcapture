@@ -10,7 +10,7 @@ import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { Window } from "happy-dom";
 
 import { soughtOf } from "../screenshots/repeats.ts";
-import { exactKey, folded, loosened, looseKey, rangesOf, typedLength } from "./fold.ts";
+import { exactKey, exactRangesOf, loosened, looseKey, typedLength } from "./fold.ts";
 import * as shared from "./mask.ts";
 import { MASK } from "./mask.ts";
 
@@ -752,7 +752,7 @@ describe("no leak", () => {
         const { text, shown: shownAgain } = pageAround(input, value);
         let out = "";
         let last = 0;
-        for (const [start, end] of rangesOf(folded(text), sought.exact.plain)) {
+        for (const [start, end] of exactRangesOf(text)(sought.exact.plain)) {
           out += `${text.slice(last, start)}${MASK}`;
           last = end;
         }
@@ -797,9 +797,11 @@ describe("not more than the value", () => {
         }
         const mask = await freshMask();
         mask.rememberValue(value, false);
-        const short = [...mask.rememberedValues().keys()].find(
-          (key) => Array.from(key).length < FLOOR,
-        );
+        // The screenshots' net looks for a field's value too, as it is spaced and cased.
+        const short = [
+          ...mask.rememberedValues().keys(),
+          ...soughtOf(new Map([[value, false]]), new Map()).exact.plain,
+        ].find((key) => Array.from(key.trim()).length < FLOOR);
         return short === undefined
           ? null
           : `looked for as ${escaped(short)}, ${String(Array.from(short).length)} characters`;

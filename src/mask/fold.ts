@@ -46,9 +46,12 @@ function droppedInFold(char: string): boolean {
 }
 
 // How a text is folded: `exact` as it is spaced and cased (a field's value, `exactKey`); `loose` whatever its case and
-// spacing (a remembered value, `looseKey`); `marked` as `loose`, its accents and points kept (a remembered value whose
-// letters without them are fewer than `REPEAT_FLOOR`).
-type Fold = "exact" | "loose" | "marked";
+// spacing (a remembered value, `looseKey`); `exactMarked` and `marked` as those, their accents and points kept (a value
+// whose letters without them are fewer than `REPEAT_FLOOR`).
+type Fold = "exact" | "exactMarked" | "loose" | "marked";
+
+const KEEPS_MARKS: ReadonlySet<Fold> = new Set(["exactMarked", "marked"]);
+const AS_SPACED: ReadonlySet<Fold> = new Set(["exact", "exactMarked"]);
 
 // A dash, as a page may write a hyphen the tester typed: a hyphen, a non-breaking one, an en or em dash, a minus sign.
 const DASH = /^[\p{Pd}−]$/u;
@@ -84,6 +87,7 @@ function caseFolded(char: string): string {
 // Each character's fold, as it is worked out once per page: `normalize` on a whole long text is slower.
 const foldedChars: Record<Fold, Map<string, string>> = {
   exact: new Map(),
+  exactMarked: new Map(),
   loose: new Map(),
   marked: new Map(),
 };
@@ -92,11 +96,11 @@ function foldedChar(char: string, how: Fold): string {
   let fold = foldedChars[how].get(char);
   if (fold === undefined) {
     const parts = Array.from(char.normalize("NFKD"));
-    const cased =
-      how === "exact" ? parts : Array.from(caseFolded(parts.join("")).normalize("NFKD"));
+    const spaced = AS_SPACED.has(how);
+    const cased = spaced ? parts : Array.from(caseFolded(parts.join("")).normalize("NFKD"));
     fold = cased
-      .filter((one) => !(how === "marked" ? INVISIBLE.test(one) : droppedInFold(one)))
-      .map((one) => (how !== "exact" && DASH.test(one) ? "-" : one))
+      .filter((one) => !(KEEPS_MARKS.has(how) ? INVISIBLE.test(one) : droppedInFold(one)))
+      .map((one) => (!spaced && DASH.test(one) ? "-" : one))
       .join("");
     foldedChars[how].set(char, fold);
   }
@@ -128,7 +132,7 @@ function charsFolded(text: string, how: Fold): Mapped {
   let last = 0;
   const kept = (from: number, to: number): void => {
     const part = text.slice(from, to);
-    parts.push(how === "exact" ? part : part.toLowerCase());
+    parts.push(AS_SPACED.has(how) ? part : part.toLowerCase());
     for (let index = from; index < to; index += 1) {
       starts.push(index);
       ends.push(index + 1);
@@ -222,17 +226,17 @@ function evenlySpaced(fold: Mapped): Mapped {
 }
 
 function foldedAs(text: string, how: Fold): Folded {
-  if (how === "exact" && ASCII_ONLY.test(text)) {
+  if (AS_SPACED.has(how) && ASCII_ONLY.test(text)) {
     return { text, starts: null, ends: null };
   }
-  if (how !== "exact" && ASCII_ONLY.test(text) && !UNEVEN_SPACING.test(text)) {
+  if (!AS_SPACED.has(how) && ASCII_ONLY.test(text) && !UNEVEN_SPACING.test(text)) {
     return { text: text.toLowerCase(), starts: null, ends: null };
   }
   let fold = charsFolded(text, how);
   if (!ASCII_ONLY.test(text)) {
     fold = inCanonicalOrder(fold);
   }
-  return how === "exact" ? fold : evenlySpaced(fold);
+  return AS_SPACED.has(how) ? fold : evenlySpaced(fold);
 }
 
 /** `text` folded as values are compared (`droppedInFold`), with the way back to it. */
@@ -253,9 +257,13 @@ export function marked(text: string): Folded {
   return foldedAs(text, "marked");
 }
 
-/** `value` as it is looked for where the page shows it as it is spaced and cased (`folded`). */
+/**
+ * `value` as it is looked for where the page shows it as it is spaced and cased (`folded`); with its accents and points
+ * when its letters without them are fewer than `REPEAT_FLOOR` (as `looseKey`).
+ */
 export function exactKey(value: string): string {
-  return folded(value).text;
+  const key = folded(value).text;
+  return Array.from(key.trim()).length >= REPEAT_FLOOR ? key : foldedAs(value, "exactMarked").text;
 }
 
 /**
@@ -339,6 +347,31 @@ export function rangesOf(fold: Folded, sought: Iterable<string>): Array<readonly
   return merged(found);
 }
 
+/** Where `text` shows each of a list of keys, as sorted ranges of `text`, folded by whether the key holds a mark. */
+function rangesBy(
+  text: string,
+  plainFold: Fold,
+  markedFold: Fold,
+): (sought: Iterable<string>) => Array<readonly [number, number]> {
+  let plain: Folded | null = null;
+  let withMarks: Folded | null = null;
+  return (sought) => {
+    const keys = [...sought];
+    const found: Array<readonly [number, number]> = [];
+    const unmarked = keys.filter((key) => !isMarkedKey(key));
+    const accented = keys.filter((key) => isMarkedKey(key));
+    if (unmarked.length > 0) {
+      plain ??= foldedAs(text, plainFold);
+      foundIn(plain, unmarked, found);
+    }
+    if (accented.length > 0) {
+      withMarks ??= foldedAs(text, markedFold);
+      foundIn(withMarks, accented, found);
+    }
+    return merged(found);
+  };
+}
+
 /**
  * Where `text` shows each of a list of remembered values (`looseKey`), as sorted ranges of `text`: a key with its accents
  * looked for in the text `marked`, any other `loosened`. Each fold of `text` is worked out once, for every list.
@@ -346,21 +379,12 @@ export function rangesOf(fold: Folded, sought: Iterable<string>): Array<readonly
 export function looseRangesOf(
   text: string,
 ): (sought: Iterable<string>) => Array<readonly [number, number]> {
-  let loose: Folded | null = null;
-  let withMarks: Folded | null = null;
-  return (sought) => {
-    const keys = [...sought];
-    const found: Array<readonly [number, number]> = [];
-    const plain = keys.filter((key) => !isMarkedKey(key));
-    const accented = keys.filter((key) => isMarkedKey(key));
-    if (plain.length > 0) {
-      loose ??= loosened(text);
-      foundIn(loose, plain, found);
-    }
-    if (accented.length > 0) {
-      withMarks ??= marked(text);
-      foundIn(withMarks, accented, found);
-    }
-    return merged(found);
-  };
+  return rangesBy(text, "loose", "marked");
+}
+
+/** Where `text` shows each of a list of field values (`exactKey`), as `looseRangesOf` does, as it is spaced and cased. */
+export function exactRangesOf(
+  text: string,
+): (sought: Iterable<string>) => Array<readonly [number, number]> {
+  return rangesBy(text, "exact", "exactMarked");
 }

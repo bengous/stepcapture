@@ -32,7 +32,7 @@ export const mutations: readonly Mutation[] = [
   {
     name: "a remembered value compared in its own case, ASCII letters",
     file: "src/mask/fold.ts",
-    from: 'parts.push(how === "exact" ? part : part.toLowerCase());',
+    from: "parts.push(AS_SPACED.has(how) ? part : part.toLowerCase());",
     to: "parts.push(part);",
     checks: [PROPERTIES, UNITS],
   },
@@ -67,7 +67,7 @@ export const mutations: readonly Mutation[] = [
   {
     name: "a dash other than the hyphen kept as it is (#72)",
     file: "src/mask/fold.ts",
-    from: '.map((one) => (how !== "exact" && DASH.test(one) ? "-" : one))',
+    from: '.map((one) => (!spaced && DASH.test(one) ? "-" : one))',
     to: ".map((one) => one)",
     checks: [PROPERTIES, UNITS],
   },
@@ -93,10 +93,17 @@ export const mutations: readonly Mutation[] = [
     checks: [PROPERTIES, UNITS],
   },
   {
+    name: "a field's value under the floor without its marks looked for as those letters in the screenshots (#66)",
+    file: "src/mask/fold.ts",
+    from: 'return Array.from(key.trim()).length >= REPEAT_FLOOR ? key : foldedAs(value, "exactMarked").text;',
+    to: "return key;",
+    checks: [PROPERTIES, UNITS],
+  },
+  {
     name: "a key with its marks looked for in the text without them",
     file: "src/mask/fold.ts",
-    from: "withMarks ??= marked(text);",
-    to: "withMarks ??= loosened(text);",
+    from: "withMarks ??= foldedAs(text, markedFold);",
+    to: "withMarks ??= foldedAs(text, plainFold);",
     checks: [PROPERTIES, UNITS],
   },
   {
