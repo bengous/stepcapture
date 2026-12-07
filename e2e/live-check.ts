@@ -278,7 +278,6 @@ try {
   console.log(`Form page once recording: ${await whereThePageIs()}`);
 
   await clickOn(corner, page.getByLabel("Nom"));
-  console.log(`Form page after the click on Nom: ${await whereThePageIs()}`);
   await type("Dupont");
   await clickOn(corner, page.getByLabel("Canton"));
   await seat.press("Down");
