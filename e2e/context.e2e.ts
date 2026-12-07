@@ -118,6 +118,9 @@ const SHADOW_EXPECTED: readonly (readonly [string, readonly unknown[]])[] = [
   ["click an icon drawn in SVG, outside any structure", []],
   ["click a chart's bar", []],
   ["click a chip's ×", []],
+  ["click a star of a small rating", []],
+  ["click an icon alone in a wide block", []],
+  ["click a stroke of an icon whose strokes meet", []],
 ];
 
 /** What each step's `context` must be, by the order of the steps. */
@@ -496,6 +499,18 @@ try {
   // A chart's bar and a chip's ×: parts of a drawing whose container holds more than the part clicked.
   await app.locator("#chart rect").nth(1).click();
   await app.locator(".chip path").click();
+  // A star of a rating drawn as one small SVG, an icon at the start of a block much wider than it, a bin's lid.
+  await app.locator("#rating path").nth(3).click();
+  await app.locator("#wide path").click();
+  // The lid is a line, whose box has no height: the click is aimed at its stroke, which the pointer then hits.
+  await app.evaluate(() => {
+    document.querySelector("#bin")?.addEventListener("click", (event) => {
+      document.body.dataset["binHit"] = String(
+        event.target === document.querySelector("#bin path"),
+      );
+    });
+  });
+  await app.locator("#bin svg").click({ position: { x: 12, y: 6 } });
   const shadowSteps = (await settled())?.steps ?? [];
   checkContexts(shadowSteps, SHADOW_EXPECTED);
   const headings = shadowSteps.slice(1, 4).map((step) => step.target?.description.heading);
@@ -537,6 +552,39 @@ try {
       shadowSteps[6]?.target?.description.tag === "path" &&
       found.join(",") === "bar 2,chip ×",
     `${JSON.stringify(shadowSteps.slice(5, 7).map((step) => step.target?.description.tag))} ${found.join(",")}`,
+  );
+  // A replay clicks the centre of what the first XPath finds: the rating's centre is its third star, the block's centre
+  // is blank. Each must find the part clicked.
+  const reached = await app.evaluate(
+    (xpaths) =>
+      xpaths.map((xpath) => {
+        const hit = document.evaluate(
+          xpath,
+          document,
+          null,
+          XPathResult.FIRST_ORDERED_NODE_TYPE,
+          null,
+        ).singleNodeValue;
+        return hit === document.querySelectorAll("#rating path")[3]
+          ? "star 4"
+          : hit === document.querySelector("#wide path")
+            ? "wide icon"
+            : String(hit?.nodeName);
+      }),
+    shadowSteps.slice(7, 9).map((step) => step.target?.xpaths[0]?.xpath ?? ""),
+  );
+  check(
+    "a click on a star of a small rating, or on an icon alone in a wide block, stays on the part clicked",
+    reached.join(",") === "star 4,wide icon",
+    `${JSON.stringify(shadowSteps.slice(7, 9).map((step) => step.target?.xpaths[0]))} ${reached.join(",")}`,
+  );
+  const bin = shadowSteps[9]?.target;
+  check(
+    "a click on a stroke of an icon whose strokes meet is the click on the element around the icon",
+    (await app.evaluate(() => document.body.dataset["binHit"])) === "true" &&
+      bin?.description.tag === "span" &&
+      bin.xpaths[0]?.xpath === "//span[@id='bin']",
+    JSON.stringify(bin?.description) + JSON.stringify(bin?.xpaths[0]),
   );
 } finally {
   await context.close();

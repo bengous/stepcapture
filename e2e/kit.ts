@@ -106,12 +106,16 @@ const CONTROLS = `<!doctype html><html lang="fr"><head><title>Contrôles</title>
 
 // A web component whose open shadow root holds a list and a popup listbox with its trigger, inside a dialog of the page,
 // under a heading of the page, another heading after it; an icon drawn in SVG in an element with no role, a chart
-// drawn in SVG, and a chip whose × is an SVG icon beside its label.
+// drawn in SVG, a chip whose × is an SVG icon beside its label, a small rating whose stars are the parts of one SVG, an
+// icon alone at the start of a wide block, and an icon whose strokes meet.
 const SHADOW = `<!doctype html><html lang="fr"><head><title>Réglages</title>${STYLE}</head><body>
 <main><div class="card" role="dialog" aria-label="Réglages"><h2>Préférences</h2><app-preferences></app-preferences></div>
 <div class="card"><h2>Historique</h2><span id="edit-record-2" title="Modifier"><svg viewBox="0 0 10 10" width="24" height="24"><path d="M0 0h10v10H0z"></path></svg></span>
 <div id="chart"><svg width="300" height="120"><rect x="20" y="20" width="60" height="100" fill="#4a7"></rect><rect x="120" y="50" width="60" height="70" fill="#47a"></rect></svg></div>
-<span class="chip">Lausanne <svg viewBox="0 0 10 10" width="12" height="12"><path d="M0 0L10 10M10 0L0 10" stroke="#000"></path></svg></span></div></main>
+<span class="chip">Lausanne <svg viewBox="0 0 10 10" width="12" height="12"><path d="M0 0L10 10M10 0L0 10" stroke="#000"></path></svg></span>
+<span id="rating"><svg viewBox="0 0 60 12" width="60" height="12"><path d="M0 0h10v12H0z"></path><path d="M12 0h10v12H12z"></path><path d="M24 0h10v12H24z"></path><path d="M36 0h10v12H36z"></path><path d="M48 0h10v12H48z"></path></svg></span>
+<div id="wide"><svg class="del" viewBox="0 0 10 10" width="20" height="20" onclick="this.dataset.done = '1'"><path d="M0 0h10v10H0z"></path></svg></div>
+<span id="bin" title="Supprimer"><svg viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="#000" stroke-width="2"><path d="M3 6h18"></path><path d="M5 6v14h14V6"></path><path d="M10 11v6M14 11v6"></path></svg></span></div></main>
 <script>
 customElements.define('app-preferences', class extends HTMLElement {
   connectedCallback() {
