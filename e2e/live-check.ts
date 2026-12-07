@@ -11,6 +11,7 @@ import type { Locator } from "playwright";
 import { z } from "zod";
 
 import {
+  browserVersion,
   definedEnv,
   exportMismatch,
   launch,
@@ -65,6 +66,7 @@ const sleep = (ms: number): Promise<void> => Bun.sleep(ms);
 
 const seat = await seatFor(option("--seat"));
 console.log(`Seat: ${seat.name}`);
+console.log(`Browser: ${await browserVersion()}`);
 const { shortcut, type, move, click } = seat;
 const stopRecording = recordTo === null ? null : await seat.record(recordTo);
 const { server, origin } = startApp();
@@ -113,8 +115,28 @@ async function whereThePageIs(): Promise<string> {
       return `${where}, ${String(document.querySelectorAll("label").length)} labels, ${String(open)} select open, ready ${document.readyState}`;
     })
     .catch((error: unknown) => `unreadable (${String(error)})`);
-  const frames = page.frames().map((frame) => frame.url() || "(no address)");
-  return `page ${page.url()}, focus ${focus}, frames ${frames.join(" ")}`;
+  const frames = await Promise.all(
+    page.frames().map(async (frame) => {
+      const element = await frame.frameElement().catch(() => null);
+      const markup =
+        element === null
+          ? "top"
+          : await element
+              .evaluate(
+                (node) =>
+                  `${(node as Element).outerHTML.slice(0, 300)} in <${node.parentElement?.tagName ?? "?"}>`,
+              )
+              .catch((error: unknown) => `unreadable (${String(error)})`);
+      return `\n  ${frame.url() || "(no address)"} name "${frame.name()}" ${markup}`;
+    }),
+  );
+  const shown = await page
+    .evaluate(
+      () =>
+        `lang ${navigator.language}, html class "${document.documentElement.className}", labels ${[...document.querySelectorAll("label")].map((label) => JSON.stringify(label.textContent)).join(" ")}`,
+    )
+    .catch((error: unknown) => `unreadable (${String(error)})`);
+  return `page ${page.url()}, focus ${focus}, ${shown}, frames${frames.join("")}`;
 }
 
 async function clickOn(corner: Point, locator: Locator): Promise<void> {
@@ -191,6 +213,8 @@ try {
   check("Enter in the popup starts the recording", started !== "", started);
   await seat.press("Escape");
   await sleep(1200);
+  // Printed in every run, not only on a failure: a frame the page does not create has been seen on it (issue #27).
+  console.log(`Form page once recording: ${await whereThePageIs()}`);
 
   await clickOn(corner, page.getByLabel("Nom"));
   await type("Dupont");

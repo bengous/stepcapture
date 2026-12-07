@@ -631,6 +631,16 @@ async function evaluateAt(socketUrl: string, expression: string): Promise<unknow
   return reply.result?.result?.value;
 }
 
+/** The browser the checks run on, as a report names it: its version and the binary that holds it. */
+export async function browserVersion(): Promise<string> {
+  const browser = await chromium.launch({ channel: "chromium", headless: true });
+  try {
+    return `Chromium ${browser.version()} at ${chromium.executablePath()}`;
+  } finally {
+    await browser.close();
+  }
+}
+
 export interface LaunchOptions {
   readonly headless: boolean;
   readonly slowMo?: number;

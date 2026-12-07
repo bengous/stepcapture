@@ -10,6 +10,8 @@
 import { cpus } from "node:os";
 import { basename, join } from "node:path";
 
+import { browserVersion } from "../e2e/kit.ts";
+
 const ROOT = join(import.meta.dir, "..");
 
 /** Files that take an argument naming a part of what they check, run as one process per part. */
@@ -155,6 +157,7 @@ async function main(): Promise<number> {
       return 1;
     }
   }
+  console.log(`Browser: ${await browserVersion()}`);
   console.log(
     `e2e: ${runs.map(({ label }) => label).join(", ")}; ${String(options.jobs)} at a time`,
   );
