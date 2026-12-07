@@ -65,16 +65,16 @@ jobs:
       - run: bunx playwright install --with-deps --no-shell chromium
       - run: bun run test:e2e
 
-  # Not blocking: on this runner native clicks stop reaching the page in most runs (issue #37). Read its output.
+  # Not blocking: a merge waits on the two jobs above only. Read its output; what it prints: `.claude/rules/tests.md`.
   live:
-    name: "shortcuts with native keys, virtual X screen (not blocking, issue 37)"
+    name: "shortcuts with native keys, virtual X screen (not blocking)"
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     continue-on-error: true
     strategy:
       fail-fast: false
       matrix:
-        attempt: [1, 2, 3, 4, 5, 6]
+        attempt: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12]
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
