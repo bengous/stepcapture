@@ -233,7 +233,7 @@ const EXPECTED: readonly (readonly [string, readonly unknown[]])[] = [
   ],
 ];
 // The options chosen below, masked as a native select's chosen option is, wherever the page shows them again.
-const CHOSEN = ["Lausanne", "Vaud", "En attente", "Lecteur", "Haute"];
+const CHOSEN = ["Lausanne", "Valais", "En attente", "Lecteur", "Haute"];
 
 function checkContexts(
   steps: Session["steps"],
@@ -304,7 +304,7 @@ try {
   await app.getByLabel("Demandeur").fill("Martin");
   await app.getByLabel("Urgent").check();
   await app.locator("#mat-select-0").click();
-  await app.getByRole("option", { name: "Vaud" }).click();
+  await app.getByRole("option", { name: "Valais" }).click();
   await app.getByLabel("Pièce d'identité").check();
   await app.getByRole("button", { name: "Créer" }).click();
   await app.getByText("Dossier créé").waitFor();

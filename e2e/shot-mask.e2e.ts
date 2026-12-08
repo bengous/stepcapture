@@ -209,7 +209,7 @@ async function record(maskValues: boolean, zoom: number): Promise<void> {
 
   await app.locator("#nom").fill(VALUES.nom);
   await app.locator("#note").fill(VALUES.note);
-  await app.locator("#canton").selectOption("Vaud");
+  await app.locator("#canton").selectOption("Valais");
   await app.locator("#remark").click();
   await app.keyboard.type(VALUES.remark);
   await app.locator("#pw").fill(VALUES.pw);

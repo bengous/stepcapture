@@ -1,6 +1,6 @@
 # Stepcapture: a manual browser test recorded for agents
 
-A Chrome, Edge and Brave extension: what it records, the export format and the permissions are in `README.md` and the pages under `docs/` it links to. Built for the SCS mission (État de Vaud), whose testers run Windows with no Node or Bun and whose IT decides what the browser may load; the README is the document that IT reads.
+A Chrome, Edge and Brave extension: what it records, the export format and the permissions are in `README.md` and the pages under `docs/` it links to. Whoever installs it loads the built folder as is, on Windows as elsewhere, with no Node or Bun, and may read the README and that folder before letting the browser load it.
 
 `src/` has one folder per subject, each with its unit tests; its root holds only what every context imports: the manifest, the command names, the requests (`messages.ts`, `ask.ts`) and `zod.ts`.
 
@@ -39,11 +39,11 @@ The `verify-stepcapture` skill (`.agents/skills/`, linked from `.claude/skills/`
 
 ## What every change keeps
 
-- `bun run build` writes `dist/`, the unpacked folder a browser loads and the one handed to testers. Source is `src/`; `dist/` is never edited. The build output stays readable, never minified: the client's IT may read what it loads.
-- The runtime sends nothing over the network. The README promises it to the client's IT and `connect-src 'none'` enforces it for the popup and the service worker only; the content script runs under the page's policy, so that promise rests on its code. The build refuses an output that holds a network call (`FORBIDDEN` in `scripts/build.ts`): a runtime dependency must pass it.
+- `bun run build` writes `dist/`, the unpacked folder a browser loads and the one handed to testers. Source is `src/`; `dist/` is never edited. The build output stays readable, never minified: whoever installs it may read what it loads.
+- The runtime sends nothing over the network. The README promises it to whoever installs the extension, and `connect-src 'none'` enforces it for the popup and the service worker only; the content script runs under the page's policy, so that promise rests on its code. The build refuses an output that holds a network call (`FORBIDDEN` in `scripts/build.ts`): a runtime dependency must pass it.
 - The MV3 CSP forbids `eval` and `new Function`. zod, the one runtime dependency, runs `jitless` (`src/zod.ts`, which every schema imports `z` from); the proof is the end-to-end check that the service worker logs no CSP refusal.
 - zod stays out of the content script, which runs in every frame of every page: no module it imports reaches `src/zod.ts`, it takes only types from the schema modules (`import type`) and asks through `src/ask.ts`, and the service worker alone parses (`RequestSchema`, `SessionSchema`).
-- What the tester asks to mask does not come out, in the export, the popup or an element card. The README's "What stays visible" and "Limits", and `docs/masking.md`, say what is masked and what stays visible, for the client's IT: they change with the code. How it is done is in `masking.md` and `screenshot-covers.md`.
+- What the tester asks to mask does not come out, in the export, the popup or an element card. The README's "What stays visible" and "Limits", and `docs/masking.md`, say what is masked and what stays visible, for whoever installs the extension: they change with the code. How it is done is in `masking.md` and `screenshot-covers.md`.
 - A change to what `dist/` holds adds a fragment under `release-notes.d/` for testers, and leaves `VERSION` in `src/manifest.ts` to the release, which merging to `main` publishes (`release.md`).
 - `src/manifest.ts` is the manifest. Its `key` fixes the ID `dfbdjffmipjbpnkljiabijmhmclgmdjn`, on which the user's toolbar pin and shortcuts depend.
 
