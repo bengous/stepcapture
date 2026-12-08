@@ -2,7 +2,9 @@
 # What each job proves, and what it leaves to a person: `.claude/rules/tests.md`.
 # Then the release: a pull request that changes the build adds a fragment under release-notes.d/, a push to main that
 # holds fragments publishes a release, a manual run shows what it would publish. How: `.claude/rules/release.md`.
-# Nothing needs a secret: the release writes with the run's GITHUB_TOKEN.
+# One secret, the release's alone: RELEASE_DEPLOY_KEY, the private half of a deploy key with write access, the one
+# actor main's ruleset lets push past it. The release pushes its commit to main with it, and the rest with the run's
+# GITHUB_TOKEN.
 name: check
 
 on:
@@ -171,6 +173,9 @@ jobs:
       GIT_AUTHOR_EMAIL: 41898282+github-actions[bot]@users.noreply.github.com
       GIT_COMMITTER_NAME: github-actions[bot]
       GIT_COMMITTER_EMAIL: 41898282+github-actions[bot]@users.noreply.github.com
+      # git runs it through a shell, which expands RUNNER_TEMP. The key and the host list are written by the push step.
+      GIT_SSH_COMMAND: ssh -i "$RUNNER_TEMP/deploy-key" -o IdentitiesOnly=yes -o StrictHostKeyChecking=yes -o UserKnownHostsFile="$RUNNER_TEMP/known_hosts"
+      GITHUB_HOST_KEY: ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIOMqqnkVzrm0SdG6UOoqKLsabgH5C9okWi0dh2l9GKJl
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -178,7 +183,8 @@ jobs:
           fetch-tags: true
           persist-credentials: false
       # The run of main's last merge releases, from main's head: past this run's commit, main may hold only the bot's
-      # commits (a release, the revert of a failed one), which start no run of their own. Only fragments are released.
+      # commits (a release, the revert of a failed one). A release commit starts a run of its own, which finds no
+      # fragment; a revert starts none. Only fragments are released.
       - id: pending
         shell: bash
         run: |
@@ -196,6 +202,16 @@ jobs:
           else
             echo "::notice::No fragment under release-notes.d/: nothing to release."
           fi
+      # main's ruleset refuses a push that does not come through a pull request, except with a deploy key: without the
+      # key, stop before anything is drafted.
+      - if: steps.pending.outputs.release == 'true'
+        env:
+          RELEASE_DEPLOY_KEY: ${{ secrets.RELEASE_DEPLOY_KEY }}
+        run: |
+          test -n "$RELEASE_DEPLOY_KEY" || {
+            echo "::error::No RELEASE_DEPLOY_KEY secret: main's ruleset would refuse the release commit."
+            exit 1
+          }
       - if: steps.pending.outputs.release == 'true'
         uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
         with:
@@ -220,13 +236,17 @@ jobs:
           echo "id=$id" >> "$GITHUB_OUTPUT"
           gh api -X POST "https://uploads.github.com/repos/$GITHUB_REPOSITORY/releases/$id/assets?name=$(basename "$ZIP")" \
             -H "Content-Type: application/zip" --input "$ZIP" --jq .name
-      # The release commit sets VERSION and removes the fragments; main must not have moved (no force).
+      # The release commit sets VERSION and removes the fragments; main must not have moved (no force). It goes over SSH
+      # with the deploy key, written to disk only from here on, and github.com's host key as GitHub publishes it.
       - id: push
         if: steps.pending.outputs.release == 'true'
         env:
-          GH_TOKEN: ${{ github.token }}
+          RELEASE_DEPLOY_KEY: ${{ secrets.RELEASE_DEPLOY_KEY }}
           COMMIT: ${{ steps.prepare.outputs.commit }}
-        run: git push "https://x-access-token:${GH_TOKEN}@github.com/${GITHUB_REPOSITORY}.git" "$COMMIT:refs/heads/main"
+        run: |
+          (umask 077 && printf '%s\n' "$RELEASE_DEPLOY_KEY" | tr -d '\r' > "$RUNNER_TEMP/deploy-key")
+          echo "github.com $GITHUB_HOST_KEY" > "$RUNNER_TEMP/known_hosts"
+          git push "git@github.com:${GITHUB_REPOSITORY}.git" "$COMMIT:refs/heads/main"
       - id: publish
         if: steps.pending.outputs.release == 'true'
         env:
@@ -258,5 +278,6 @@ jobs:
             git fetch --quiet origin main
             git checkout --quiet --detach FETCH_HEAD
             git revert --no-edit "$COMMIT"
-            git push "https://x-access-token:${GH_TOKEN}@github.com/${GITHUB_REPOSITORY}.git" HEAD:refs/heads/main
+            git commit --quiet --amend --message "$(git log -1 --format=%B)" --message "[skip ci]"
+            git push "git@github.com:${GITHUB_REPOSITORY}.git" HEAD:refs/heads/main
           fi
