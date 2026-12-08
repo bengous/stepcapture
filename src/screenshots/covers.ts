@@ -1,7 +1,10 @@
 // What a screenshot covers, from where the frames of the tab said they show values as it was captured: pure, for the
 // unit tests. A frame of another origin measures itself, in its own viewport; its parent knows only the box of its
 // frame element. A report is placed in the box whose size is its viewport's: in each such box when several match,
-// and, when none does, every box of another origin is covered whole. A box no report matches is covered whole.
+// and, when none does, every box of another origin is covered whole. A box no report matches is covered whole. A box
+// drawn otherwise than its frame's document is laid out (`transformed`: scaled, turned, mirrored) is matched to no
+// report, whose fields would be placed unturned: it is covered whole with the mask option, and without it when any
+// frame of another origin shows a password.
 
 import type { FieldsReport, Rect } from "../messages.ts";
 
@@ -58,7 +61,11 @@ interface Placed {
   /** Where each report placed sits in the top frame's viewport: in several places when frame boxes alike match it. */
   readonly placements: ReadonlyMap<FieldsReport, readonly Placement[]>;
   /** Each visible frame box of another origin, in the top frame's viewport, and whether a report was placed in it. */
-  readonly boxes: readonly { readonly clip: Rect; readonly matched: boolean }[];
+  readonly boxes: readonly {
+    readonly clip: Rect;
+    readonly matched: boolean;
+    readonly transformed: boolean;
+  }[];
   /** The reports that match a frame box, visible or not. */
   readonly fitted: ReadonlySet<FieldsReport>;
 }
@@ -66,7 +73,8 @@ interface Placed {
 /** Places each report of another origin in the frame boxes that match it, from the top frame down. */
 function place(top: FieldsReport, others: readonly FieldsReport[]): Placed {
   const placements = new Map<FieldsReport, Placement[]>([[top, []]]);
-  const boxes: { readonly clip: Rect; readonly matched: boolean }[] = [];
+  const boxes: { readonly clip: Rect; readonly matched: boolean; readonly transformed: boolean }[] =
+    [];
   const fitted = new Set<FieldsReport>();
   const viewport: Rect = { left: 0, top: 0, ...top.viewport };
   const queue = [{ report: top, at: { x: 0, y: 0, clip: viewport }, depth: 0 }];
@@ -74,7 +82,10 @@ function place(top: FieldsReport, others: readonly FieldsReport[]): Placed {
     const { report: owner, at, depth } = next;
     placements.get(owner)?.push(at);
     for (const frame of owner.frames) {
-      const inside = others.filter((report) => report !== top && fits(report, frame.box));
+      const transformed = frame.transformed === true;
+      const inside = transformed
+        ? []
+        : others.filter((report) => report !== top && fits(report, frame.box));
       for (const report of inside) {
         fitted.add(report);
       }
@@ -90,7 +101,7 @@ function place(top: FieldsReport, others: readonly FieldsReport[]): Placed {
       }
       // Past the limits a box is not followed, and is covered whole as one no report matches.
       const followed = depth + 1 < MAX_DEPTH && boxes.length < MAX_BOXES ? inside : [];
-      boxes.push({ clip: visible, matched: followed.length > 0 });
+      boxes.push({ clip: visible, matched: followed.length > 0, transformed });
       for (const report of followed) {
         placements.set(report, placements.get(report) ?? []);
         queue.push({
@@ -131,8 +142,10 @@ function coversAt(measured: Measured, maskValues: boolean): Rect[] | null {
       report.viewport.height > 0 &&
       report.fields.some(covered),
   );
-  for (const { clip, matched } of boxes) {
-    if (unplaced || (maskValues && !matched)) {
+  // A box drawn turned or scaled is matched to no report, of which any may be drawn there.
+  const anyShown = others.some((report) => report.fields.some(covered));
+  for (const { clip, matched, transformed } of boxes) {
+    if (unplaced || (maskValues && !matched) || (transformed && anyShown)) {
       rects.push(clip);
     }
   }

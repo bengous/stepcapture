@@ -6,8 +6,9 @@
 // the popup, the zip read from disk, and the screenshots of the two last clicks read where each field sits. Without
 // the mask the values show, but for the password shown in clear, which is covered either way. Then, on `/masked-drawn`,
 // frames drawn at another size than their document (CSS `zoom`, a transform, another origin), a scaled frame scrolled
-// out of its list right before a capture, and a frame inside a scaled one whose value the top page repeats.
-// Usage: bun e2e/shot-mask.e2e.ts [page|drawn] (after bun run build). `STEPCAPTURE_SHOTS=<folder>` keeps the screenshots read.
+// out of its list right before a capture, and a frame inside a scaled one whose value the top page repeats. Then, on
+// `/masked-turned`, frames mirrored or turned half a turn without changing their drawn size, and one only moved.
+// Usage: bun e2e/shot-mask.e2e.ts [page|drawn|turned] (after bun run build). `STEPCAPTURE_SHOTS=<folder>` keeps the screenshots read.
 import { mkdir, rm, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 
@@ -44,10 +45,11 @@ const ExportedSteps = z.object({
   ),
 });
 
-// A part alone, as `scripts/e2e.ts` runs this file: `page` (the `/masked` page) or `drawn` (`/masked-drawn`).
+// A part alone, as `scripts/e2e.ts` runs this file: `page` (the `/masked` page), `drawn` (`/masked-drawn`) or
+// `turned` (`/masked-turned`).
 const part = process.argv[2];
-if (part !== undefined && part !== "page" && part !== "drawn") {
-  throw new Error(`Unknown part ${part}: page or drawn.`);
+if (part !== undefined && part !== "page" && part !== "drawn" && part !== "turned") {
+  throw new Error(`Unknown part ${part}: page, drawn or turned.`);
 }
 const { server, origin } = startApp();
 const { context, worker, port, profile } = await launch({
@@ -524,6 +526,155 @@ async function recordDrawn(maskValues: boolean): Promise<void> {
   await app.close();
 }
 
+const TURNED_VALUES = {
+  mirrored: ["Code-Miroir-3101", "Puce-Miroir-3102"],
+  turned: ["Code-Demi-3201", "Puce-Demi-3202"],
+  "turned-other": ["Code-Renverse-3301", "Puce-Renverse-3302"],
+  shadowed: ["Code-Ombre-3501", "Puce-Ombre-3502"],
+  moved: ["Code-Deplace-3401", "Puce-Deplace-3402"],
+} as const;
+
+/**
+ * Where `inner`, in the frame `frame`, is drawn in the page when a transform mirrors the frame across (`flipX`) or
+ * turns it half a turn (`flipX` and `flipY`) without changing its size: its place in the unturned frame, read from the
+ * other side of the frame's drawn box.
+ */
+async function turnedBox(
+  app: Page,
+  frame: string,
+  inner: string,
+  flipX: boolean,
+  flipY: boolean,
+): Promise<Box | null> {
+  const outer = await app.locator(frame).evaluate((element) => {
+    const rect = element.getBoundingClientRect();
+    return {
+      x: rect.left,
+      y: rect.top,
+      width: rect.width,
+      height: rect.height,
+      left: element.clientLeft,
+      top: element.clientTop,
+    };
+  });
+  const box = await app
+    .frameLocator(frame)
+    .locator(inner)
+    .evaluate((element) => {
+      const { x, y, width, height } = element.getBoundingClientRect();
+      return { x, y, width, height };
+    });
+  const left = outer.left + box.x;
+  const top = outer.top + box.y;
+  return {
+    x: flipX ? outer.x + outer.width - left - box.width : outer.x + left,
+    y: flipY ? outer.y + outer.height - top - box.height : outer.y + top,
+    width: box.width,
+    height: box.height,
+  };
+}
+
+/**
+ * Frames a transform mirrors or turns half a turn without changing their drawn size, on the kit's `/masked-turned`
+ * page (#95), one of them in a shadow root: with the mask option each is covered whole, of the same origin or of
+ * another; without it, each value
+ * shows where the turned frame draws it. A frame only moved by a translation keeps its fields placed one by one: its
+ * labels stay readable.
+ */
+async function recordTurned(maskValues: boolean): Promise<void> {
+  const how = `frames turned or mirrored, ${maskValues ? "masked" : "not masked"}`;
+  const app = await context.newPage();
+  await app.goto(`${origin}/masked-turned`);
+  await app.frameLocator("#turned-other").locator("#code").waitFor();
+  await app.bringToFront();
+  await popup.open();
+  await popup.run(`document.querySelector('#mask').checked = ${String(maskValues)}, 1`);
+  await popup.start(`Cadres ${how}`);
+  await popup.waitText("#summary", (text) => text.startsWith("Enregistre ·"));
+  await settled();
+  for (const [frame, [code, tag]] of Object.entries(TURNED_VALUES)) {
+    await app.frameLocator(`#${frame}`).locator("#code").focus();
+    await app.keyboard.type(code);
+    await app.frameLocator(`#${frame}`).locator("#tag").focus();
+    await app.keyboard.type(tag);
+    await app.keyboard.press("Enter");
+  }
+  await settled();
+  await app.evaluate(() => {
+    scrollTo(0, 0);
+  });
+  const turns = {
+    mirrored: [true, false],
+    turned: [true, true],
+    "turned-other": [true, true],
+    shadowed: [false, true],
+  } as const;
+  const values: Record<string, Box | null> = {};
+  const wholes: Record<string, Box | null> = {};
+  for (const [frame, [flipX, flipY]] of Object.entries(turns)) {
+    values[`${frame} code`] = await turnedBox(app, `#${frame}`, "#code", flipX, flipY);
+    values[`${frame} chip`] = await turnedBox(app, `#${frame}`, "#tags .chip", flipX, flipY);
+    wholes[frame] = await app.locator(`#${frame}`).evaluate((element) => {
+      const { x, y, width, height } = element.getBoundingClientRect();
+      return { x, y, width, height };
+    });
+  }
+  const moved = {
+    code: await turnedBox(app, "#moved", "#code", false, false),
+    chip: await turnedBox(app, "#moved", "#tags .chip", false, false),
+    label: await turnedBox(app, "#moved", "label[for=code]", false, false),
+  };
+  await app.locator("#done").click();
+  await settled();
+
+  await popup.open();
+  await popup.click("#stop");
+  await popup.waitText("#summary", (text) => text.startsWith("Terminé ·"));
+  const before = (await lastDownload())?.id;
+  await popup.click("#export");
+  const zipPath = await exported(before);
+  const steps = ExportedSteps.parse(JSON.parse((await readExport(zipPath)).json)).steps;
+  const done = await shotData(
+    zipPath,
+    steps.find((step) => step.kind === "click" && step.target?.description.name === "Terminer")
+      ?.shot,
+  );
+  const kept = process.env["STEPCAPTURE_SHOTS"];
+  if (kept !== undefined && kept !== "" && done !== null) {
+    await mkdir(kept, { recursive: true });
+    await writeFile(
+      join(kept, `turned-mask-${maskValues ? "on" : "off"}-done.png`),
+      Buffer.from(done.slice(done.indexOf(",") + 1), "base64"),
+    );
+  }
+  const ink: Record<string, number> = {};
+  for (const [name, box] of Object.entries(maskValues ? wholes : values)) {
+    ink[name] = await inkIn(app, done, box);
+  }
+  check(
+    maskValues
+      ? `${how}: each frame mirrored or turned half a turn is covered whole, of the same origin or another`
+      : `${how}: each value shows where the turned frame draws it`,
+    Object.values(ink).every((dark) => (maskValues ? dark === 0 : dark > 0)),
+    `dark ${JSON.stringify(ink)}`,
+  );
+  const plain = {
+    code: await inkIn(app, done, moved.code),
+    chip: await inkIn(app, done, moved.chip),
+    label: await inkIn(app, done, moved.label),
+  };
+  check(
+    `${how}: a frame moved by a translation has its ${maskValues ? "values covered one by one, its label readable" : "values readable"}`,
+    maskValues
+      ? plain.code === 0 && plain.chip === 0 && plain.label > 0
+      : plain.code > 0 && plain.chip > 0 && plain.label > 0,
+    JSON.stringify(plain),
+  );
+  await popup.click("#clear");
+  await popup.waitText("#summary", () => true);
+  await app.close();
+}
+
 try {
   if (part === undefined || part === "page") {
     await record(true, 1);
@@ -533,6 +684,10 @@ try {
   if (part === undefined || part === "drawn") {
     await recordDrawn(true);
     await recordDrawn(false);
+  }
+  if (part === undefined || part === "turned") {
+    await recordTurned(true);
+    await recordTurned(false);
   }
 } finally {
   await context.close();

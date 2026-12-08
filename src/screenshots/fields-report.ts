@@ -124,9 +124,9 @@ export function fieldsReport(): FieldsReport {
       return part === null ? [] : [{ ...part, secret: field.secret }];
     }),
   );
-  const frames = read.frames.map(({ box, clip }) => ({
-    box,
-    clip: clip === null ? null : intersect(clip, screen),
+  const frames = read.frames.map((frame) => ({
+    ...frame,
+    clip: frame.clip === null ? null : intersect(frame.clip, screen),
   }));
   return { viewport, fields, frames, transition: transitionWithin(globalThis.window, 0) };
 }

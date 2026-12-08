@@ -606,6 +606,29 @@ document.querySelector('#send').addEventListener('click', () => {
 </script>
 </body></html>`;
 
+// Frames a transform turns or mirrors without changing the size they are drawn at, each typed in and beside a chip
+// the frame's page made: mirrored by `transform` on the frame, turned half a turn by `rotate` on an element around
+// it, a frame of another origin turned half a turn with no border, whose drawn box then has its viewport's size, and a
+// frame in the shadow root of an element flipped upside down. Then a frame only moved by a translation, whose fields
+// are placed as they are.
+const TURNED = `<!doctype html><html lang="fr"><head><title>Cadres retournés</title>${STYLE}</head><body>
+<header>Gestion du personnel · Cadres retournés</header>
+<main>
+  <div class="card"><h6>Retournés</h6>
+    <iframe id="mirrored" src="/masked-frame" title="Miroir" style="transform:scaleX(-1)"></iframe>
+    <div style="rotate:180deg"><iframe id="turned" src="/masked-frame" title="Demi-tour"></iframe></div>
+    <iframe id="turned-other" title="Demi-tour autre origine" style="border:0;transform:rotate(180deg)"></iframe>
+    <div id="flipped" style="transform:scaleY(-1)"></div>
+    <iframe id="moved" src="/masked-frame" title="Déplacé" style="transform:translate(12px,4px)"></iframe>
+    <button type="button" id="done">Terminer</button>
+  </div>
+</main>
+<script>
+document.querySelector('#turned-other').src = location.protocol + '//localhost:' + location.port + '/masked-frame';
+document.querySelector('#flipped').attachShadow({ mode: 'open' }).innerHTML = '<iframe id="shadowed" src="/masked-frame" title="Dans une ombre" style="width:100%;height:90px;border:1px dashed #b8c2cc"></iframe>';
+</script>
+</body></html>`;
+
 const PAGES: ReadonlyMap<string, string> = new Map([
   ["/form", FORM],
   ["/frame", FRAME],
@@ -618,6 +641,7 @@ const PAGES: ReadonlyMap<string, string> = new Map([
   ["/masked", MASKED],
   ["/masked-frame", MASKED_FRAME],
   ["/masked-drawn", DRAWN],
+  ["/masked-turned", TURNED],
   ["/masked-nest", MASKED_NEST],
   ["/masked-nest-inner", MASKED_NEST_INNER],
   ["/route", ROUTE],

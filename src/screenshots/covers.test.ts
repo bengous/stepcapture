@@ -46,6 +46,43 @@ describe("coversOf", () => {
     ]);
   });
 
+  test("places no report in a box drawn turned, even of its size: covered whole with the mask", () => {
+    const top: FieldsReport = {
+      viewport,
+      fields: [],
+      frames: [{ box: frameBox, clip: frameBox, transformed: true }],
+    };
+    const inner: FieldsReport = {
+      viewport: { width: 400, height: 100 },
+      fields: [field(10, 40)],
+      frames: [],
+    };
+    expect(coversOf([{ top, others: [inner] }], true)?.rects).toEqual([frameBox]);
+    expect(coversOf([{ top, others: [inner] }], false)?.rects).toEqual([]);
+  });
+
+  test("without the mask, covers a box drawn turned whole when a frame of another origin shows a password", () => {
+    const plain = { ...frameBox, top: 500 };
+    const top: FieldsReport = {
+      viewport,
+      fields: [],
+      frames: [
+        { box: frameBox, clip: frameBox, transformed: true },
+        { box: plain, clip: plain },
+      ],
+    };
+    // The password's report fits the plain box, of its size: it may as well be the turned frame's.
+    const inner: FieldsReport = {
+      viewport: { width: 400, height: 100 },
+      fields: [field(10, 40, true)],
+      frames: [],
+    };
+    expect(coversOf([{ top, others: [inner] }], false)?.rects).toEqual([
+      { left: 210, top: 540, width: 100, height: 20 },
+      frameBox,
+    ]);
+  });
+
   test("places a frame only in a box of both its width and its height", () => {
     const narrow = { ...frameBox, top: 500, width: 300 };
     const top: FieldsReport = {
