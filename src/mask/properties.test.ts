@@ -10,7 +10,7 @@ import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { Window } from "happy-dom";
 
 import { soughtOf } from "../screenshots/repeats.ts";
-import { exactKey, exactRangesOf, loosened, looseKey, typedLength } from "./fold.ts";
+import { exactKey, exactRangesOf, folded, loosened, looseKey, typedLength } from "./fold.ts";
 import * as shared from "./mask.ts";
 import { MASK } from "./mask.ts";
 
@@ -395,8 +395,19 @@ function limitOf(value: string, variants: readonly Variant[]): string | null {
       return limit;
     }
   }
-  if (variants.includes("withoutAccents") && Array.from(lettersOf(value)).length < FLOOR) {
-    return "docs/masking.md: a value of fewer letters than the floor without its accents is looked for with them";
+  // A key under the floor once its accents and the spaces beside its dashes are gone is looked for with them.
+  // The screenshots' net counts a field's value as it is cased: `ß` is one letter there.
+  const letters = Math.min(
+    Array.from(lettersOf(value)).length,
+    Array.from(folded(value).text.trim()).length,
+  );
+  if (letters < FLOOR) {
+    if (variants.includes("withoutAccents")) {
+      return "docs/masking.md: a value of fewer letters than the floor without its accents is looked for with them";
+    }
+    if (variants.includes("dashed")) {
+      return "docs/masking.md: a value of fewer characters than the floor without the spaces beside its dashes is looked for with them";
+    }
   }
   return null;
 }
@@ -1066,6 +1077,13 @@ describe("examples the rules found", () => {
       "ELODIE MULLER \u2013 STRASSE",
     ];
     expect(await maskedWith([value], [false], page.join(" / "), true)).toBe("•••• / •••• / ••••");
+  });
+
+  test("a short value around a spaced dash is remembered as typed and found with another dash, spaced", async () => {
+    expect(await maskedWith(["3 - 4"], [false], "score 3 \u2013 4, 3-4, 13-45", true)).toBe(
+      `score ${MASK}, 3-4, 13-45`,
+    );
+    expect(await maskedWith(["A - B"], [false], "a - b", true)).toBe(MASK);
   });
 
   test("#80: a Thai tone mark typed before the vowel below is found where the page writes it in NFC", async () => {

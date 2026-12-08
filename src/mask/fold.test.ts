@@ -53,3 +53,17 @@ describe("rangesOf", () => {
     expect(looseKey("  Jean  Dupont-é ")).toBe("jean dupont-e");
   });
 });
+
+describe("a run of marks", () => {
+  test("two marks typed out of their canonical order compare equal to the order a page normalises them to", () => {
+    const typed = String.fromCodePoint(0x0e_1b, 0x0e_48, 0x0e_38);
+    expect(loosened(typed).text).toBe(loosened(typed.normalize("NFC")).text);
+  });
+
+  test("a page of thousands of stacked marks is folded at once, without throwing", () => {
+    const zalgo = `a${"\u0E48\u0E38".repeat(100_000)}b`;
+    const started = performance.now();
+    expect(loosened(zalgo).text.length).toBe(zalgo.length);
+    expect(performance.now() - started).toBeLessThan(500);
+  });
+});

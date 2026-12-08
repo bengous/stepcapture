@@ -160,32 +160,55 @@ function charsFolded(text: string, how: Fold): Mapped {
   return { text: parts.join(""), starts, ends };
 }
 
+// The longest run of marks put in canonical order: no letter carries more (Unicode's stream-safe text format allows
+// 30), and `normalize` sorts a run in a time that grows with its square: a page of stacked marks (Zalgo text) would hold
+// a step for seconds.
+const MAX_MARK_RUN = 30;
+
 /**
  * `fold` with each run of marks in its canonical order, as `normalize` puts them (by combining class): the order a
  * keyboard typed them in (a Thai tone mark before the vowel below it) and the one a page that normalises its text writes
- * then compare equal. The characters of a run that moved come from the whole run.
+ * then compare equal. The characters of a run that moved come from the whole run. A run longer than `MAX_MARK_RUN` is
+ * left as it is.
  */
 function inCanonicalOrder(fold: Mapped): Mapped {
-  let { text } = fold;
-  for (const match of fold.text.matchAll(MARK_RUN)) {
+  const { text } = fold;
+  const parts: string[] = [];
+  let last = 0;
+  for (const match of text.matchAll(MARK_RUN)) {
     const run = match[0];
+    if (run.length > MAX_MARK_RUN * 2 || Array.from(run).length > MAX_MARK_RUN) {
+      continue;
+    }
     const ordered = run.normalize("NFD");
     if (ordered === run || ordered.length !== run.length) {
       continue;
     }
     const from = match.index;
     const to = from + run.length;
-    const start = Math.min(...fold.starts.slice(from, to));
-    const end = Math.max(...fold.ends.slice(from, to));
-    text = `${text.slice(0, from)}${ordered}${text.slice(to)}`;
+    let start = fold.starts[from] ?? from;
+    let end = fold.ends[from] ?? from + 1;
+    for (let index = from; index < to; index += 1) {
+      start = Math.min(start, fold.starts[index] ?? index);
+      end = Math.max(end, fold.ends[index] ?? index + 1);
+    }
+    parts.push(text.slice(last, from), ordered);
+    last = to;
     fold.starts.fill(start, from, to);
     fold.ends.fill(end, from, to);
   }
-  return { ...fold, text };
+  if (last === 0) {
+    return fold;
+  }
+  parts.push(text.slice(last));
+  return { ...fold, text: parts.join("") };
 }
 
-/** `fold` with each run of spaces one space, and none beside a hyphen (`a - b` as `a-b`), with the way back. */
-function evenlySpaced(fold: Mapped): Mapped {
+/**
+ * `fold` with each run of spaces one space, and with `besideDash` none beside a hyphen (`a - b` as `a-b`), with the way
+ * back.
+ */
+function evenlySpaced(fold: Mapped, besideDash: boolean): Mapped {
   const { text } = fold;
   if (!UNEVEN_SPACING.test(text)) {
     return fold;
@@ -206,10 +229,10 @@ function evenlySpaced(fold: Mapped): Mapped {
     last = match.index + match[0].length;
     const start = fold.starts[match.index] ?? match.index;
     const end = fold.ends[last - 1] ?? last;
-    if (text[match.index - 1] === "-" && ends.length > 0) {
+    if (besideDash && text[match.index - 1] === "-" && ends.length > 0) {
       // The spaces after a hyphen go with it.
       ends[ends.length - 1] = end;
-    } else if (text[last] === "-") {
+    } else if (besideDash && text[last] === "-") {
       // The spaces before a hyphen go with it.
       parts.push("-");
       starts.push(start);
@@ -236,7 +259,7 @@ function foldedAs(text: string, how: Fold): Folded {
   if (!ASCII_ONLY.test(text)) {
     fold = inCanonicalOrder(fold);
   }
-  return AS_SPACED.has(how) ? fold : evenlySpaced(fold);
+  return AS_SPACED.has(how) ? fold : evenlySpaced(fold, how === "loose");
 }
 
 /** `text` folded as values are compared (`droppedInFold`), with the way back to it. */
@@ -268,8 +291,7 @@ export function exactKey(value: string): string {
 
 /**
  * How many characters the tester typed in `value`, as a keyboard types them (NFC), but for those that draw nothing and
- * a run of spaces counted once, and none beside a dash: the floor below which a value is not looked for counts these,
- * not its fold.
+ * a run of spaces counted once: the floor below which a value is not looked for counts these, not its fold.
  */
 export function typedLength(value: string): number {
   return Array.from(
@@ -277,31 +299,40 @@ export function typedLength(value: string): number {
       .normalize("NFC")
       .replaceAll(/\p{Cf}/gu, "")
       .replaceAll(/\s+/gu, " ")
-      .replaceAll(/ ?([\p{Pd}−]) ?/gu, "$1")
       .trim(),
   ).length;
 }
 
 /**
  * `value` as it is looked for whatever its case and spacing (`loosened`), without the spaces around it; when that is
- * shorter than `REPEAT_FLOOR` (`ẹ̀ṣẹ̀` is `ese`, a vowelled Arabic word of two letters), with its accents and points
- * (`marked`): two or three letters would mask ordinary words everywhere. Folding a key again gives the key.
+ * shorter than `REPEAT_FLOOR` (`ẹ̀ṣẹ̀` is `ese`, a vowelled Arabic word of two letters, `3 - 4` is `3-4`), with its
+ * accents, points and the spaces beside its dashes (`marked`): two or three characters would mask ordinary words
+ * everywhere. Folding a key again gives the key.
  */
 export function looseKey(value: string): string {
   const key = loosened(value).text.trim();
   return Array.from(key).length >= REPEAT_FLOOR ? key : marked(value).text.trim();
 }
 
-// Whether each key seen is looked for with its accents (`isMarkedKey`): a page's text is searched for the same keys at each
+// Whether each key seen is looked for with its accents (`markedIn`): a page's text is searched for the same keys at each
 // element of a step.
-const markedKeys = new Map<string, boolean>();
+const markedKeys: Record<"exact" | "loose", Map<string, boolean>> = {
+  exact: new Map(),
+  loose: new Map(),
+};
 
-/** Whether `key` (`looseKey`) is looked for with its accents and points (`marked`). */
-function isMarkedKey(key: string): boolean {
-  let withMarks = markedKeys.get(key);
+/**
+ * Whether `key` is looked for in the text folded with its accents and points: an `exactKey` that holds one of them, a
+ * `looseKey` whose loose fold is under `REPEAT_FLOOR` (`marked`).
+ */
+function markedIn(how: "exact" | "loose", key: string): boolean {
+  let withMarks = markedKeys[how].get(key);
   if (withMarks === undefined) {
-    withMarks = Array.from(key).some((char) => isDroppedMark(char));
-    markedKeys.set(key, withMarks);
+    withMarks =
+      how === "exact"
+        ? Array.from(key).some((char) => isDroppedMark(char))
+        : Array.from(loosened(key).text.trim()).length < REPEAT_FLOOR;
+    markedKeys[how].set(key, withMarks);
   }
   return withMarks;
 }
@@ -350,7 +381,7 @@ export function rangesOf(fold: Folded, sought: Iterable<string>): Array<readonly
 /** Where `text` shows each of a list of keys, as sorted ranges of `text`, folded by whether the key holds a mark. */
 function rangesBy(
   text: string,
-  plainFold: Fold,
+  how: "exact" | "loose",
   markedFold: Fold,
 ): (sought: Iterable<string>) => Array<readonly [number, number]> {
   let plain: Folded | null = null;
@@ -358,10 +389,10 @@ function rangesBy(
   return (sought) => {
     const keys = [...sought];
     const found: Array<readonly [number, number]> = [];
-    const unmarked = keys.filter((key) => !isMarkedKey(key));
-    const accented = keys.filter((key) => isMarkedKey(key));
+    const unmarked = keys.filter((key) => !markedIn(how, key));
+    const accented = keys.filter((key) => markedIn(how, key));
     if (unmarked.length > 0) {
-      plain ??= foldedAs(text, plainFold);
+      plain ??= foldedAs(text, how);
       foundIn(plain, unmarked, found);
     }
     if (accented.length > 0) {
