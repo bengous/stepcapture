@@ -113,6 +113,7 @@ export const scenarios: readonly Scenario[] = [
       "Premiumissime",
       "Basiquement",
       "Velquorine",
+      /Velq\s*uorine/u,
     ],
     visible: [
       "Pays de livraison",
