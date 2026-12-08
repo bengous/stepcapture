@@ -161,7 +161,8 @@ export function optionsAt(element: Element, reading: object | null): readonly El
 /**
  * The element that `element` is or sits in that one option, among others in its list, names as what labels or
  * describes it (`aria-describedby`), with that option: it says which option it is (`<span id="desc-bmv">About Bramvale</span>`
- * beside the list). Only an element with an id is looked for, the page's own element, not a copy.
+ * beside the list), but for one that holds other options of its list with it. Only an element with an id is looked for,
+ * the page's own element, not a copy.
  */
 export function describedAround(
   element: Element,
@@ -180,7 +181,9 @@ export function describedAround(
   }
   for (; current !== null; current = current.parentElement) {
     const option: Element | undefined = current.id === "" ? undefined : referenced.get(current.id);
-    if (option !== undefined) {
+    // A panel that holds the option with others of its list names the list, as a section's title does: the options
+    // are masked in it, and what else it holds is the page's. A card that holds the option alone is the option's.
+    if (option !== undefined && !(current.contains(option) && holdsOtherOption(current, option))) {
       return { described: current, option };
     }
   }

@@ -23,7 +23,8 @@ const fits = (text: string): boolean => text !== "" && Array.from(text).length <
 
 /**
  * The longest text of the item outside `element`, in one text node, so that it is a part of the item's own text. With
- * the mask, never a text of an option: each part of it, a dial code beside a country, says the choice.
+ * the mask, never a text of an option, nor of a group of options in a `listbox` (`isInChoice`): each part of an option,
+ * a dial code beside a country, says the choice, and a group's heading, its first letter or its category.
  */
 function itemAround(item: Element, element: Element, maskValues: boolean): Around | null {
   // An item of an editable element, a bullet in a rich text editor, is typed text as a field's value is.

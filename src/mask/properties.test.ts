@@ -547,22 +547,6 @@ function elementOf(tag: Tag): Element {
   return element as unknown as Element;
 }
 
-const BYTE_ORDER_MARK = String.fromCodePoint(0xfe_ff);
-
-/**
- * Why an attribute may show a value, as a defect not fixed yet: once an option was chosen, a class is read name by
- * name, split where `\s` says, which holds U+FEFF, and joined again with a space: a value written with that character
- * in it is then another text (`test.failing` below).
- */
-function attributeLimit(
-  input: { readonly name: string; readonly chosen: boolean },
-  shownAgain: string,
-): string | null {
-  return input.name === "class" && input.chosen && shownAgain.includes(BYTE_ORDER_MARK)
-    ? "a class split at U+FEFF once an option was chosen (issue #82)"
-    : null;
-}
-
 describe("no leak", () => {
   test("a remembered value the page writes back in any of the forms the documentation names is masked, around any text", async () => {
     await holds("no leak in the text", 800, leakCase, leakOf);
@@ -616,11 +600,7 @@ describe("no leak", () => {
         }
         const shownAgain = writtenBack(seeded(input.seed), value, input.variants);
         const password = input.passwords[0] === true;
-        if (
-          !(input.maskAll || password) ||
-          limitOf(value, input.variants) !== null ||
-          attributeLimit(input, shownAgain) !== null
-        ) {
+        if (!(input.maskAll || password) || limitOf(value, input.variants) !== null) {
           return null;
         }
         shared.rememberValue(value, password);
@@ -1110,6 +1090,28 @@ describe("examples the rules found", () => {
     expect(await maskedWith(["¨¨¨¨"], [false], "Bonjour ¨¨¨¨!", true)).toBe(`Bonjour ${MASK}!`);
   });
 
+  test("#82: once an option was chosen, a class holding a value written with U+FEFF is still read as one text", async () => {
+    const choice = await freshChoice();
+    choice.rememberChoice(chosenOption());
+    shared.rememberValue("Zfeffclass8282", false);
+    const element = window.document.createElement("div") as unknown as Element;
+    const written = `Zfeff${String.fromCodePoint(0xfe_ff)}class8282`;
+    expect(
+      shared.hidingRepeats(true, () => choice.shownEchoes(element, true)(["class", written])),
+    ).toBe(MASK);
+    // A class naming no option chosen is left as the page wrote it, its tabs and line breaks included.
+    expect(
+      shared.hidingRepeats(true, () =>
+        choice.shownEchoes(element, true)(["class", "card\tcard--wide\nshown"]),
+      ),
+    ).toBe("card\tcard--wide\nshown");
+    expect(
+      shared.hidingRepeats(true, () =>
+        choice.shownEchoes(element, true)(["class", "flag\tflag-zq"]),
+      ),
+    ).toBe(`flag ${MASK}`);
+  });
+
   test("a value split across elements is found before a shorter value masks one of its pieces", async () => {
     const mask = await freshMask();
     mask.rememberValue("Jean", false);
@@ -1122,22 +1124,4 @@ describe("examples the rules found", () => {
     expect(root.textContent).not.toContain("Pierre");
     expect(root.querySelector("span")?.textContent).toBe("Bonjour");
   });
-});
-
-// The defects the rules above make room for, each the smallest input found: `test.failing` passes while the defect
-// stays and fails once it is fixed, which is when its exception comes out of the rule.
-describe("defects found and not fixed yet", () => {
-  test.failing(
-    "#82: once an option was chosen, a class is split at U+FEFF and its value read as two",
-    async () => {
-      const choice = await freshChoice();
-      choice.rememberChoice(chosenOption());
-      shared.rememberValue("Zfeffclass8282", false);
-      const element = window.document.createElement("div") as unknown as Element;
-      const written = `Zfeff${BYTE_ORDER_MARK}class8282`;
-      expect(
-        shared.hidingRepeats(true, () => choice.shownEchoes(element, true)(["class", written])),
-      ).toBe(MASK);
-    },
-  );
 });
