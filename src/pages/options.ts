@@ -2,6 +2,7 @@ import { ask } from "../ask.ts";
 import { COPY_COMMAND, PICK_COMMAND } from "../commands.ts";
 import { DEFAULT_SETTINGS } from "../settings/defaults.ts";
 import type { ImageFormat, Settings, SettingsRead } from "../settings/defaults.ts";
+import { chosenFolder, forgetFolder, keepFolder } from "../settings/disk-folder.ts";
 import { checkFolder } from "../settings/folder.ts";
 import { askAtLoad, NO_ANSWER } from "./page-load.ts";
 import { keyElements } from "./shortcuts.ts";
@@ -22,6 +23,10 @@ const loadError = find("#load-error", HTMLParagraphElement);
 const saved = find("#saved", HTMLParagraphElement);
 const retry = find("#retry", HTMLButtonElement);
 const shortcuts = find("#shortcuts", HTMLDivElement);
+const diskFolder = find("#disk-folder", HTMLParagraphElement);
+const diskError = find("#disk-error", HTMLParagraphElement);
+const chooseFolder = find("#choose-folder", HTMLButtonElement);
+const forgetButton = find("#forget-folder", HTMLButtonElement);
 
 const COMMAND_LABELS: ReadonlyMap<string, string> = new Map([
   ["_execute_action", "Ouvrir Stepcapture"],
@@ -82,6 +87,47 @@ async function save(): Promise<void> {
   } catch (error) {
     loadError.textContent = `Réglages non enregistrés : ${messageOf(error)}`;
   }
+}
+
+/** The folder chosen on disk, by its name: the browser gives no path. */
+async function showDiskFolder(): Promise<void> {
+  if (typeof globalThis.window.showDirectoryPicker !== "function") {
+    chooseFolder.disabled = true;
+    diskError.textContent =
+      "Ce navigateur ne propose pas de choisir un dossier. Dans Brave, activez brave://flags/#file-system-access-api puis relancez-le.";
+  }
+  let folder: FileSystemDirectoryHandle | null;
+  try {
+    folder = await chosenFolder();
+  } catch (error) {
+    diskFolder.textContent = "Le dossier choisi ne se lit pas.";
+    diskError.textContent = messageOf(error);
+    return;
+  }
+  diskFolder.textContent =
+    folder === null
+      ? "Aucun : l'export va sous Téléchargements."
+      : `« ${folder.name} » : l'export y est écrit.`;
+  forgetButton.hidden = folder === null;
+}
+
+/** Opens the browser's folder picker; a picker closed without a choice changes nothing. */
+async function pickFolder(): Promise<void> {
+  const picker = globalThis.window.showDirectoryPicker;
+  if (picker === undefined) {
+    return;
+  }
+  diskError.textContent = "";
+  try {
+    await keepFolder(
+      await picker({ id: "stepcapture-export", mode: "readwrite", startIn: "downloads" }),
+    );
+  } catch (error) {
+    if (!(error instanceof DOMException && error.name === "AbortError")) {
+      diskError.textContent = `Dossier non choisi : ${messageOf(error)}`;
+    }
+  }
+  await showDiskFolder();
 }
 
 async function showShortcuts(): Promise<void> {
@@ -156,7 +202,16 @@ folderInput.addEventListener("input", () => {
 retry.addEventListener("click", () => {
   location.reload();
 });
+chooseFolder.addEventListener("click", () => {
+  void pickFolder();
+});
+forgetButton.addEventListener("click", () => {
+  diskError.textContent = "";
+  void forgetFolder().then(showDiskFolder, (error: unknown) => {
+    diskError.textContent = messageOf(error);
+  });
+});
 find("#open-shortcuts", HTMLButtonElement).addEventListener("click", () => {
   void chrome.tabs.create({ url: "chrome://extensions/shortcuts" });
 });
-await Promise.all([load(), showShortcuts()]);
+await Promise.all([load(), showShortcuts(), showDiskFolder()]);

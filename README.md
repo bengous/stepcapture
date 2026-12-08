@@ -32,13 +32,13 @@ The extension needs Chrome or Edge 126 or later. It is checked in Chromium, on t
 4. To record a check, press `Alt+Shift+E` or **Pointer un résultat attendu**, click the element that proves it (the click does not reach the application, `Esc` cancels), and write the expected result in the prompt.
 5. **Terminer**, review the list, delete a wrong step with `×`, **Reprendre** if a step is missing, then **Valider et exporter**.
 
-The export is one file, `Downloads/stepcapture/<date>_<scenario>.zip` (the folder is a setting). Windows' **Extract All** gives one folder holding:
+The export is one file, `Downloads/stepcapture/<date>_<scenario>.zip`, or `<date>_<scenario>.zip` in a folder chosen anywhere on disk (both are settings). Windows' **Extract All** gives one folder holding:
 
 - `steps.md`: the scenario for an agent, one section per step;
 - `steps.json`: the same data, structured ([What a step holds](docs/steps-format.md));
 - `step-NN.png` or `step-NN.jpg`: the screenshot after step NN.
 
-The popup says where the browser wrote the zip, or why it did not; the recording is kept either way, and **Valider et exporter** tries again. Hand the zip, or the folder extracted from it, to the agent writing the test, with the project's conventions (page classes, glue, XPath style). More: [The export](docs/recording.md#the-export).
+The popup says where the browser wrote the zip, or why it did not, and when the chosen folder could not be written, why and that the zip went under Downloads instead; the recording is kept either way, and **Valider et exporter** tries again. Hand the zip, or the folder extracted from it, to the agent writing the test, with the project's conventions (page classes, glue, XPath style). More: [The export](docs/recording.md#the-export).
 
 ## Copy one element for a conversation
 
@@ -48,7 +48,8 @@ Press `Alt+Shift+F`, or **Capturer un élément** in the popup, and click an ele
 
 The gear in the popup, or **Options** on the extension's page, opens the settings. Each is saved as soon as it changes, in the browser's local storage; **Effacer** leaves them.
 
-- **Dossier d'export**: the sub-folder of Downloads where zips and cards land, `stepcapture` by default. A path that leaves Downloads or a name the browser or Windows would refuse is refused, and the page says why.
+- **Dossier sur le disque**: a folder anywhere on disk, picked in the browser's own folder dialog, where the export zip is written. None by default. The browser asks to let Stepcapture edit files in it when it is picked, and gives that access back at each export, on the click of **Valider et exporter** (a browser may ask again there). **Ne plus l'utiliser** sends the export back under Downloads. Brave offers the folder dialog only once `brave://flags/#file-system-access-api` is enabled.
+- **Dossier sous Téléchargements**: the sub-folder of Downloads where zips land when no folder on disk is chosen, or when it cannot be written, and where an element's card files always land; `stepcapture` by default. A path that leaves Downloads or a name the browser or Windows would refuse is refused, and the page says why.
 - **Masquer les valeurs saisies par défaut**: ticks the popup's mask box in advance, and masks an element card copied with no recording.
 - **Captures d'écran**: PNG (default) or JPEG (quality 90).
 - **Raccourcis**: the keys the browser assigned, read only.
@@ -72,6 +73,8 @@ What `manifest.json` asks for, and why:
 | `storage`, `unlimitedStorage` | Keeping the steps and screenshots in the browser until export or **Effacer**, and the settings until changed |
 | `downloads` | Writing the export zip to the downloads folder, and an element's card where the page refuses the copy, then reading what became of each download (written, and where, or cancelled) to tell the tester |
 
+The export folder chosen on disk adds no permission to the manifest. It goes through the browser's File System Access API: the tester picks the folder in the browser's own dialog, the browser asks them to let Stepcapture edit files in that folder, and the extension gets access to that one folder and what it holds, nothing else of the disk, nor the folder's path. The browser keeps that access only while the settings page is open: the popup asks it back at each export, on the tester's click on **Valider et exporter**, which Chromium grants without a question; without it, the zip goes under Downloads and the popup says so. The access can be withdrawn in the browser's site settings for the extension, or by **Ne plus l'utiliser**.
+
 ### Network
 
 The extension sends nothing over the network. Its pages and service worker run under `connect-src 'none'` (`content_security_policy` in the manifest), which the browser enforces: any request from them fails. The content script (`content.js`, one self-contained file) runs under the page's own policy instead; it makes no request and loads nothing. The extension exposes no web-accessible resource, so a page cannot probe for its files. The build refuses an output that holds a network call (`fetch`, `XMLHttpRequest`, `WebSocket`, `EventSource`, `sendBeacon`).
@@ -80,7 +83,7 @@ The service worker bundles one library, zod, to check every message a page sends
 
 ### Data
 
-The browser's local storage (`chrome.storage.local`) holds the recording, its screenshots and the settings, never its synced storage, which would send them to the browser vendor's servers.
+The browser's local storage (`chrome.storage.local`) holds the recording, its screenshots and the settings, never its synced storage, which would send them to the browser vendor's servers. The folder chosen on disk is kept in the extension's IndexedDB, in the same profile, as the browser's handle on it; its name appears on the settings page and in the popup's line on the last export, never in the export.
 
 The screenshots and DOM blocks hold what the page shows. Record on a test environment with test data, and send the export only to a model that may see that data. Passwords are always masked; the mask option masks every typed and selected value in `steps.md`, `steps.json`, the popup, an element card and the screenshots ([masking](docs/masking.md)). URLs are kept with their query string, a typed value the application puts there included.
 

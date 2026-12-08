@@ -10,6 +10,10 @@ paths:
   - "src/pages/popup.ts"
   - "e2e/export.e2e.ts"
   - "e2e/download-prompt.ts"
+  - "e2e/disk-folder.e2e.ts"
+  - "src/settings/disk-folder.ts"
+  - "src/pages/export-line.ts"
+  - "src/pages/options.ts"
 ---
 
 # The export and the downloads
@@ -17,3 +21,5 @@ paths:
 - The export is one zip of stored entries (`src/export/zip.ts`), handed to `chrome.downloads` as a data URL: a service worker has no `URL.createObjectURL`, and V8's maximum string length caps the zip's size (measured): a recording past it gets no URL.
 - A browser set to ask where to save each file (`PromptForDownloadLocation`) ignores `saveAs: false`, so every download may wait on a dialog longer than the worker lives: the export and the card files are followed in storage (`export`, `cards`) and settled from `chrome.downloads.onChanged` (`src/export/settle-downloads.ts`), which wakes the worker. The popup and the page say what the browser reports, never what was asked. `e2e/download-prompt.ts` measures it with real dialogs; its `--headed` mode has the dialogs answered by hand.
 - An export holds `serial` while its zip builds, seconds for a long recording, and stores `export` as `"preparing"`: what the popup asks as it opens must not wait on `serial` (`endIfTabGone` reads a stopped recording outside it), or a popup opened meanwhile shows nothing until the build ends.
+- A folder chosen on disk is a `FileSystemDirectoryHandle` kept in the extension's IndexedDB (`src/settings/disk-folder.ts`), shared by the settings page, the popup and the service worker; the service worker writes the zip with it. Its access reads `granted` only while a tab of the extension (the settings page) is open and `prompt` once it is closed, browser restart or not; only a page with a click can ask it back (`requestPermission`): the popup asks on every **Valider et exporter**, before sending `export`, and an export started by a script's click goes under Downloads. `getFileHandle` with `create` writes an empty file before any byte: `writeInFolder` removes it when the write fails, and only when it created it. A write without access, or into a folder gone, falls back to a download with `unreachable` in the export state: no export is dropped.
+- The folder dialog is native: Playwright's file chooser interception (any `filechooser` listener) makes `showDirectoryPicker` fail with `AbortError`, and a headless browser shows none. `e2e/disk-folder.e2e.ts` puts a handle on a folder of the extension's private file system (`navigator.storage.getDirectory()`), whose access is always granted, where the settings page keeps the chosen one. In a shown Chromium on the X seat the dialog is GTK's: typing a path that starts with `/` opens its location field and Return picks the folder; Chromium's "Allow this site to edit files?" bubble that follows has its focus on "Don't Allow", so Tab then Return allows.

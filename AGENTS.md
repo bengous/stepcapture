@@ -25,7 +25,7 @@ This file holds what every change needs. What concerns some files only is a rule
 |---|---|
 | `build.md` | the build, the manifest, the shortcuts, the dependencies |
 | `captures.md` | when and how a tab is captured, the settings' effect on images |
-| `export-downloads.md` | the export zip, the card files, what the popup says of a download |
+| `export-downloads.md` | the export zip, the folder chosen on disk, the card files, what the popup says of a download |
 | `element-card.md` | the element card and its clipboard write |
 | `settings.md` | the settings, the popup and options pages, who may ask what |
 | `recorder.md` | the frames the recorder runs in, its window listeners, a frame's address in a step, what frames share of the mask |

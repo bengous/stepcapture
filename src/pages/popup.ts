@@ -2,6 +2,8 @@ import { ask, NoAnswerError } from "../ask.ts";
 import { COPY_COMMAND, PICK_COMMAND } from "../commands.ts";
 import type { Session, Step } from "../export/session.ts";
 import type { Replies, RequestOf, RequestType } from "../messages.ts";
+import { askAccess, chosenFolder } from "../settings/disk-folder.ts";
+import { exportFailed, exportLine, PREPARING } from "./export-line.ts";
 import { askAtLoad, NO_ANSWER } from "./page-load.ts";
 import { assignedKeys, keyElements } from "./shortcuts.ts";
 import { stepLine } from "./step-line.ts";
@@ -156,9 +158,6 @@ async function run<K extends RequestType>(
   }
 }
 
-const AGAIN = "L'enregistrement est conservé : « Valider et exporter » le relance.";
-const PREPARING = "Préparation de l'export…";
-
 /** Whether the popup shows a recording, which the export line is about: not on the unreadable or no-answer screen. */
 let showsRecording = true;
 
@@ -166,31 +165,6 @@ function showExport(text: string, failed: boolean): void {
   exported.hidden = text === "" || !showsRecording;
   exported.className = failed ? "error" : "notice";
   exported.textContent = text;
-}
-
-/** What became of the last export, as the browser says: a dialog may hold it, and the tester may cancel it. */
-function exportLine(followed: Replies["export-state"]): string {
-  if (followed === null) {
-    return "";
-  }
-  if (followed === "preparing") {
-    return PREPARING;
-  }
-  const { file, arrival } = followed;
-  switch (arrival.state) {
-    case "saving":
-      return `Export en cours vers Téléchargements/${file} : le navigateur peut demander où l'enregistrer.`;
-    case "complete":
-      return `Exporté : ${arrival.path}`;
-    case "interrupted":
-      return arrival.error === "USER_CANCELED"
-        ? `Export annulé : le fichier n'a pas été enregistré. ${AGAIN}`
-        : `L'export a échoué (${arrival.error}) : le fichier n'a pas été enregistré. ${AGAIN}`;
-    default: {
-      const unknown: never = arrival;
-      throw new Error(`Unknown download state: ${JSON.stringify(unknown)}`);
-    }
-  }
 }
 
 let exportAsked = 0;
@@ -202,10 +176,7 @@ async function showExportState(): Promise<void> {
   try {
     const followed = await ask({ type: "export-state" });
     if (asked === exportAsked) {
-      showExport(
-        exportLine(followed),
-        followed !== null && followed !== "preparing" && followed.arrival.state === "interrupted",
-      );
+      showExport(exportLine(followed), exportFailed(followed));
     }
   } catch (error) {
     if (asked === exportAsked) {
@@ -214,8 +185,25 @@ async function showExportState(): Promise<void> {
   }
 }
 
+/**
+ * Asks the browser for the folder chosen on disk again, which it forgets once no tab of the extension is open: it
+ * asks only on a click, which the service worker never has. Whatever it answers, the export goes on, under Downloads
+ * when the folder stays closed.
+ */
+async function openChosenFolder(): Promise<void> {
+  try {
+    const folder = await chosenFolder();
+    if (folder !== null) {
+      await askAccess(folder);
+    }
+  } catch (error) {
+    console.warn("stepcapture: the chosen folder could not be asked for:", error);
+  }
+}
+
 async function exportSession(): Promise<void> {
   showExport(PREPARING, false);
+  await openChosenFolder();
   const started = await run({ type: "export" }, "L'export a échoué : ");
   if (started === undefined) {
     showExport("", false);

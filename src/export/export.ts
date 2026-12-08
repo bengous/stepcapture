@@ -1,11 +1,13 @@
-// The recording as the one zip a tester downloads, `steps.md`, `steps.json` and one image per step at its root, and
-// what became of that download, kept under `export` until the recording changes, starts again or is cleared.
+// The recording as the one zip a tester exports, `steps.md`, `steps.json` and one image per step at its root, and
+// what became of it, kept under `export` until the recording changes, starts again or is cleared. The zip is written
+// in the folder the tester chose on disk when there is one and the browser gives access to it, else downloaded under
+// Downloads, the chosen folder's failure said with it.
 import type { ImageFormat } from "../settings/defaults.ts";
+import { chosenFolder, unreachableReason, writeInFolder } from "../settings/disk-folder.ts";
 import { loadSettings } from "../settings/settings.ts";
 import { load } from "../worker/storage.ts";
 import { z } from "../zod.ts";
 import { FollowedSchema, inTurn, isSaving, settled, startDownload } from "./downloads.ts";
-import type { Followed } from "./downloads.ts";
 import { folderName, sessionMarkdown, shotFile } from "./report.ts";
 import type { Session } from "./session.ts";
 import { zipParts } from "./zip.ts";
@@ -17,8 +19,17 @@ const MEBIBYTE = 1024 * 1024;
 const MAX_STRING_LENGTH = 2 ** 29 - 24;
 
 const PREPARING = "preparing";
-/** The zip being built, before its download starts, or that download followed. */
-const ExportStateSchema = z.union([z.literal(PREPARING), FollowedSchema]);
+/** The zip written in the folder chosen on disk: the folder's name only, the browser gives no path. */
+const WrittenSchema = z.object({ folder: z.string(), file: z.string() });
+/** The zip's download under Downloads, and, when it went there in place of the chosen folder, why. */
+const DownloadedSchema = FollowedSchema.extend({
+  unreachable: z.object({ folder: z.string(), reason: z.string() }).optional(),
+});
+const ExportedSchema = z.union([WrittenSchema, DownloadedSchema]);
+export type Exported = z.infer<typeof ExportedSchema>;
+export type Downloaded = z.infer<typeof DownloadedSchema>;
+/** The zip being built, before it is written or its download starts, or where it went. */
+const ExportStateSchema = z.union([z.literal(PREPARING), ExportedSchema]);
 export type ExportState = z.infer<typeof ExportStateSchema>;
 
 /** Whether this worker is building the zip `export` says is being prepared: a worker started since has lost it. */
@@ -100,7 +111,7 @@ function store(state: ExportState): Promise<void> {
   return chrome.storage.local.set({ export: state });
 }
 
-async function zipUrl(session: Session): Promise<string> {
+async function zipOf(session: Session): Promise<Blob> {
   const shots = await images(session);
   const names = shots.map((image) => image?.name ?? null);
   const encoder = new TextEncoder();
@@ -109,14 +120,37 @@ async function zipUrl(session: Session): Promise<string> {
     { name: "steps.json", data: encoder.encode(sessionJson(session, names)) },
     ...shots.flatMap((image) => (image === null ? [] : [image])),
   ];
-  return dataUrlOf(new Blob(zipParts(entries, new Date()), { type: "application/zip" }));
+  return new Blob(zipParts(entries, new Date()), { type: "application/zip" });
+}
+
+/** The zip written in the chosen folder, or why it could not be; `null` when no folder is chosen. */
+async function intoChosenFolder(
+  file: string,
+  zip: Blob,
+): Promise<{ folder: string; file: string } | { folder: string; reason: string } | null> {
+  let folder: FileSystemDirectoryHandle | null;
+  try {
+    folder = await chosenFolder();
+  } catch (error) {
+    return { folder: "?", reason: unreachableReason(error) };
+  }
+  if (folder === null) {
+    return null;
+  }
+  try {
+    await writeInFolder(folder, file, zip);
+    return { folder: folder.name, file };
+  } catch (error) {
+    return { folder: folder.name, reason: unreachableReason(error) };
+  }
 }
 
 /**
- * Downloads the recording as one zip, `<export folder>/<date>_<name>.zip` under Downloads, and follows it. While the
- * zip builds, `export` says so, so that a popup opened meanwhile does not show the last export's outcome.
+ * Exports the recording as one zip, `<date>_<name>.zip`, into the folder chosen on disk, or under Downloads in the
+ * export folder and followed there. While the zip builds, `export` says so, so that a popup opened meanwhile does not
+ * show the last export's outcome.
  */
-export async function exportSession(): Promise<Followed> {
+export async function exportSession(): Promise<Exported> {
   const session = await load();
   if (session === null) {
     throw new Error("No recording to export.");
@@ -127,10 +161,17 @@ export async function exportSession(): Promise<Followed> {
     await store(PREPARING);
   });
   try {
-    const started = await startDownload(
-      `${folder}/${folderName(session)}.zip`,
-      await zipUrl(session),
-    );
+    const file = `${folderName(session)}.zip`;
+    const zip = await zipOf(session);
+    const chosen = await intoChosenFolder(file, zip);
+    if (chosen !== null && "file" in chosen) {
+      await inTurn(() => store(chosen));
+      return chosen;
+    }
+    const started: Downloaded = {
+      ...(await startDownload(`${folder}/${file}`, await dataUrlOf(zip))),
+      ...(chosen === null ? {} : { unreachable: chosen }),
+    };
     // A download that needs no dialog may end before it is stored: it is read once more after.
     return await inTurn(async () => {
       const now = await settled(started);
@@ -153,6 +194,9 @@ export function exportState(): Promise<ExportState | null> {
       return null;
     }
     const followed = ExportStateSchema.parse(stored);
+    if (followed !== PREPARING && !("id" in followed)) {
+      return followed;
+    }
     if (followed === PREPARING) {
       if (building) {
         return PREPARING;
