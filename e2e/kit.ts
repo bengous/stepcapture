@@ -286,7 +286,8 @@ document.querySelector('#framed').src = location.protocol + '//localhost:' + loc
 </body></html>`;
 
 // A sign-in whose form loads the next document inside a view transition: the old document's last view stays on screen
-// over the new one 1.5 s.
+// over the new one 1.5 s. With `?soon`, the next document goes to another address 900 ms after its transition ends, as
+// a tester who goes on at once.
 const ROUTE_VT = `<!doctype html><html lang="fr"><head><title>Connexion</title>${STYLE}
 <style>@view-transition { navigation: auto }</style></head><body>
 <header>Gestion du personnel · Connexion</header>
@@ -298,6 +299,11 @@ const ROUTE_VT = `<!doctype html><html lang="fr"><head><title>Connexion</title>$
     </form>
   </div>
 </main>
+<script>
+if (new URLSearchParams(location.search).has('soon')) {
+  document.querySelector('form').insertAdjacentHTML('beforeend', '<input type="hidden" name="soon" value="1">');
+}
+</script>
 </body></html>`;
 
 const ROUTE_NEXT_VT = `<!doctype html><html lang="fr"><head><title>Suite</title>${STYLE}
@@ -305,7 +311,16 @@ const ROUTE_NEXT_VT = `<!doctype html><html lang="fr"><head><title>Suite</title>
 ::view-transition-old(root) { animation: hold-old 1500ms step-end both }
 ::view-transition-new(root) { animation: hold-new 1500ms step-end both }
 @keyframes hold-old { from { opacity: 1 } to { opacity: 0 } }
-@keyframes hold-new { from { opacity: 0 } to { opacity: 1 } }</style></head><body>
+@keyframes hold-new { from { opacity: 0 } to { opacity: 1 } }</style>
+<script>
+if (new URLSearchParams(location.search).has('soon')) {
+  addEventListener('pagereveal', (event) => {
+    event.viewTransition?.finished.then(() => {
+      setTimeout(() => history.pushState(null, '', '/route-next-vt?later'), 900);
+    });
+  });
+}
+</script></head><body>
 <header>Gestion du personnel · Suite</header>
 <main><div class="card"><div id="next" style="height:400px;background:#2f9e44"></div></div></main>
 </body></html>`;

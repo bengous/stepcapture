@@ -7,12 +7,12 @@ import { coverDrawing, redrawn } from "./canvas.ts";
 import { coversOf } from "./covers.ts";
 import type { Covers, Measured } from "./covers.ts";
 import { measure } from "./measure.ts";
+import { turnsSpaced } from "./turns.ts";
 
 // What a click or a choice sets off shows only a moment later.
 const SHOT_DELAY_MS = 350;
 // Chrome refuses more than two captureVisibleTab calls per second.
 const SHOT_SPACING_MS = 600;
-let nextShotAt = 0;
 const JPEG_QUALITY = 0.9;
 
 const sleep = (ms: number): Promise<void> =>
@@ -20,12 +20,7 @@ const sleep = (ms: number): Promise<void> =>
     setTimeout(resolve, ms);
   });
 
-/** Waits for the next moment Chrome accepts a capture, and takes it. */
-async function slot(): Promise<void> {
-  const at = Math.max(Date.now(), nextShotAt);
-  nextShotAt = at + SHOT_SPACING_MS;
-  await sleep(at - Date.now());
-}
+const slot = turnsSpaced(SHOT_SPACING_MS);
 
 type Tab = Pick<chrome.tabs.Tab, "id" | "windowId" | "active">;
 
@@ -75,11 +70,54 @@ function addressOf(tabId: number): Promise<string | null> {
   );
 }
 
+/** A capture taken once a view transition in the tab ended, and the tab's address as it was taken. */
+interface Retaken {
+  readonly taken: Capture;
+  readonly address: string | null;
+}
+
+// The capture taken once the transition seen in a tab ends, while it is awaited: every step whose capture saw that
+// transition is served by it, as soon as it ends, rather than each by its own capture, in a row spaced
+// `SHOT_SPACING_MS` apart, by which time the tester may have moved on.
+const retaking = new Map<number, Promise<Retaken>>();
+
+/**
+ * `take`n once no frame of the tab is in a view transition, by the first step whose capture saw one; another step
+ * whose capture saw it while it is awaited is served by the same capture. A transition still running after
+ * `TRANSITION_WAIT_MS` throws: the image would show what no measure covers.
+ */
+function pastTransition(tabId: number, take: () => Promise<Capture>): Promise<Retaken> {
+  const awaited = retaking.get(tabId);
+  if (awaited !== undefined) {
+    return awaited;
+  }
+  const retaken = (async (): Promise<Retaken> => {
+    const until = Date.now() + TRANSITION_WAIT_MS;
+    let running = true;
+    try {
+      while (running && Date.now() < until) {
+        await sleep(TRANSITION_POLL_MS);
+        running = await transitionRunning(tabId);
+      }
+    } finally {
+      // A capture that sees a transition from now on waits on its own: it may be another one.
+      retaking.delete(tabId);
+    }
+    if (running) {
+      throw new Error(IN_TRANSITION);
+    }
+    const taken = await take();
+    return { taken, address: await addressOf(tabId) };
+  })();
+  retaking.set(tabId, retaken);
+  retaken.catch(() => {});
+  return retaken;
+}
+
 /**
  * `take`n again as soon as no frame of the tab is in a view transition, when the first capture was taken during one:
- * the screen then shows the document its measures read. A transition still running after `TRANSITION_WAIT_MS`, or a
- * page that moved on before the second capture (another transition running, another address), throws: the image
- * would show what no measure covers, or a page later than the step's.
+ * the screen then shows the document its measures read (`pastTransition`). A page that moved on before the second
+ * capture (another transition running, another address) throws: the image would show a page later than the step's.
  */
 async function pastTransitions(
   tabId: number | undefined,
@@ -94,34 +132,26 @@ async function pastTransitions(
   }
   // Read as the transition is seen, once the navigation it draws has its address: a later one must not pass for it.
   const address = addressOf(tabId);
-  const until = Date.now() + TRANSITION_WAIT_MS;
-  let running = true;
-  while (running && Date.now() < until) {
-    await sleep(TRANSITION_POLL_MS);
-    running = await transitionRunning(tabId);
-  }
-  if (running) {
-    throw new Error(IN_TRANSITION);
-  }
-  const retaken = await take();
-  const moved = addressOf(tabId);
-  if (inTransition(await retaken.measured.catch(() => [])) || (await moved) !== (await address)) {
+  const { taken: retaken, address: moved } = await pastTransition(tabId, take);
+  if (inTransition(await retaken.measured.catch(() => [])) || moved !== (await address)) {
     throw new Error(MOVED_ON);
   }
-  return retaken;
+  // The image and its measures are the tab's; the fields sent with the step are this step's own.
+  return { ...retaken, sent: taken.sent };
 }
 
 /**
  * A capture during a repaint can fail with "image readback failed": it is tried once more. The frames are asked
  * where their fields are as the capture starts, without delaying it, and again once it is taken. A capture during a
- * view transition is taken again as soon as it ends (`pastTransitions`).
+ * view transition is taken again as soon as it ends, once for every step that saw it (`pastTransitions`).
  */
 export function capture(tab: Tab, sent: readonly FieldsReport[] = []): Promise<Capture> {
+  const asked = Date.now();
   const once = async (): Promise<Capture> => {
     if (!tab.active) {
       throw new Error("the recorded tab was not the visible one");
     }
-    await slot();
+    await slot(asked);
     const during = tab.id === undefined ? null : measure(tab.id);
     during?.catch(() => {});
     const png = await chrome.tabs.captureVisibleTab(tab.windowId, { format: "png" });
