@@ -28,6 +28,7 @@ import { contextOf } from "./context.ts";
 import type { Context } from "./context.ts";
 import { descriptionOf, isInjected, quoted, shownAttributesOf } from "./describe.ts";
 import type { Description } from "./describe.ts";
+import { drawnContentOf } from "./drawn-text.ts";
 
 export interface Block {
   readonly container: string;
@@ -93,7 +94,7 @@ function keptValueOf(field: Element, maskValues: boolean): string | null {
 
 export function stateOf(element: Element, maskValues: boolean): ElementState {
   return {
-    text: quoted(shownContentOf(element, maskValues)).slice(0, 200),
+    text: quoted(drawnContentOf(element, maskValues)).slice(0, 200),
     value: valueOf(element, maskValues),
     checked:
       element instanceof HTMLInputElement &&

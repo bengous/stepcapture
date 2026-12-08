@@ -2,7 +2,8 @@
 // sits under, its opening tag. Ported from pinpoint's overlay/describe.ts; the accessible name is a subset of the W3C
 // computation, its sources taken in the order `nameFrom` lists.
 import { isInChoice, shownEchoes } from "../mask/choice.ts";
-import { MASK, shownContentOf, withoutRepeats } from "../mask/mask.ts";
+import { MASK, withoutRepeats } from "../mask/mask.ts";
+import { drawnContentOf } from "./drawn-text.ts";
 import { precedingAcrossRoots } from "./trees.ts";
 
 export type Attribute = readonly [name: string, value: string];
@@ -289,7 +290,7 @@ function sourcesOf(element: Element, role: string, maskValues: boolean): NameSou
     ariaLabelledBy: labelling.join(" "),
     ariaLabel: attribute("aria-label"),
     native: nativeName(element),
-    content: NAMED_BY_CONTENT.has(role) ? shownContentOf(element, maskValues) : "",
+    content: NAMED_BY_CONTENT.has(role) ? drawnContentOf(element, maskValues) : "",
     title: attribute("title"),
     placeholder: attribute("placeholder"),
   };
@@ -346,7 +347,7 @@ export function descriptionOf(element: Element, maskValues: boolean): Descriptio
     role,
     name: shown(nameFrom(role, sourcesOf(element, role, maskValues))),
     label: shown(labelOf(element)),
-    text: cut(quoted(shownContentOf(element, maskValues)), TEXT_LIMIT),
+    text: cut(quoted(drawnContentOf(element, maskValues)), TEXT_LIMIT),
     heading: headingOf(element),
     openingTag: openingTag(element.localName, attributes),
   };

@@ -606,6 +606,18 @@ document.querySelector('#send').addEventListener('click', () => {
 </script>
 </body></html>`;
 
+// A page whose head holds a title, styles and a script, and whose body holds what the page does not draw beside what it
+// does: a style inside a block and inside a button, a script, a `noscript` and a `template`. Its content is short, so that
+// a click below it lands on `html`, the page's background.
+const BACKGROUND = `<!doctype html><html lang="fr"><head><title>Titre de l'onglet</title>${STYLE}<script>window.headScript = 1;</script></head><body>
+<header>Gestion du personnel · Fiche</header>
+<main><div class="card" id="widget"><style>#widget p { margin: 0 }</style><h6>Bloc stylé</h6><p>Texte du bloc</p></div>
+  <div class="card"><h6>Remarque</h6><div id="remark" contenteditable="true" aria-label="Remarque" style="min-height:24px;border:1px solid #b8c2cc"></div></div>
+  <div class="card"><button type="button" id="styled"><style>#styled { letter-spacing: 1px }</style>Valider</button></div>
+  <noscript>Activez JavaScript</noscript><template><p>Modèle de ligne</p></template></main>
+<script>window.bodyScript = 1;</script>
+</body></html>`;
+
 const PAGES: ReadonlyMap<string, string> = new Map([
   ["/form", FORM],
   ["/frame", FRAME],
@@ -630,6 +642,7 @@ const PAGES: ReadonlyMap<string, string> = new Map([
   ["/typing", TYPING],
   ["/choices", CHOICES],
   ["/blank-frames", BLANK_FRAMES],
+  ["/background", BACKGROUND],
 ]);
 
 const EXTENSION = join(import.meta.dir, "../dist");
