@@ -1,7 +1,7 @@
 // The page's text that repeats a value a field holds, a summary, a greeting, a debug view of a form, found by the
 // recorder for a screenshot's covers (`src/screenshots/fields.ts`): the exact text, in the document of the field or one read with
 // it, while a field holds it.
-import { exactKey, folded, loosened, looseKey, rangesOf, typedLength } from "../mask/fold.ts";
+import { exactKey, exactRangesOf, looseKey, looseRangesOf, typedLength } from "../mask/fold.ts";
 import { isEditable } from "../mask/mask.ts";
 import type { FieldsReport, Rect } from "../messages.ts";
 import { intersect, moved, rectOf, visiblePart } from "./visible.ts";
@@ -199,12 +199,11 @@ function foundIn({ nodes, offsets, text }: ReturnType<typeof textOfPlace>, sough
     { loose: true, secret: false, keys: sought.loose.plain },
     { loose: true, secret: true, keys: sought.loose.secret },
   ].filter(({ keys }) => keys.length > 0);
-  const exact = groups.some(({ loose }) => !loose) ? folded(text) : null;
-  const loose = groups.some(({ loose: isLoose }) => isLoose) ? loosened(text) : null;
+  const exact = exactRangesOf(text);
+  const loose = looseRangesOf(text);
   const found: Found = new Map();
   for (const group of groups) {
-    const fold = group.loose ? loose : exact;
-    for (const [start, end] of fold === null ? [] : rangesOf(fold, group.keys)) {
+    for (const [start, end] of group.loose ? loose(group.keys) : exact(group.keys)) {
       const index = nodeAt(offsets, start);
       const offset = offsets[index] ?? 0;
       const length = nodes[index]?.data.length ?? 0;
