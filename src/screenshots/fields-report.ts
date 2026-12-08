@@ -160,6 +160,11 @@ function transitionWithin(view: Window, depth: number): boolean {
   return false;
 }
 
+/** Whether this frame's document, or that of a frame of its origin within it, is in a view transition now. */
+export function inViewTransition(): boolean {
+  return transitionWithin(globalThis.window, 0);
+}
+
 /** Whether this frame's parent cannot read it, so that it reports for itself: the top frame, or one of another origin. */
 function reportsForItself(): boolean {
   return globalThis.window === globalThis.top || globalThis.frameElement === null;

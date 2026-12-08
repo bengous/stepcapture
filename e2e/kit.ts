@@ -249,11 +249,17 @@ function route(hold) {
 document.querySelector('#enter').addEventListener('click', () => route(0));
 document.querySelector('#enter-late').addEventListener('click', () => route(1500));
 document.querySelector('#enter-after').addEventListener('click', () => setTimeout(() => route(0), 100));
-// Enter in the field: the old view stays drawn 1.5 s over a document that no longer holds it.
+// Enter in the field: the old view stays drawn 1.5 s over a document that no longer holds it. With \`?moved\`, the page
+// goes to another address as soon as the transition ends.
+const moved = new URLSearchParams(location.search).has('moved');
 document.querySelector('#user').addEventListener('keydown', (event) => {
   if (event.key === 'Enter') {
     event.preventDefault();
-    document.startViewTransition(() => route(0));
+    document.startViewTransition(() => route(0)).finished.then(() => {
+      if (moved) {
+        history.pushState(null, '', '/route?later');
+      }
+    });
   }
 });
 </script>
@@ -268,6 +274,15 @@ const ROUTE_NEXT = `<!doctype html><html lang="fr"><head><title>Suite</title>${S
 const ROUTE_FRAMED = `<!doctype html><html lang="fr"><head><title>Connexion encadrée</title>${STYLE}</head><body>
 <header>Gestion du personnel · Connexion encadrée</header>
 <main><div class="card"><iframe id="framed" src="/route" title="Connexion" style="height:420px"></iframe></div></main>
+</body></html>`;
+
+// The same in a frame of another origin (the same server reached as localhost).
+const ROUTE_FRAMED_OTHER = `<!doctype html><html lang="fr"><head><title>Connexion encadrée ailleurs</title>${STYLE}</head><body>
+<header>Gestion du personnel · Connexion encadrée ailleurs</header>
+<main><div class="card"><iframe id="framed" title="Connexion" style="height:420px"></iframe></div></main>
+<script>
+document.querySelector('#framed').src = location.protocol + '//localhost:' + location.port + '/route';
+</script>
 </body></html>`;
 
 // A sign-in whose form loads the next document inside a view transition: the old document's last view stays on screen
@@ -609,6 +624,7 @@ const PAGES: ReadonlyMap<string, string> = new Map([
   ["/route-next", ROUTE_NEXT],
   ["/route-vt", ROUTE_VT],
   ["/route-framed", ROUTE_FRAMED],
+  ["/route-framed-other", ROUTE_FRAMED_OTHER],
   ["/route-next-vt", ROUTE_NEXT_VT],
   ["/widgets", WIDGETS],
   ["/typing", TYPING],

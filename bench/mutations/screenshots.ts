@@ -49,8 +49,22 @@ export const mutations: readonly Mutation[] = [
   {
     name: "a capture during a view transition kept as it is (#60)",
     file: "src/screenshots/shots.ts",
-    from: "while (inTransition(await taken.measured.catch(() => []))) {",
-    to: "while (taken.png === '' && inTransition(await taken.measured.catch(() => []))) {",
+    from: "if (!inTransition(await taken.measured.catch(() => []))) {",
+    to: "if (taken.png !== '' || !inTransition(await taken.measured.catch(() => []))) {",
+    checks: ["e2e:shot-route"],
+  },
+  {
+    name: "a view transition in a frame of another origin not heard while it runs (#60)",
+    file: "src/recorder/content.ts",
+    from: "if (inViewTransition()) {",
+    to: "if (inViewTransition() && globalThis.window === globalThis.top) {",
+    checks: ["e2e:shot-route"],
+  },
+  {
+    name: "a capture taken again after the page went to another address kept (#60)",
+    file: "src/screenshots/shots.ts",
+    from: "(await moved) !== (await address)",
+    to: "(await moved) === '' && (await address) === ''",
     checks: ["e2e:shot-route"],
   },
   {

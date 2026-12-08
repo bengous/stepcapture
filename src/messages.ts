@@ -133,6 +133,8 @@ export type PageMessage =
   | { readonly type: "copy" }
   /** Where the frames show values: the top frame answers with its report, a frame of another origin sends its own. */
   | { readonly type: "fields"; readonly round: string }
+  /** Whether a view transition runs: a frame in one answers `true`, the others do not answer. */
+  | { readonly type: "transition" }
   | { readonly type: "card-saved"; readonly files: readonly Pick<Followed, "file" | "arrival">[] };
 
 /** What `chrome.storage.local` holds: the recording, and one data URL per screenshot. */

@@ -33,7 +33,7 @@ const SECONDS: Readonly<Record<string, number>> = {
   export: 45,
   typing: 43,
   echo: 35,
-  "shot-route": 45,
+  "shot-route": 65,
   "blank-frames": 35,
 };
 

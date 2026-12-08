@@ -1,5 +1,5 @@
 import type { Shot, ShotKey, StepDraft } from "../export/session.ts";
-import type { FieldsReport, RequestOf, StoredShots } from "../messages.ts";
+import type { FieldsReport, PageMessage, RequestOf, StoredShots } from "../messages.ts";
 import { loadSettings } from "../settings/settings.ts";
 // The screenshot of each step, taken of the recorded tab by the service worker, with the fields that show a masked
 // value covered.
@@ -42,6 +42,8 @@ const NOT_LOCATED =
   "the page did not say where its fields are, and the screenshot could show a masked value: it was not kept";
 const IN_TRANSITION =
   "the page was still in a view transition, whose old view the screen showed over the new page, and the screenshot could show a masked value: it was not kept";
+const MOVED_ON =
+  "the page was in a view transition, and moved on before the screenshot could be taken again once it ended: it would not show this step's page, and was not kept";
 
 // A view transition draws a snapshot of the view before a change over the document after it, which no measure of the
 // document places: a capture taken during one is taken again once it ends, waited for this long at most.
@@ -55,36 +57,64 @@ function inTransition(moments: readonly Measured[]): boolean {
   );
 }
 
+/** Whether a frame of the tab says a view transition runs in it: a light question, asked often while one does. */
+async function transitionRunning(tabId: number): Promise<boolean> {
+  const message: PageMessage = { type: "transition" };
+  // No frame answers when none is in one: the message then fails, or gets no reply.
+  const reply: unknown = await chrome.tabs
+    .sendMessage<PageMessage, unknown>(tabId, message)
+    .catch(() => null);
+  return reply === true;
+}
+
+/** The tab's address, or `null` when it cannot be read. */
+function addressOf(tabId: number): Promise<string | null> {
+  return chrome.tabs.get(tabId).then(
+    (tab) => tab.url ?? null,
+    () => null,
+  );
+}
+
 /**
- * `take`n again until no frame of the tab is in a view transition as it is captured, for `TRANSITION_WAIT_MS` at
- * most: the screen then shows the document its measures read. Past that, it throws: what the old view showed has no
- * measure to cover it.
+ * `take`n again as soon as no frame of the tab is in a view transition, when the first capture was taken during one:
+ * the screen then shows the document its measures read. A transition still running after `TRANSITION_WAIT_MS`, or a
+ * page that moved on before the second capture (another transition running, another address), throws: the image
+ * would show what no measure covers, or a page later than the step's.
  */
 async function pastTransitions(
   tabId: number | undefined,
   take: () => Promise<Capture>,
 ): Promise<Capture> {
-  const until = Date.now() + TRANSITION_WAIT_MS;
-  let taken = await take();
-  while (inTransition(await taken.measured.catch(() => []))) {
-    // Measured, not captured, until it ends: Chrome allows few captures a second.
-    let running = true;
-    while (running && Date.now() < until) {
-      await sleep(TRANSITION_POLL_MS);
-      running = tabId !== undefined && inTransition([await measure(tabId)]);
-    }
-    if (Date.now() >= until) {
-      throw new Error(IN_TRANSITION);
-    }
-    taken = await take();
+  const taken = await take();
+  if (tabId === undefined) {
+    return taken;
   }
-  return taken;
+  if (!inTransition(await taken.measured.catch(() => []))) {
+    return taken;
+  }
+  // Read as the transition is seen, once the navigation it draws has its address: a later one must not pass for it.
+  const address = addressOf(tabId);
+  const until = Date.now() + TRANSITION_WAIT_MS;
+  let running = true;
+  while (running && Date.now() < until) {
+    await sleep(TRANSITION_POLL_MS);
+    running = await transitionRunning(tabId);
+  }
+  if (running) {
+    throw new Error(IN_TRANSITION);
+  }
+  const retaken = await take();
+  const moved = addressOf(tabId);
+  if (inTransition(await retaken.measured.catch(() => [])) || (await moved) !== (await address)) {
+    throw new Error(MOVED_ON);
+  }
+  return retaken;
 }
 
 /**
  * A capture during a repaint can fail with "image readback failed": it is tried once more. The frames are asked
  * where their fields are as the capture starts, without delaying it, and again once it is taken. A capture during a
- * view transition is taken again once it ends (`pastTransitions`).
+ * view transition is taken again as soon as it ends (`pastTransitions`).
  */
 export function capture(tab: Tab, sent: readonly FieldsReport[] = []): Promise<Capture> {
   const once = async (): Promise<Capture> => {
