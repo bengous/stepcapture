@@ -1,4 +1,4 @@
-import { shownEchoes } from "../mask/choice.ts";
+import { isInChoice, shownEchoes } from "../mask/choice.ts";
 import {
   hidingRepeats,
   isPasswordField,
@@ -12,7 +12,6 @@ import {
   shownContentOf,
   valueTextAround,
 } from "../mask/mask.ts";
-import { listAround } from "../mask/option-list.ts";
 import { editableText, isEditingHost } from "../recorder/editable.ts";
 import { anchorAbove, anchorBefore, nodeTest, textAfter } from "../xpath/anchors.ts";
 import { aroundOf } from "../xpath/around.ts";
@@ -109,7 +108,7 @@ export function stateOf(element: Element, maskValues: boolean): ElementState {
 
 /**
  * The nearest ancestor that has a heading or legend as a direct child, within a few levels; with `maskValues`, never a
- * heading in a `listbox`: a group's heading there names a part of the option chosen in it.
+ * heading of an option's own (`isInChoice`): a group's heading in a `listbox`, a card's heading that labels its option.
  */
 export function scopeOf(element: Element, maskValues: boolean): Scope | null {
   let current = element.parentElement;
@@ -118,7 +117,7 @@ export function scopeOf(element: Element, maskValues: boolean): Scope | null {
       (child) =>
         SCOPE_HEADINGS.has(child.localName) &&
         !child.contains(element) &&
-        !(maskValues && listAround(child) !== null),
+        !(maskValues && isInChoice(child)),
     );
     const text = heading === undefined ? "" : quoted(heading.textContent);
     if (heading !== undefined && text !== "" && text.length <= 80) {

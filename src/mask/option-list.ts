@@ -51,10 +51,37 @@ function holdsOtherOption(element: Element, option: Element): boolean {
 
 const looseByReading = new WeakMap<object, WeakMap<Element, Element | null>>();
 
+const HEADINGS = 'h1, h2, h3, h4, h5, h6, [role="heading"]';
+
+/**
+ * The card `option` sits in and names as what labels or describes it (`aria-labelledby` on the card's `id`), within
+ * `LOOSE_DEPTH` elements: its heading is the option's title, not a part of the page around a
+ * list. `null` for none.
+ */
+function ownCard(option: Element): Element | null {
+  const named = new Set(
+    REFERENCES.flatMap((name) => (option.getAttribute(name) ?? "").split(/\s+/u)).filter(
+      (id) => id !== "",
+    ),
+  );
+  if (named.size === 0) {
+    return null;
+  }
+  let current = option.parentElement;
+  for (let depth = 0; current !== null && depth < LOOSE_DEPTH; depth += 1) {
+    if (current.id !== "" && named.has(current.id)) {
+      return current;
+    }
+    current = current.parentElement;
+  }
+  return null;
+}
+
 /**
  * The list of `option` when no `listbox` holds it: the nearest element around it that holds another option
  * (`<div class="menu"><div data-airport="…"><div role="option">`), climbing at most `LOOSE_DEPTH` elements and only
- * through elements that hold nothing of the page around a list beside the option (`AROUND_OPTION`). `null` for an
+ * through elements that hold nothing of the page around a list beside the option (`AROUND_OPTION`), but for the heading
+ * of the option's own card (`ownCard`), which names that option. `null` for an
  * option in a `listbox`, or with no other option close enough: it is then alone in its list.
  */
 export function looseListOf(option: Element, reading: object | null): Element | null {
@@ -67,6 +94,7 @@ export function looseListOf(option: Element, reading: object | null): Element | 
     return known;
   }
   let found: Element | null = null;
+  const card = ownCard(option);
   // An option in a `listbox` has its list: one beside it is another list.
   let current = listAround(option) === null ? option.parentElement : null;
   for (let depth = 0; current !== null && depth < LOOSE_DEPTH; depth += 1) {
@@ -74,7 +102,11 @@ export function looseListOf(option: Element, reading: object | null): Element | 
       found = current;
       break;
     }
-    if (Array.from(current.querySelectorAll(AROUND_OPTION)).some((one) => !option.contains(one))) {
+    if (
+      Array.from(current.querySelectorAll(AROUND_OPTION)).some(
+        (one) => !option.contains(one) && !(card?.contains(one) === true && one.matches(HEADINGS)),
+      )
+    ) {
       break;
     }
     current = current.parentElement;

@@ -47,6 +47,9 @@ const OPTIONS = `<!doctype html><html lang="fr"><head><meta charset="utf-8"><tit
   <span id="click-n">Aide sur les formules</span></div></section>
 <section id="sec-cards"><h2>Offres</h2>
   <div class="offers"><div id="card-q" class="offer"><p>Offre Quintale</p><div role="listbox" aria-label="Quantité"><div role="option">1</div><div role="option">2</div></div><div role="option" id="pick-q" aria-labelledby="card-q">Choisir</div></div><div id="card-r" class="offer"><p>Offre Rondale</p><div role="listbox" aria-label="Quantité"><div role="option">1</div><div role="option">2</div></div><div role="option" id="pick-r" aria-labelledby="card-r">Choisir</div></div></div></section>
+<section id="sec-watch"><h2>Montres</h2>
+  <div class="cards"><div id="watch-1" class="card"><h3>Kelvarix Prestige</h3><p>Prix 249 CHF</p><div role="option" id="pick-w1" aria-labelledby="watch-1">Sélectionner</div></div><div id="watch-2" class="card"><h3>Dorvane Classic</h3><p>Prix 99 CHF</p><div role="option" id="pick-w2" aria-labelledby="watch-2">Sélectionner</div></div></div>
+  <button id="after-watch">Continuer vers la montre</button></section>
 <section id="sec-nick"><h2>Surnom</h2>
   <label for="nick">Surnom</label> <input id="nick"> <button id="nick-echo" class="echo">Badge du surnom</button></section>
 <section id="summary"><h2>Résumé</h2><p id="sum"></p><button id="go">Continuer</button></section>
@@ -83,7 +86,8 @@ export const scenarios: readonly Scenario[] = [
       "and next button must stay readable (#58, first round over-masked them); the heading and the name of an option's " +
       "group (#46); a panel an option names that holds its whole list, which must stay readable (#67); a typed value " +
       "the page writes into a class with U+FEFF in it once an option was chosen (#82); a card an option names " +
-      "that holds another list's options, masked as the option's (PR #94, first round read it as a panel).",
+      "that holds another list's options, masked as the option's (PR #94, first round read it as a panel); a card " +
+      "picker whose card holds a heading and labels its option (#97).",
     alsoIn: "e2e/choice-mask.e2e.ts",
     secrets: [
       "1988",
@@ -119,6 +123,9 @@ export const scenarios: readonly Scenario[] = [
       /Velq\s*uorine/u,
       "Quintale",
       "Rondale",
+      "Kelvarix",
+      "Dorvane",
+      "249 CHF",
     ],
     visible: [
       "Pays de livraison",
@@ -128,8 +135,9 @@ export const scenarios: readonly Scenario[] = [
       "Choisissez votre formule ici",
       "Aide sur les formules",
       "Badge du surnom",
+      "Continuer vers la montre",
     ],
-    minSteps: 19,
+    minSteps: 21,
     run: async ({ page, act, settled }) => {
       for (const [label, selector] of [
         ["year-1988", "year-1988"],
@@ -149,6 +157,8 @@ export const scenarios: readonly Scenario[] = [
         ["premiumissime", "on1"],
         ["click-n", "click-n"],
         ["pick-q", "pick-q"],
+        ["pick-w1", "pick-w1"],
+        ["after-watch", "after-watch"],
       ] as const) {
         await act(label, page.locator(`#${selector}`));
       }

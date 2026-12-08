@@ -1148,6 +1148,41 @@ describe("a choice in a select built from other elements, with the mask", () => 
     expect(JSON.stringify(element.targetOf(following, ONE, true))).not.toMatch(/Quintale/u);
   });
 
+  test("an option labelled by its own card, which holds a heading, masks the card as its own (#97)", () => {
+    document.body.innerHTML = `<h2>Montres</h2><div class="cards">
+      <div id="card-1" class="card"><h3>Kelvarix Prestige</h3><p>Prix 249 CHF</p><div role="option" id="pick-1" aria-labelledby="card-1">Sélectionner</div></div>
+      <div id="card-2" class="card"><h3>Dorvane Classic</h3><p>Prix 99 CHF</p><div role="option" id="pick-2" aria-labelledby="card-2">Sélectionner</div></div>
+    </div><button id="next">Continuer</button>`;
+    const option = document.querySelector("#pick-1");
+    const next = document.querySelector("#next");
+    if (option === null || next === null) {
+      throw new Error("No card");
+    }
+    rememberChoice(option);
+    const chosen = element.targetOf(option, ONE, true);
+    expect(JSON.stringify(chosen)).not.toMatch(/Kelvarix|249|Dorvane|99 CHF/u);
+    expect(chosen.description.heading).toBe("Montres");
+    expect(chosen.context).toEqual([]);
+    const after = element.targetOf(next, ONE, true);
+    expect(after.description.name).toBe("Continuer");
+    expect(after.description.heading).toBe("Montres");
+    expect(after.xpaths[0]?.xpath).toBe("//button[@id='next']");
+    expect(JSON.stringify(after)).not.toMatch(/Kelvarix|249|Dorvane/u);
+    // Without the mask, the cards read as the page wrote them.
+    expect(element.targetOf(option, ONE, false).description.heading).toBe("Kelvarix Prestige");
+    // A section the option names, which holds a button beside it, is not its card: its heading stays.
+    document.body.innerHTML = `<section id="sec-z"><h2>Livraison express</h2><div role="option" id="solo" aria-labelledby="sec-z">Oui</div><button id="go-z">Payer</button></section><div class="menu"><div role="option">Alpha</div><div role="option">Bravo</div></div>`;
+    const solo = document.querySelector("#solo");
+    const pay = document.querySelector("#go-z");
+    if (solo === null || pay === null) {
+      throw new Error("No section");
+    }
+    rememberChoice(solo);
+    const paid = element.targetOf(pay, ONE, true);
+    expect(paid.description.heading).toBe("Livraison express");
+    expect(paid.block.html).toContain("Livraison express</h2>");
+  });
+
   test("a list four levels above its option is its list: the option's wrapper is masked as its part (#68)", () => {
     document.body.innerHTML = `<div class="menu"><div class="slot" data-slot="SLOT-QXV"><div><div><div role="option">Quixvane</div></div></div></div><div class="slot" data-slot="SLOT-ORB"><div><div><div role="option">Orbelle</div></div></div></div></div>`;
     const option = document.querySelector("[data-slot='SLOT-QXV'] [role=option]");
