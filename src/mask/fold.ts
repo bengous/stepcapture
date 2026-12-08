@@ -13,6 +13,8 @@
 // those, then compare equal: a value typed with `é` as one character is found where the page writes it as `e` and a
 // combining accent, or as `E` alone. Only those marks: in Devanagari, Thai, Lao and the like a combining mark is a vowel
 // or a virama, a letter of the word (`दिल्ली` without them is three letters), and Japanese voicing marks tell `カ` from `ガ`.
+import { inMarkOrder } from "./mark-order.ts";
+
 const INVISIBLE = /^\p{Cf}$/u;
 // The combining marks dropped, by code point: accents (U+0300 to U+036F and their extensions), Hebrew points and Arabic
 // vowel signs. A pattern of them is refused by the linter, which takes a range bound for a mark that combines.
@@ -166,10 +168,10 @@ function charsFolded(text: string, how: Fold): Mapped {
 const MAX_MARK_RUN = 30;
 
 /**
- * `fold` with each run of marks in its canonical order, as `normalize` puts them (by combining class): the order a
- * keyboard typed them in (a Thai tone mark before the vowel below it) and the one a page that normalises its text writes
- * then compare equal. The characters of a run that moved come from the whole run. A run longer than `MAX_MARK_RUN` is
- * left as it is.
+ * `fold` with each run of marks in its canonical order, as `normalize` puts them (by combining class), a Thai or Lao
+ * nikhahit after the tone marks (`inMarkOrder`): the order a keyboard typed them in (a Thai tone mark before
+ * the vowel below it) and the one a page that normalises its text writes then compare equal. The characters of a run
+ * that moved come from the whole run. A run longer than `MAX_MARK_RUN` is left as it is.
  */
 function inCanonicalOrder(fold: Mapped): Mapped {
   const { text } = fold;
@@ -180,7 +182,7 @@ function inCanonicalOrder(fold: Mapped): Mapped {
     if (run.length > MAX_MARK_RUN * 2 || Array.from(run).length > MAX_MARK_RUN) {
       continue;
     }
-    const ordered = run.normalize("NFD");
+    const ordered = inMarkOrder(run);
     if (ordered === run || ordered.length !== run.length) {
       continue;
     }

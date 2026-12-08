@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test";
 
-import { exactKey, folded, loosened, looseKey, rangesOf } from "./fold.ts";
+import { exactKey, folded, loosened, looseKey, marked, rangesOf } from "./fold.ts";
 
 describe("folded", () => {
   test("is the text itself, with no map, for ASCII", () => {
@@ -58,6 +58,35 @@ describe("a run of marks", () => {
   test("two marks typed out of their canonical order compare equal to the order a page normalises them to", () => {
     const typed = String.fromCodePoint(0x0e_1b, 0x0e_48, 0x0e_38);
     expect(loosened(typed).text).toBe(loosened(typed.normalize("NFC")).text);
+  });
+
+  test("a Thai or Lao nikhahit written before the tone mark compares equal to the sara am typed after it", () => {
+    // น้ำ typed (tone mark, sara am) and นํ้า written by the page (nikhahit, tone mark, sara aa).
+    expect(loosened("\u0E19\u0E4D\u0E49\u0E32").text).toBe(loosened("\u0E19\u0E49\u0E33").text);
+    expect(loosened("\u0E99\u0ECD\u0EC9\u0EB2").text).toBe(loosened("\u0E99\u0EC9\u0EB3").text);
+    // A tone mark that is already before the nikhahit stays there, the one of the other script too.
+    expect(loosened("\u0E48\u0E33").text).toBe("\u0E48\u0E4D\u0E32");
+    expect(loosened("\u0EC8\u0E4D\u0E32").text).toBe("\u0E4D\u0EC8\u0E32");
+    // A mark without combining class stops it, as it stops any other mark: two marks above stack in the order written.
+    expect(loosened("\u0E19\u0E4D\u0E31").text).not.toBe(loosened("\u0E19\u0E31\u0E4D").text);
+    expect(loosened("\u0E19\u0E4D\u0E47\u0E49").text).toBe("\u0E19\u0E4D\u0E47\u0E49");
+    // The range masked is the page's sara am, whatever its order.
+    expect(
+      rangesOf(loosened("x \u0E19\u0E4D\u0E49\u0E32 y"), [looseKey("\u0E19\u0E49\u0E33")]),
+    ).toEqual([[2, 6]]);
+  });
+
+  test("a run of marks with a nikhahit folds again to itself", () => {
+    const marks = ["\u0E4D", "\u0E49", "\u0E38", "\u0301", "\u0E31", "\u0ECD", "\u0EC8", "\u0323"];
+    for (const first of marks) {
+      for (const second of marks) {
+        for (const third of marks) {
+          const text = `\u0E19${first}${second}${third}`;
+          expect(marked(marked(text).text).text).toBe(marked(text).text);
+          expect(folded(folded(text).text).text).toBe(folded(text).text);
+        }
+      }
+    }
   });
 
   test("a page of thousands of stacked marks is folded at once, without throwing", () => {
