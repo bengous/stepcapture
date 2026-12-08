@@ -100,6 +100,21 @@ describe("descriptionOf", () => {
     );
   });
 
+  test("reads only the text the page draws: not the head, a style, a script, a noscript or a template", () => {
+    document.head.innerHTML = "<title>Onglet</title><style>body { margin: 0 }</style>";
+    render(
+      '<p>Fiche</p><button><style>b { color: red }</style>Valider</button><script>run()</script><noscript>Sans JS</noscript><template>Modèle</template><div contenteditable="true">Secret</div>',
+      "p",
+    );
+    const page = document.documentElement;
+    expect(descriptionOf(page, false).text).toBe("FicheValiderSecret");
+    expect(descriptionOf(page, true).text).toBe("FicheValider••••");
+    expect(element.stateOf(page, true).text).toBe("FicheValider••••");
+    const button = document.querySelector("button");
+    expect(button === null ? null : descriptionOf(button, false).name).toBe("Valider");
+    document.head.innerHTML = "";
+  });
+
   test("takes an aria-labelledby before anything else", () => {
     const button = render(
       '<span id="t">Fermer la fenêtre</span><button aria-labelledby="t">×</button>',
