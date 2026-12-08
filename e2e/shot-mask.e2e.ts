@@ -531,6 +531,7 @@ const TURNED_VALUES = {
   turned: ["Code-Demi-3201", "Puce-Demi-3202"],
   "turned-other": ["Code-Renverse-3301", "Puce-Renverse-3302"],
   shadowed: ["Code-Ombre-3501", "Puce-Ombre-3502"],
+  slotted: ["Code-Emplacement-3601", "Puce-Emplacement-3602"],
   moved: ["Code-Deplace-3401", "Puce-Deplace-3402"],
 } as const;
 
@@ -576,7 +577,7 @@ async function turnedBox(
 
 /**
  * Frames a transform mirrors or turns half a turn without changing their drawn size, on the kit's `/masked-turned`
- * page (#95), one of them in a shadow root: with the mask option each is covered whole, of the same origin or of
+ * page (#95), one of them in a shadow root, one slotted into a shadow root that mirrors its slot: with the mask option each is covered whole, of the same origin or of
  * another; without it, each value
  * shows where the turned frame draws it. A frame only moved by a translation keeps its fields placed one by one: its
  * labels stay readable.
@@ -608,6 +609,7 @@ async function recordTurned(maskValues: boolean): Promise<void> {
     turned: [true, true],
     "turned-other": [true, true],
     shadowed: [false, true],
+    slotted: [true, false],
   } as const;
   const values: Record<string, Box | null> = {};
   const wholes: Record<string, Box | null> = {};

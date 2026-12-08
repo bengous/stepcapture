@@ -100,6 +100,21 @@ describe("descriptionOf", () => {
     );
   });
 
+  test("reads only the text the page draws: not the head, a style, a script, a noscript or a template", () => {
+    document.head.innerHTML = "<title>Onglet</title><style>body { margin: 0 }</style>";
+    render(
+      '<p>Fiche</p><button><style>b { color: red }</style>Valider</button><script>run()</script><noscript>Sans JS</noscript><template>Modèle</template><div contenteditable="true">Secret</div>',
+      "p",
+    );
+    const page = document.documentElement;
+    expect(descriptionOf(page, false).text).toBe("FicheValiderSecret");
+    expect(descriptionOf(page, true).text).toBe("FicheValider••••");
+    expect(element.stateOf(page, true).text).toBe("FicheValider••••");
+    const button = document.querySelector("button");
+    expect(button === null ? null : descriptionOf(button, false).name).toBe("Valider");
+    document.head.innerHTML = "";
+  });
+
   test("takes an aria-labelledby before anything else", () => {
     const button = render(
       '<span id="t">Fermer la fenêtre</span><button aria-labelledby="t">×</button>',
@@ -295,7 +310,7 @@ describe("locatorFacts", () => {
 
   test("finds no scope without a heading among the near ancestors", () => {
     const button = render("<div><div><button>Ok</button></div></div>", "button");
-    expect(element.scopeOf(button)).toBeNull();
+    expect(element.scopeOf(button, false)).toBeNull();
   });
 
   test("indexes siblings of the same tag in the absolute path", () => {
@@ -1031,6 +1046,165 @@ describe("a choice in a select built from other elements, with the mask", () => 
     expect(element.targetOf(list, ONE, true).description.openingTag).toBe(
       '<div role="listbox" id="one" data-kind="KIND-UN">',
     );
+  });
+
+  test("a group of options names part of the choice: its heading and name scope nothing and are masked (#46)", () => {
+    // As MUI groups an autocomplete's options, then as Select2 names a group, then a group headed by a heading.
+    document.body.innerHTML = `<h2>Films</h2><ul role="listbox" id="films"><li class="MuiAutocomplete-group"><div class="MuiListSubheader-root">Quorvantes</div><ul class="MuiAutocomplete-groupUl"><li role="option" id="films-option-0" class="MuiAutocomplete-option">Quaxel</li><li role="option" id="films-option-1" class="MuiAutocomplete-option">Quimbre</li></ul></li><li class="MuiAutocomplete-group"><div class="MuiListSubheader-root">Brelandes</div><ul class="MuiAutocomplete-groupUl"><li role="option" id="films-option-2" class="MuiAutocomplete-option">Brask</li></ul></li></ul>
+      <ul role="listbox" id="zones"><li role="group" aria-label="Zone Tharvique" data-group="THARV" data-i="1988"><strong>Zone Tharvique</strong><ul><li role="option" data-i="0">Tharvel</li><li role="option" data-i="1">Thormes</li></ul></li><li role="group" aria-label="Zone Ombrelle" data-group="OMBR" data-i="2047"><strong>Zone Ombrelle</strong><ul><li role="option" data-i="2">Ombrin</li><li role="option" data-i="3">Orvelle</li></ul></li></ul>
+      <div role="listbox" id="ports"><div class="grp"><h3>Vexlandie</h3><div role="option">Vexport</div><div role="option">Vexhaven</div></div><div class="grp"><h3>Morlandie</h3><div role="option">Morport</div></div></div>
+      <button id="after">Valider le choix</button>`;
+    // A group's attribute shaped as the options' place, but not the group's own place, may be the value (a year).
+    const groupNames =
+      /Quorvantes|Brelandes|Tharvique|THARV|Ombrelle|OMBR|Vexlandie|Morlandie|1988|2047/u;
+    for (const selector of ["#films-option-1", "#zones [role=option]", "#ports [role=option]"]) {
+      const option = document.querySelector(selector);
+      if (option === null) {
+        throw new Error(`No ${selector}`);
+      }
+      rememberChoice(option);
+      const target = element.targetOf(option, ONE, true);
+      expect([selector, JSON.stringify(target).match(groupNames)?.[0] ?? null]).toEqual([
+        selector,
+        null,
+      ]);
+      // Without the mask, the group reads as the page wrote it, and scopes a candidate.
+      expect(JSON.stringify(element.targetOf(option, ONE, false))).toMatch(groupNames);
+    }
+    // What every group carries stays, as what every option carries does.
+    const films = document.querySelector("#films-option-1");
+    expect(films === null ? "" : element.targetOf(films, ONE, true).block.html).toContain(
+      '<li class="MuiAutocomplete-group"><div class="MuiListSubheader-root">••••</div><ul class="MuiAutocomplete-groupUl">',
+    );
+    // Without the mask, the group's heading is the heading the option is under, and scopes a candidate.
+    const port = document.querySelector("#ports [role=option]");
+    if (port === null) {
+      throw new Error("No port");
+    }
+    expect(descriptionOf(port, false).heading).toBe("Vexlandie");
+    expect(element.scopeOf(port, false)?.headingText).toBe("Vexlandie");
+    expect(element.scopeOf(port, true)?.headingText).not.toBe("Vexlandie");
+    const heading = document.querySelector("#ports h3");
+    expect(heading === null ? "" : element.targetOf(heading, ONE, true).description.name).toBe(
+      "••••",
+    );
+    // What follows the lists is the page's: its own name, under the page's heading, not a group's.
+    const after = document.querySelector("#after");
+    const next = after === null ? null : element.targetOf(after, ONE, true);
+    expect(next?.description.name).toBe("Valider le choix");
+    expect(next?.description.heading).toBe("Films");
+    expect(next?.xpaths[0]?.xpath).toBe("//button[@id='after']");
+  });
+
+  test("what labels a chosen option outside it scopes none of its candidates", () => {
+    document.body.innerHTML = `<div role="listbox"><div role="option" id="lo-1" aria-labelledby="lab-l1">Lorvanne</div><div role="option" id="lo-2" aria-labelledby="lab-l2">Kestrelle</div></div><span id="lab-l1" hidden>Quai numéro neuf</span><span id="lab-l2" hidden>Quai numéro dix</span>`;
+    const option = document.querySelector("#lo-1");
+    if (option === null) {
+      throw new Error("No option");
+    }
+    rememberChoice(option);
+    expect(JSON.stringify(element.targetOf(option, ONE, true))).not.toMatch(/Quai/u);
+    expect(element.locatorFacts(option, descriptionOf(option, false), false).labelledBy).toEqual({
+      tag: "span",
+      text: "Quai numéro neuf",
+    });
+  });
+
+  test("a panel that labels its whole list is the page's: only the options in it are masked (#67)", () => {
+    document.body.innerHTML = `<section><h2>Plan</h2><div id="panel-n" class="card"><p>Choisissez votre formule ici</p><div class="plans"><div role="option" id="on1" aria-labelledby="panel-n">Premiumissime</div><div role="option" id="on2">Basiquement</div></div><span id="click-n">Aide sur les formules</span></div></section>`;
+    const option = document.querySelector("#on1");
+    const help = document.querySelector("#click-n");
+    if (option === null || help === null) {
+      throw new Error("No option");
+    }
+    rememberChoice(option);
+    const chosen = element.targetOf(option, ONE, true);
+    expect(JSON.stringify(chosen)).not.toMatch(/Premiumissime|Basiquement/u);
+    const next = element.targetOf(help, ONE, true);
+    expect(next.state.text).toBe("Aide sur les formules");
+    expect(next.xpaths[0]?.xpath).toBe("//span[@id='click-n']");
+    expect(next.block.html).toContain("<p>Choisissez votre formule ici</p>");
+    expect(next.block.html).toContain('class="card"><p>Choisissez votre formule ici</p>');
+    expect(JSON.stringify(next)).not.toMatch(/Premiumissime|Basiquement/u);
+    // A card that holds its option alone, and labels it, is that option's: masked as it is.
+    document.body.innerHTML = `<div class="plans"><div id="card-z" class="offer"><p>Offre Zénithale</p><div role="option" aria-labelledby="card-z">Choisir</div></div><div id="card-b" class="offer"><p>Offre Basale</p><div role="option" aria-labelledby="card-b">Choisir</div></div></div><span id="after-z">Suite</span>`;
+    const card = document.querySelector("#card-z [role=option]");
+    const after = document.querySelector("#after-z");
+    if (card === null || after === null) {
+      throw new Error("No card");
+    }
+    rememberChoice(card);
+    expect(JSON.stringify(element.targetOf(card, ONE, true))).not.toMatch(/Zénith|Basale/u);
+    expect(JSON.stringify(element.targetOf(after, ONE, true))).not.toMatch(/Zénith/u);
+    // A card that holds its option with another list's options (a quantity) is the option's still.
+    document.body.innerHTML = `<div class="plans"><div id="card-q" class="offer"><p>Offre Quintale</p><div role="listbox" aria-label="Quantité"><div role="option">1</div><div role="option">2</div></div><div role="option" aria-labelledby="card-q">Choisir</div></div><div id="card-r" class="offer"><p>Offre Rondale</p><div role="listbox" aria-label="Quantité"><div role="option">1</div><div role="option">2</div></div><div role="option" aria-labelledby="card-r">Choisir</div></div></div><span id="after-q">Suite</span>`;
+    const quint = document.querySelector("[aria-labelledby='card-q']");
+    const following = document.querySelector("#after-q");
+    if (quint === null || following === null) {
+      throw new Error("No card");
+    }
+    rememberChoice(quint);
+    expect(JSON.stringify(element.targetOf(quint, ONE, true))).not.toMatch(/Quintale|Rondale/u);
+    expect(JSON.stringify(element.targetOf(following, ONE, true))).not.toMatch(/Quintale/u);
+  });
+
+  test("an option labelled by its own card, which holds a heading, masks the card as its own (#97)", () => {
+    document.body.innerHTML = `<h2>Montres</h2><div class="cards">
+      <div id="card-1" class="card"><h3>Kelvarix Prestige</h3><p>Prix 249 CHF</p><div role="option" id="pick-1" aria-labelledby="card-1">Sélectionner</div></div>
+      <div id="card-2" class="card"><h3>Dorvane Classic</h3><p>Prix 99 CHF</p><div role="option" id="pick-2" aria-labelledby="card-2">Sélectionner</div></div>
+    </div><button id="next">Continuer</button>`;
+    const option = document.querySelector("#pick-1");
+    const next = document.querySelector("#next");
+    if (option === null || next === null) {
+      throw new Error("No card");
+    }
+    rememberChoice(option);
+    const chosen = element.targetOf(option, ONE, true);
+    expect(JSON.stringify(chosen)).not.toMatch(/Kelvarix|249|Dorvane|99 CHF/u);
+    expect(chosen.description.heading).toBe("Montres");
+    expect(chosen.context).toEqual([]);
+    const after = element.targetOf(next, ONE, true);
+    expect(after.description.name).toBe("Continuer");
+    expect(after.description.heading).toBe("Montres");
+    expect(after.xpaths[0]?.xpath).toBe("//button[@id='next']");
+    expect(JSON.stringify(after)).not.toMatch(/Kelvarix|249|Dorvane/u);
+    // Without the mask, the cards read as the page wrote them.
+    expect(element.targetOf(option, ONE, false).description.heading).toBe("Kelvarix Prestige");
+    // A section the option names, which holds a button beside it, is not its card: its heading stays.
+    document.body.innerHTML = `<section id="sec-z"><h2>Livraison express</h2><div role="option" id="solo" aria-labelledby="sec-z">Oui</div><button id="go-z">Payer</button></section><div class="menu"><div role="option">Alpha</div><div role="option">Bravo</div></div>`;
+    const solo = document.querySelector("#solo");
+    const pay = document.querySelector("#go-z");
+    if (solo === null || pay === null) {
+      throw new Error("No section");
+    }
+    rememberChoice(solo);
+    const paid = element.targetOf(pay, ONE, true);
+    expect(paid.description.heading).toBe("Livraison express");
+    expect(paid.block.html).toContain("Livraison express</h2>");
+  });
+
+  test("a list four levels above its option is its list: the option's wrapper is masked as its part (#68)", () => {
+    document.body.innerHTML = `<div class="menu"><div class="slot" data-slot="SLOT-QXV"><div><div><div role="option">Quixvane</div></div></div></div><div class="slot" data-slot="SLOT-ORB"><div><div><div role="option">Orbelle</div></div></div></div></div>`;
+    const option = document.querySelector("[data-slot='SLOT-QXV'] [role=option]");
+    if (option === null) {
+      throw new Error("No option");
+    }
+    rememberChoice(option);
+    expect(JSON.stringify(element.targetOf(option, ONE, true))).not.toMatch(/QXV|ORB/u);
+  });
+
+  test("an element an option names, read inside a larger one, shows its text masked (#68)", () => {
+    document.body.innerHTML = `<div role="listbox"><div role="option" aria-describedby="desc-q">Quellin</div><div role="option" aria-describedby="desc-o">Orvane</div></div><div id="notes" class="notes"><span id="desc-q">À propos de Quellin</span> et la suite</div>`;
+    const notes = document.querySelector("#notes");
+    expect(notes === null ? "" : element.targetOf(notes, ONE, true).state.text).toBe(
+      "•••• et la suite",
+    );
+  });
+
+  test("an option inside another, both alone, has no peers: what it names stays the page's (#68)", () => {
+    document.body.innerHTML = `<div class="x"><div role="option" id="outer">Dehors<div><div role="option" id="inner" aria-describedby="note-i">Dedans</div></div></div></div><span id="note-i">Note lisible</span>`;
+    const note = document.querySelector("#note-i");
+    expect(note === null ? "" : element.targetOf(note, ONE, true).state.text).toBe("Note lisible");
   });
 
   test("an option holding a list of options is masked as an option, its own text and attributes", () => {

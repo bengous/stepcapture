@@ -5,7 +5,7 @@ The fields of `steps.json`, as `steps.md` writes them too, step by step. The for
 ## Action and target
 
 - The action and the page path.
-- The target: role or tag, accessible name, label, nearest heading before it (for an element in an open shadow root, the last heading before it in that root, else the last one before the root's host, as the page shows them), opening tag, and for a check its visibility, disabled state, value and text at that moment.
+- The target: role or tag, accessible name, label, nearest heading before it (for an element in an open shadow root, the last heading before it in that root, else the last one before the root's host, as the page shows them), opening tag, and for a check its visibility, disabled state, value and text at that moment. A name or a text taken from the element's content is the text the page draws: the `<head>` (the tab's title, styles, scripts) and a `<style>`, `<script>`, `<noscript>` or `<template>` in the body are left out, so that a click on the page's background, which lands on `html`, is not named by them. An XPath's `text` below is the element's whole text, as XPath reads it.
 
 ## XPath candidates
 

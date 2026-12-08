@@ -130,7 +130,8 @@ function isTypedText(element: Element): boolean {
 /**
  * Whether the text of `element` is a value the tester typed or chose, masked with the mask option: a text area's or an
  * editable element's; a native select's, its options, one of which is chosen; an option's of a select built from other
- * elements; a combobox's built from other elements, which shows the option chosen.
+ * elements; a combobox's built from other elements, which shows the option chosen; a `listbox`'s, its options' and
+ * the headings of its groups, which name a part of the option chosen in them.
  */
 export function isValueText(element: Element): boolean {
   return (
@@ -138,6 +139,7 @@ export function isValueText(element: Element): boolean {
     element.localName === "select" ||
     isChoice(element) ||
     roleOf(element) === "combobox" ||
+    roleOf(element) === "listbox" ||
     (element.id !== "" && describesChoice(element))
   );
 }

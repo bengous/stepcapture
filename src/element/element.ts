@@ -1,4 +1,4 @@
-import { shownEchoes } from "../mask/choice.ts";
+import { isInChoice, shownEchoes } from "../mask/choice.ts";
 import {
   hidingRepeats,
   isPasswordField,
@@ -28,6 +28,7 @@ import { contextOf } from "./context.ts";
 import type { Context } from "./context.ts";
 import { descriptionOf, isInjected, quoted, shownAttributesOf } from "./describe.ts";
 import type { Description } from "./describe.ts";
+import { drawnContentOf } from "./drawn-text.ts";
 
 export interface Block {
   readonly container: string;
@@ -93,7 +94,7 @@ function keptValueOf(field: Element, maskValues: boolean): string | null {
 
 export function stateOf(element: Element, maskValues: boolean): ElementState {
   return {
-    text: quoted(shownContentOf(element, maskValues)).slice(0, 200),
+    text: quoted(drawnContentOf(element, maskValues)).slice(0, 200),
     value: valueOf(element, maskValues),
     checked:
       element instanceof HTMLInputElement &&
@@ -105,12 +106,18 @@ export function stateOf(element: Element, maskValues: boolean): ElementState {
   };
 }
 
-/** The nearest ancestor that has a heading or legend as a direct child, within a few levels. */
-export function scopeOf(element: Element): Scope | null {
+/**
+ * The nearest ancestor that has a heading or legend as a direct child, within a few levels; with `maskValues`, never a
+ * heading of an option's own (`isInChoice`): a group's heading in a `listbox`, a card's heading that labels its option.
+ */
+export function scopeOf(element: Element, maskValues: boolean): Scope | null {
   let current = element.parentElement;
   for (let depth = 0; current !== null && depth < SCOPE_DEPTH; depth += 1) {
     const heading = [...current.children].find(
-      (child) => SCOPE_HEADINGS.has(child.localName) && !child.contains(element),
+      (child) =>
+        SCOPE_HEADINGS.has(child.localName) &&
+        !child.contains(element) &&
+        !(maskValues && isInChoice(child)),
     );
     const text = heading === undefined ? "" : quoted(heading.textContent);
     if (heading !== undefined && text !== "" && text.length <= 80) {
@@ -153,11 +160,13 @@ function labelModeOf(element: Element): LabelMode | null {
 }
 
 /** Never the text of an element inside it: a combobox's is its value. */
-function labelledByOf(element: Element): LocatorFacts["labelledBy"] {
+function labelledByOf(element: Element, maskValues: boolean): LocatorFacts["labelledBy"] {
   for (const id of (element.getAttribute("aria-labelledby") ?? "").trim().split(/\s+/u)) {
     // oxlint-disable-next-line unicorn/prefer-query-selector -- an id is not always a CSS identifier (`1st`).
     const one = id === "" ? null : element.ownerDocument.getElementById(id);
-    const text = one === null || element.contains(one) ? "" : quoted(one.textContent);
+    // With the mask, never a label whose text is a value: what labels an option outside it names the option.
+    const value = maskValues && one !== null && valueTextAround(one) !== null;
+    const text = one === null || value || element.contains(one) ? "" : quoted(one.textContent);
     if (one !== null && text !== "" && text.length <= ATTRIBUTE_LIMIT) {
       return { tag: one.localName, text };
     }
@@ -176,10 +185,10 @@ export function locatorFacts(
     role: description.role,
     label: description.label,
     labelMode: labelModeOf(element),
-    labelledBy: labelledByOf(element),
+    labelledBy: labelledByOf(element, maskValues),
     text: quoted(shownContentOf(element, maskValues)),
     leaf: element.childElementCount === 0,
-    scope: scopeOf(element),
+    scope: scopeOf(element, maskValues),
     around: aroundOf(element, maskValues),
     anchor: anchorAbove(element, maskValues),
     before: anchorBefore(element, maskValues),
@@ -327,7 +336,7 @@ export function targetOf(element: Element, locate: LocateXPath, maskValues: bool
       description,
       xpaths: rankXPaths(unmaskedCandidates(candidates), locate),
       block: contextBlock(element, maskValues),
-      context: contextOf(element, (field) => keptValueOf(field, maskValues)),
+      context: contextOf(element, (field) => keptValueOf(field, maskValues), maskValues),
       state: stateOf(element, maskValues),
     };
   });

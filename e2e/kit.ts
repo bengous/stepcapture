@@ -524,12 +524,14 @@ const CHOICES = `<!doctype html><html lang="fr"><head><title>Dossier</title>${ST
       <div role="listbox" id="langue-list" aria-labelledby="langue-label" hidden><a role="option" href="/lang/it" class="lang">Italiano</a><a role="option" href="/lang/rm" class="lang">Rumantsch</a></div></div></div>
     <div class="row"><span id="niveau-label">Niveau</span><div><div role="combobox" id="niveau" aria-labelledby="niveau-label" aria-controls="niveau-list" aria-expanded="false" tabindex="0">Choisir</div>
       <ul role="listbox" id="niveau-list" aria-labelledby="niveau-label" hidden><li role="option" class="MuiMenuItem-root" data-value="niveau-bas">Bas</li><li role="option" class="MuiMenuItem-root" data-value="niveau-moyen">Moyen</li><li role="option" class="MuiMenuItem-root" data-value="niveau-eleve">Élevé</li></ul></div></div>
+    <div class="row"><span id="service-label">Service</span><div><div role="combobox" id="service" aria-labelledby="service-label" aria-controls="service-list" aria-expanded="false" tabindex="0">Choisir</div>
+      <ul role="listbox" id="service-list" aria-labelledby="service-label" hidden><li class="group"><div class="group-label">Quorvantes</div><ul class="group-ul"><li role="option" id="service-option-0" class="option">Quaxeline</li><li role="option" id="service-option-1" class="option">Quimbrelle</li></ul></li><li class="group"><div class="group-label">Brelandes</div><ul class="group-ul"><li role="option" id="service-option-2" class="option">Braskovane</li></ul></li></ul></div></div>
     <div class="actions"><p id="summary">Pays choisi : aucun</p> <button type="button" id="valider">Valider</button></div>
   </div>
 </main>
 <script>
 document.querySelector('#nom').addEventListener('input', (event) => { document.title = 'Dossier de ' + event.target.value; });
-for (const name of ['pays', 'livraison', 'langue', 'niveau']) {
+for (const name of ['pays', 'livraison', 'langue', 'niveau', 'service']) {
   const field = document.querySelector('#' + name);
   const list = document.querySelector('#' + name + '-list');
   // As MUI's menu does, the list opened takes the focus on its first option, and the arrows move it.
@@ -609,8 +611,8 @@ document.querySelector('#send').addEventListener('click', () => {
 // Frames a transform turns or mirrors without changing the size they are drawn at, each typed in and beside a chip
 // the frame's page made: mirrored by `transform` on the frame, turned half a turn by `rotate` on an element around
 // it, a frame of another origin turned half a turn with no border, whose drawn box then has its viewport's size, and a
-// frame in the shadow root of an element flipped upside down. Then a frame only moved by a translation, whose fields
-// are placed as they are.
+// frame in the shadow root of an element flipped upside down, and a frame of the page slotted into a shadow root
+// that mirrors its slot. Then a frame only moved by a translation, whose fields are placed as they are.
 const TURNED = `<!doctype html><html lang="fr"><head><title>Cadres retournés</title>${STYLE}</head><body>
 <header>Gestion du personnel · Cadres retournés</header>
 <main>
@@ -619,6 +621,7 @@ const TURNED = `<!doctype html><html lang="fr"><head><title>Cadres retournés</t
     <div style="rotate:180deg"><iframe id="turned" src="/masked-frame" title="Demi-tour"></iframe></div>
     <iframe id="turned-other" title="Demi-tour autre origine" style="border:0;transform:rotate(180deg)"></iframe>
     <div id="flipped" style="transform:scaleY(-1)"></div>
+    <div id="slot-host"><iframe id="slotted" src="/masked-frame" title="Dans un emplacement"></iframe></div>
     <iframe id="moved" src="/masked-frame" title="Déplacé" style="transform:translate(12px,4px)"></iframe>
     <button type="button" id="done">Terminer</button>
   </div>
@@ -626,7 +629,20 @@ const TURNED = `<!doctype html><html lang="fr"><head><title>Cadres retournés</t
 <script>
 document.querySelector('#turned-other').src = location.protocol + '//localhost:' + location.port + '/masked-frame';
 document.querySelector('#flipped').attachShadow({ mode: 'open' }).innerHTML = '<iframe id="shadowed" src="/masked-frame" title="Dans une ombre" style="width:100%;height:90px;border:1px dashed #b8c2cc"></iframe>';
+document.querySelector('#slot-host').attachShadow({ mode: 'open' }).innerHTML = '<div style="transform:scaleX(-1)"><slot></slot></div>';
 </script>
+</body></html>`;
+
+// A page whose head holds a title, styles and a script, and whose body holds what the page does not draw beside what it
+// does: a style inside a block and inside a button, a script, a `noscript` and a `template`. Its content is short, so that
+// a click below it lands on `html`, the page's background.
+const BACKGROUND = `<!doctype html><html lang="fr"><head><title>Titre de l'onglet</title>${STYLE}<script>window.headScript = 1;</script></head><body>
+<header>Gestion du personnel · Fiche</header>
+<main><div class="card" id="widget"><style>#widget p { margin: 0 }</style><h6>Bloc stylé</h6><p>Texte du bloc</p></div>
+  <div class="card"><h6>Remarque</h6><div id="remark" contenteditable="true" aria-label="Remarque" style="min-height:24px;border:1px solid #b8c2cc"></div></div>
+  <div class="card"><button type="button" id="styled"><style>#styled { letter-spacing: 1px }</style>Valider</button></div>
+  <noscript>Activez JavaScript</noscript><template><p>Modèle de ligne</p></template></main>
+<script>window.bodyScript = 1;</script>
 </body></html>`;
 
 const PAGES: ReadonlyMap<string, string> = new Map([
@@ -654,6 +670,7 @@ const PAGES: ReadonlyMap<string, string> = new Map([
   ["/typing", TYPING],
   ["/choices", CHOICES],
   ["/blank-frames", BLANK_FRAMES],
+  ["/background", BACKGROUND],
 ]);
 
 const EXTENSION = join(import.meta.dir, "../dist");

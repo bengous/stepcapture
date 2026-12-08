@@ -1,7 +1,7 @@
 // What names a chosen option beyond its text stays out of a masked recording, in Playwright's Chromium with the
 // unpacked extension, on the kit's `/choices` page: a country list as intl-tel-input renders it (codes, flag class,
 // image `alt`, the option's id named again by the field that shows the choice), a language picker built from links, a
-// select whose `data-value` is not its label, a page title that repeats the name typed, a summary that repeats the
+// select whose `data-value` is not its label, a list grouped under headings, a page title that repeats the name typed, a summary that repeats the
 // country chosen. Recorded with values masked: the steps in storage, a copied element card, steps.md and steps.json in
 // the export zip on disk, and a replay of that zip with scripts/replay.ts. Then recorded again unmasked, where every
 // attribute reads as the page wrote it.
@@ -51,9 +51,15 @@ const NAMING = [
   "+43",
   "+39",
   "flags/at",
+  // A list grouped as MUI groups an autocomplete's options: the group's heading names part of the choice (#46).
+  "Quorvantes",
+  "Brelandes",
+  "Quimbrelle",
+  "Quaxeline",
+  "Braskovane",
 ];
 // The page's load, then each action.
-const STEPS = 11;
+const STEPS = 13;
 
 const shotsFolder = process.env["STEPCAPTURE_SHOTS"] ?? null;
 const { server, origin } = startApp();
@@ -129,6 +135,11 @@ async function record(app: Page, masked: boolean): Promise<Session | null> {
   await app.keyboard.press("ArrowDown");
   await app.keyboard.press("Enter");
   await stepsReach(10);
+  // An option of a grouped list, under its group's heading.
+  await app.locator("#service").click();
+  await stepsReach(11);
+  await app.getByRole("option", { name: "Quimbrelle" }).click();
+  await stepsReach(12);
   return settled();
 }
 
@@ -206,9 +217,16 @@ try {
     JSON.stringify(steps[9]?.target?.description),
   );
   check(
+    "an option of a grouped list: its group's heading is masked in its DOM block and scopes none of its candidates",
+    steps[11]?.kind === "click" &&
+      steps[11].target?.block.html.includes('<div class="group-label">••••</div>') === true &&
+      steps[11].target.xpaths.every(({ xpath }) => !xpath.includes("••••")),
+    JSON.stringify(steps[11]?.target),
+  );
+  check(
     "a country chosen is masked where the page shows it again, in the summary",
-    steps[10]?.target?.block.html.includes("Pays choisi : ••••") === true,
-    steps[10]?.target?.block.html ?? "",
+    steps[12]?.target?.block.html.includes("Pays choisi : ••••") === true,
+    steps[12]?.target?.block.html ?? "",
   );
   check(
     "the page title that repeats the name typed is masked, in each step after it",
@@ -272,6 +290,7 @@ try {
       plain.includes('alt=\\"Drapeau Suisse\\"') &&
       plain.includes("/lang/rm") &&
       plain.includes('data-value=\\"niveau-eleve\\"') &&
+      plain.includes("Quorvantes") &&
       clear.steps.at(-1)?.title === `Dossier de ${NAME}` &&
       clear.steps.at(-1)?.target?.block.html.includes("Pays choisi : Suisse") === true,
     plain.slice(0, 3000),

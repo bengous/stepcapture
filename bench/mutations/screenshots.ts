@@ -89,6 +89,13 @@ export const mutations: readonly Mutation[] = [
     checks: ["cmd:bun e2e/shot-mask.e2e.ts turned"],
   },
   {
+    name: "the elements around a slotted frame read in the page's tree, not where its slot draws it (#95)",
+    file: "src/screenshots/transformed.ts",
+    from: "  if (element.assignedSlot !== null) {",
+    to: "  if (element.assignedSlot === undefined) {",
+    checks: ["cmd:bun e2e/shot-mask.e2e.ts turned"],
+  },
+  {
     name: "the rotate property, which transform does not show, not read (#95)",
     file: "src/screenshots/transformed.ts",
     from: 'const rotate = style.getPropertyValue("rotate").trim();',
