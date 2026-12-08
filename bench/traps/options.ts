@@ -45,6 +45,8 @@ const OPTIONS = `<!doctype html><html lang="fr"><head><meta charset="utf-8"><tit
 <section id="sec-panel"><h2>Formule</h2>
   <div id="panel-n" class="card"><p>Choisissez votre formule ici</p><div class="plans"><div role="option" id="on1" aria-labelledby="panel-n">Premiumissime</div><div role="option" id="on2">Basiquement</div></div>
   <span id="click-n">Aide sur les formules</span></div></section>
+<section id="sec-cards"><h2>Offres</h2>
+  <div class="offers"><div id="card-q" class="offer"><p>Offre Quintale</p><div role="listbox" aria-label="Quantité"><div role="option">1</div><div role="option">2</div></div><div role="option" id="pick-q" aria-labelledby="card-q">Choisir</div></div><div id="card-r" class="offer"><p>Offre Rondale</p><div role="listbox" aria-label="Quantité"><div role="option">1</div><div role="option">2</div></div><div role="option" id="pick-r" aria-labelledby="card-r">Choisir</div></div></div></section>
 <section id="sec-nick"><h2>Surnom</h2>
   <label for="nick">Surnom</label> <input id="nick"> <button id="nick-echo" class="echo">Badge du surnom</button></section>
 <section id="summary"><h2>Résumé</h2><p id="sum"></p><button id="go">Continuer</button></section>
@@ -80,7 +82,8 @@ export const scenarios: readonly Scenario[] = [
       "a list with no listbox (#51); an option inside an option (#58, first round); a lone option whose heading " +
       "and next button must stay readable (#58, first round over-masked them); the heading and the name of an option's " +
       "group (#46); a panel an option names that holds its whole list, which must stay readable (#67); a typed value " +
-      "the page writes into a class with U+FEFF in it once an option was chosen (#82).",
+      "the page writes into a class with U+FEFF in it once an option was chosen (#82); a card an option names " +
+      "that holds another list's options, masked as the option's (PR #94, first round read it as a panel).",
     alsoIn: "e2e/choice-mask.e2e.ts",
     secrets: [
       "1988",
@@ -114,6 +117,8 @@ export const scenarios: readonly Scenario[] = [
       "Basiquement",
       "Velquorine",
       /Velq\s*uorine/u,
+      "Quintale",
+      "Rondale",
     ],
     visible: [
       "Pays de livraison",
@@ -124,7 +129,7 @@ export const scenarios: readonly Scenario[] = [
       "Aide sur les formules",
       "Badge du surnom",
     ],
-    minSteps: 18,
+    minSteps: 19,
     run: async ({ page, act, settled }) => {
       for (const [label, selector] of [
         ["year-1988", "year-1988"],
@@ -143,6 +148,7 @@ export const scenarios: readonly Scenario[] = [
         ["after-grp", "after-grp"],
         ["premiumissime", "on1"],
         ["click-n", "click-n"],
+        ["pick-q", "pick-q"],
       ] as const) {
         await act(label, page.locator(`#${selector}`));
       }
