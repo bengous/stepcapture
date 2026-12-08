@@ -2,7 +2,8 @@
 // Access API): the browser hands the extension a handle on that one folder, and on nothing else of the disk. The
 // handle is not JSON, so `chrome.storage` cannot hold it: it is kept in the extension's IndexedDB, which the settings
 // page writes, and the popup and the service worker read. No manifest permission goes with it; the browser asks the
-// tester itself, folder by folder, and after a restart asks again on the first export unless told "on every visit".
+// tester itself, folder by folder, and keeps the access only while a tab of the extension (the settings page) is open:
+// once it is closed the access reads `prompt`, and the popup asks it back on each export's click.
 
 const DATABASE = "stepcapture";
 const STORE = "folders";
@@ -61,7 +62,7 @@ export async function forgetFolder(): Promise<void> {
   await request((await store("readwrite")).delete(EXPORT_KEY));
 }
 
-/** Asks the browser to give the folder back after a restart; called on the tester's click, which the browser needs. */
+/** Asks the browser to give the folder back; called on the tester's click, which the browser needs. */
 export async function askAccess(folder: FileSystemDirectoryHandle): Promise<void> {
   if ((await folder.queryPermission({ mode: "readwrite" })) !== "granted") {
     await folder.requestPermission({ mode: "readwrite" });
@@ -79,14 +80,29 @@ export function unreachableReason(error: unknown): string {
     case "NoModificationAllowedError":
     case "InvalidModificationError":
       return "il ne peut pas être écrit";
+    case "QuotaExceededError":
+      return "le disque est plein";
+    case "TypeMismatchError":
+      return "un dossier y porte le nom du zip";
     default:
       return error instanceof Error ? error.message : String(error);
   }
 }
 
+/** Whether the folder holds an entry of that name, a file or not. */
+async function holds(folder: FileSystemDirectoryHandle, file: string): Promise<boolean> {
+  try {
+    await folder.getFileHandle(file);
+    return true;
+  } catch (error) {
+    return !(error instanceof DOMException && error.name === "NotFoundError");
+  }
+}
+
 /**
  * Writes `file` at the folder's root, over a file of that name. The browser writes to a temporary file it moves in
- * place once closed: a write that fails leaves no partial file.
+ * place once closed, so a write that fails leaves a file already there as it was; the empty file this write created
+ * to write into is removed.
  */
 export async function writeInFolder(
   folder: FileSystemDirectoryHandle,
@@ -96,12 +112,20 @@ export async function writeInFolder(
   if ((await folder.queryPermission({ mode: "readwrite" })) !== "granted") {
     throw new DOMException("No access to the folder.", "NotAllowedError");
   }
-  const writable = await (await folder.getFileHandle(file, { create: true })).createWritable();
+  const created = !(await holds(folder, file));
   try {
-    await writable.write(data);
-    await writable.close();
+    const writable = await (await folder.getFileHandle(file, { create: true })).createWritable();
+    try {
+      await writable.write(data);
+      await writable.close();
+    } catch (error) {
+      await writable.abort().catch(() => {});
+      throw error;
+    }
   } catch (error) {
-    await writable.abort().catch(() => {});
+    if (created) {
+      await folder.removeEntry(file).catch(() => {});
+    }
     throw error;
   }
 }

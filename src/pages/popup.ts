@@ -186,7 +186,7 @@ async function showExportState(): Promise<void> {
 }
 
 /**
- * Asks the browser for the folder chosen on disk again, which it forgets on restart unless told "on every visit": it
+ * Asks the browser for the folder chosen on disk again, which it forgets once no tab of the extension is open: it
  * asks only on a click, which the service worker never has. Whatever it answers, the export goes on, under Downloads
  * when the folder stays closed.
  */
