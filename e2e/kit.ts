@@ -185,6 +185,43 @@ document.querySelector('#tag').addEventListener('keydown', (event) => {
 </script>
 </body></html>`;
 
+// Frames drawn at another size than their document, each beside a chip the frame's page made of what was typed in
+// it: enlarged by CSS `zoom` on the frame, on an ancestor, by a transform, and a frame of another origin zoomed. Then a
+// scaled frame and a frame drawn as is in a list the page scrolls as Tab leaves a field, and a frame of the same origin inside a scaled one,
+// whose field the page fills and the top page repeats.
+const DRAWN = `<!doctype html><html lang="fr"><head><title>Cadres dessinés</title>${STYLE}</head><body>
+<header>Gestion du personnel · Cadres dessinés</header>
+<main>
+  <div class="card"><h6>Imbriqué</h6>
+    <iframe id="scaled-nest" src="/masked-nest" title="Réduit imbriqué" style="height:60px;transform:scale(0.8);transform-origin:0 0"></iframe>
+    <p id="nest-echo" style="margin:0">Pre-Imbrique-6060</p>
+    <button type="button" id="done">Terminer</button>
+  </div>
+  <div class="card" style="display:grid;grid-template-columns:repeat(2,580px);gap:8px;margin:0 -240px"><h6 style="grid-column:1/3">Agrandis</h6>
+    <iframe id="zoomed" src="/masked-frame" title="Zoom" style="width:380px;zoom:1.5"></iframe>
+    <div style="zoom:1.5"><iframe id="zoomed-around" src="/masked-frame" title="Zoom autour" style="width:380px"></iframe></div>
+    <div style="height:135px"><iframe id="grown" src="/masked-frame" title="Agrandi" style="width:380px;transform:scale(1.5);transform-origin:0 0"></iframe></div>
+    <iframe id="zoomed-other" title="Zoom autre origine" style="width:380px;zoom:1.5"></iframe>
+  </div>
+  <div class="card"><h6>Étagère</h6>
+    <div id="shelf" style="height:100px;overflow:auto;border:1px solid #b8c2cc"><div style="display:flex;gap:8px"><iframe id="shelved" src="/masked-frame" title="Rangé" style="width:300px;flex:none;transform:scale(0.8);transform-origin:0 0"></iframe><iframe id="shelved-plain" src="/masked-frame" title="Rangé droit" style="width:400px;flex:none"></iframe></div><div style="height:300px"></div></div>
+    <div class="row"><label for="shelf-note">Note</label><input id="shelf-note"></div>
+    <button type="button" id="shelf-go">Ranger</button>
+  </div>
+</main>
+<script>
+document.querySelector('#zoomed-other').src = location.protocol + '//localhost:' + location.port + '/masked-frame';
+// Tab in the note scrolls the list before the focus leaves the note, which makes its step.
+document.querySelector('#shelf-note').addEventListener('keydown', (event) => { if (event.key === 'Tab') { document.querySelector('#shelf').scrollTop = 80; } });
+</script>
+</body></html>`;
+
+const MASKED_NEST = `<!doctype html><html lang="fr"><head><title>Imbriqué</title>${STYLE}</head><body style="background:#fff;padding:4px">
+<iframe src="/masked-nest-inner" title="Intérieur"></iframe></body></html>`;
+
+const MASKED_NEST_INNER = `<!doctype html><html lang="fr"><head><title>Intérieur</title>${STYLE}</head><body style="background:#fff;padding:4px">
+<label for="pre">Prérempli</label> <input id="pre" value="Pre-Imbrique-6060"></body></html>`;
+
 // A sign-in that the page replaces with its next view as it is left, without loading a document, as saucedemo's
 // does: at once, a moment after, holding its main thread for a while after, so that the view is drawn late, or inside
 // a view transition that keeps the old view on screen over the new document; and one that sends a form, which loads
@@ -223,6 +260,37 @@ document.querySelector('#user').addEventListener('keydown', (event) => {
 </body></html>`;
 
 const ROUTE_NEXT = `<!doctype html><html lang="fr"><head><title>Suite</title>${STYLE}</head><body>
+<header>Gestion du personnel · Suite</header>
+<main><div class="card"><div id="next" style="height:400px;background:#2f9e44"></div></div></main>
+</body></html>`;
+
+// The sign-in in a frame of the page's origin, whose own view transition keeps its old view on screen.
+const ROUTE_FRAMED = `<!doctype html><html lang="fr"><head><title>Connexion encadrée</title>${STYLE}</head><body>
+<header>Gestion du personnel · Connexion encadrée</header>
+<main><div class="card"><iframe id="framed" src="/route" title="Connexion" style="height:420px"></iframe></div></main>
+</body></html>`;
+
+// A sign-in whose form loads the next document inside a view transition: the old document's last view stays on screen
+// over the new one 1.5 s.
+const ROUTE_VT = `<!doctype html><html lang="fr"><head><title>Connexion</title>${STYLE}
+<style>@view-transition { navigation: auto }</style></head><body>
+<header>Gestion du personnel · Connexion</header>
+<main>
+  <div class="card" style="min-height:220px">
+    <form action="/route-next-vt" method="get">
+      <div class="row"><label for="user">Utilisateur</label><input id="user" style="outline:none;caret-color:transparent"></div>
+      <button type="submit" id="send">Envoyer</button>
+    </form>
+  </div>
+</main>
+</body></html>`;
+
+const ROUTE_NEXT_VT = `<!doctype html><html lang="fr"><head><title>Suite</title>${STYLE}
+<style>@view-transition { navigation: auto }
+::view-transition-old(root) { animation: hold-old 1500ms step-end both }
+::view-transition-new(root) { animation: hold-new 1500ms step-end both }
+@keyframes hold-old { from { opacity: 1 } to { opacity: 0 } }
+@keyframes hold-new { from { opacity: 0 } to { opacity: 1 } }</style></head><body>
 <header>Gestion du personnel · Suite</header>
 <main><div class="card"><div id="next" style="height:400px;background:#2f9e44"></div></div></main>
 </body></html>`;
@@ -533,8 +601,14 @@ const PAGES: ReadonlyMap<string, string> = new Map([
   ["/sign-in", SIGN_IN],
   ["/masked", MASKED],
   ["/masked-frame", MASKED_FRAME],
+  ["/masked-drawn", DRAWN],
+  ["/masked-nest", MASKED_NEST],
+  ["/masked-nest-inner", MASKED_NEST_INNER],
   ["/route", ROUTE],
   ["/route-next", ROUTE_NEXT],
+  ["/route-vt", ROUTE_VT],
+  ["/route-framed", ROUTE_FRAMED],
+  ["/route-next-vt", ROUTE_NEXT_VT],
   ["/widgets", WIDGETS],
   ["/typing", TYPING],
   ["/choices", CHOICES],

@@ -119,6 +119,8 @@ What else the mask is measured to leave:
 - A recording follows the tab it started in. It ends when that tab is closed or the browser restarts; **Reprendre** then continues it in the active tab.
 - A field left by the Enter that submits it is captured as the page starts to change: on an application that answers at once, its screenshot may show the next page. The step's value is exact either way.
 - Such a screenshot keeps the field's grey box where the field stood, over the next view when the image shows it (saucedemo's sign-in). It is never removed: the screen may still show the field after the page dropped it (a view transition draws the old view over the new document), and nothing the recorder can measure tells the two apart.
+- A screenshot taken while the page is in a view transition is taken again once the transition ends, and shows the view after it; past 3 seconds of transition, the step has no screenshot and says why ([masking](docs/masking.md#in-the-screenshots)).
+- A screenshot can show the page one frame older than the measures its grey boxes come from, while the page changes what it draws as the capture is taken: a value typed an instant before the page turns it into a chip may stay readable where the field drew it, the box standing where the chip is (measured on Angular Material's chip input, typing without a pause after Enter). Typing at a person's pace makes it rarer, not impossible.
 - The attributes of other extensions are known by their prefix: Dashlane's come from a real recording, the others from common practice. An extension outside that list still shows in the export.
 - The XPath kinds and the generated-id pattern come from common practice, not from the client's markup: check them on the first real scenarios.
 

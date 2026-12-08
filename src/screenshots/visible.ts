@@ -67,6 +67,11 @@ function shiftAbove(from: Element | null): { x: number; y: number } {
   return shift;
 }
 
+/** Where `element`'s box stands, unclipped, before the boxes around it scrolled by `atPastScroll`. */
+export function atPastScrollOf(element: Element): Rect {
+  return moved(rectOf(element.getBoundingClientRect()), shiftAbove(parentOf(element)));
+}
+
 /** What a positioned element escapes of its ancestors' boxes: all but a transformed one's, or those not positioned. */
 function escapeOf(style: CSSStyleDeclaration): Escape {
   return style.position === "fixed" ? "fixed" : style.position === "absolute" ? "absolute" : null;

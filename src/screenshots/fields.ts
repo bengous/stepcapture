@@ -5,7 +5,7 @@ import { isEditable, isPasswordField } from "../mask/mask.ts";
 import type { FieldsReport, Rect } from "../messages.ts";
 import { keepValues, valueOfField } from "./repeats.ts";
 import type { Place } from "./repeats.ts";
-import { intersect, moved, parentOf, unclippedPart } from "./visible.ts";
+import { atPastScrollOf, intersect, moved, parentOf, unclippedPart } from "./visible.ts";
 
 // Inputs whose look says nothing the tester typed: a box or a radio button shows a state, which the export keeps
 // too; a button shows the application's label. A password field draws dots by itself.
@@ -242,7 +242,7 @@ export function emptyFound(): Found {
 
 /** The content box of a frame element: where its document's viewport sits, in the parent's viewport. */
 function contentBox(frame: Element, view: Window): Rect {
-  const rect = frame.getBoundingClientRect();
+  const rect = atPastScrollOf(frame);
   const style = view.getComputedStyle(frame);
   const padLeft = Number.parseFloat(style.paddingLeft) || 0;
   const padTop = Number.parseFloat(style.paddingTop) || 0;
@@ -256,7 +256,11 @@ function contentBox(frame: Element, view: Window): Rect {
   };
 }
 
-/** Whether a transform scales or turns the frame: its document's pixels are then not its parent's. */
+/**
+ * Whether the frame is not drawn at its document's size: a transform or a CSS `zoom`, on it or on an ancestor, scales
+ * or turns it, and its document's pixels are then not its parent's. Its bounding box is then drawn, `offsetWidth` and
+ * `clientWidth` are not.
+ */
 function transformed(frame: Element): boolean {
   const rect = frame.getBoundingClientRect();
   const width: unknown = Reflect.get(frame, "offsetWidth");
@@ -322,7 +326,13 @@ function findInFrame(
   if (!frame.checkVisibility({ visibilityProperty: true })) {
     return;
   }
-  const box = moved(contentBox(frame, view), offset);
+  const scaled = transformed(frame);
+  // A frame drawn at another size than its document's is placed by where it is drawn, border included: its fields
+  // cannot be placed in it, nor can a report of another origin, whose viewport then matches no frame box
+  // (`src/screenshots/covers.ts`), and it is covered whole.
+  const box = scaled
+    ? moved(unclippedPart(frame, view), offset)
+    : moved(contentBox(frame, view), offset);
   const visible = intersect(box, clip);
   const inner = sameOriginDocument(frame);
   if (inner === null) {
@@ -332,7 +342,7 @@ function findInFrame(
   if (visible === null) {
     return;
   }
-  if (depth >= MAX_DEPTH || transformed(frame)) {
+  if (depth >= MAX_DEPTH || scaled) {
     // Its fields cannot be placed: the frame is covered whole if it shows any value, in a field or in its text.
     const within = emptyFound();
     findIn(inner, { x: 0, y: 0 }, { left: 0, top: 0, width: 1e9, height: 1e9 }, MAX_DEPTH, within);

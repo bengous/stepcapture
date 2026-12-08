@@ -19,10 +19,10 @@ export const mutations: readonly Mutation[] = [
     checks: ["unit:src/mask", "trap:unicode"],
   },
   {
-    name: "a repeat's range not bounded by its text node (#68)",
-    file: "src/screenshots/repeats.ts",
-    from: "[start - offset, Math.min(end - offset, length)],",
-    to: "[start - offset, end - offset],",
-    checks: ["unit:src/screenshots", "bench:unicode"],
+    name: "an option's list looked for 2 levels up instead of 6 (#68)",
+    file: "src/mask/option-list.ts",
+    from: "LOOSE_DEPTH = 6",
+    to: "LOOSE_DEPTH = 2",
+    checks: ["unit:src/mask"],
   },
 ];

@@ -113,8 +113,9 @@ export interface Sought {
   readonly loose: Readonly<Record<"plain" | "secret", readonly string[]>>;
 }
 
-// Between two text nodes in the text searched at once: no value holds it, so no value is found across two nodes.
-const BETWEEN_NODES = "\u0000";
+// Between two text nodes in the text searched at once: no key holds it (`bySecret`) and the fold keeps it as it is,
+// so a part found ends in the node it starts in (`foundIn`).
+export const BETWEEN_NODES = "\u0000";
 
 function bySecret(
   values: Iterable<readonly [string, boolean]>,
@@ -192,7 +193,7 @@ function textOfPlace(place: Place): {
 type Found = Map<number, Map<boolean, Array<readonly [number, number]>>>;
 
 /** Where `sought` shows in the text of `place`'s nodes (`textOfPlace`), by node. */
-function foundIn({ nodes, offsets, text }: ReturnType<typeof textOfPlace>, sought: Sought): Found {
+function foundIn({ offsets, text }: ReturnType<typeof textOfPlace>, sought: Sought): Found {
   const groups = [
     { loose: false, secret: false, keys: sought.exact.plain },
     { loose: false, secret: true, keys: sought.exact.secret },
@@ -207,12 +208,12 @@ function foundIn({ nodes, offsets, text }: ReturnType<typeof textOfPlace>, sough
     for (const [start, end] of fold === null ? [] : rangesOf(fold, group.keys)) {
       const index = nodeAt(offsets, start);
       const offset = offsets[index] ?? 0;
-      const length = nodes[index]?.data.length ?? 0;
       const inNode = found.get(index) ?? new Map<boolean, Array<readonly [number, number]>>();
       found.set(index, inNode);
+      // Past its node, the range would throw when placed: no report, and no screenshot kept, rather than a part shown.
       inNode.set(group.secret, [
         ...(inNode.get(group.secret) ?? []),
-        [start - offset, Math.min(end - offset, length)],
+        [start - offset, end - offset],
       ]);
     }
   }

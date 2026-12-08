@@ -40,10 +40,51 @@ export interface Capture {
 
 const NOT_LOCATED =
   "the page did not say where its fields are, and the screenshot could show a masked value: it was not kept";
+const IN_TRANSITION =
+  "the page was still in a view transition, whose old view the screen showed over the new page, and the screenshot could show a masked value: it was not kept";
+
+// A view transition draws a snapshot of the view before a change over the document after it, which no measure of the
+// document places: a capture taken during one is taken again once it ends, waited for this long at most.
+const TRANSITION_WAIT_MS = 3000;
+const TRANSITION_POLL_MS = 100;
+
+/** Whether a frame said, at one of `moments`, that its page was in a view transition. */
+function inTransition(moments: readonly Measured[]): boolean {
+  return moments.some(({ top, others }) =>
+    [top, ...others].some((report) => report?.transition === true),
+  );
+}
+
+/**
+ * `take`n again until no frame of the tab is in a view transition as it is captured, for `TRANSITION_WAIT_MS` at
+ * most: the screen then shows the document its measures read. Past that, it throws: what the old view showed has no
+ * measure to cover it.
+ */
+async function pastTransitions(
+  tabId: number | undefined,
+  take: () => Promise<Capture>,
+): Promise<Capture> {
+  const until = Date.now() + TRANSITION_WAIT_MS;
+  let taken = await take();
+  while (inTransition(await taken.measured.catch(() => []))) {
+    // Measured, not captured, until it ends: Chrome allows few captures a second.
+    let running = true;
+    while (running && Date.now() < until) {
+      await sleep(TRANSITION_POLL_MS);
+      running = tabId !== undefined && inTransition([await measure(tabId)]);
+    }
+    if (Date.now() >= until) {
+      throw new Error(IN_TRANSITION);
+    }
+    taken = await take();
+  }
+  return taken;
+}
 
 /**
  * A capture during a repaint can fail with "image readback failed": it is tried once more. The frames are asked
- * where their fields are as the capture starts, without delaying it, and again once it is taken.
+ * where their fields are as the capture starts, without delaying it, and again once it is taken. A capture during a
+ * view transition is taken again once it ends (`pastTransitions`).
  */
 export function capture(tab: Tab, sent: readonly FieldsReport[] = []): Promise<Capture> {
   const once = async (): Promise<Capture> => {
@@ -62,7 +103,7 @@ export function capture(tab: Tab, sent: readonly FieldsReport[] = []): Promise<C
     measured.catch(() => {});
     return { png, measured, sent };
   };
-  return once().catch(once);
+  return pastTransitions(tab.id, () => once().catch(once));
 }
 
 /**
