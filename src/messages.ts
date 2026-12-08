@@ -2,7 +2,7 @@
 // The service worker checks a request against `RequestSchema` before acting on it: a page's process sends them too.
 
 import type { Followed } from "./export/downloads.ts";
-import type { ExportState } from "./export/export.ts";
+import type { Exported, ExportState } from "./export/export.ts";
 import { StepDraftSchema, TargetSchema } from "./export/session.ts";
 import type { Immutable, Session, ShotKey } from "./export/session.ts";
 import type { Settings, SettingsRead } from "./settings/defaults.ts";
@@ -104,8 +104,8 @@ export interface Replies {
   readonly pick: null;
   readonly delete: null;
   readonly get: Session | null;
-  /** The zip's download as the browser has it once started; a dialog may still hold it. */
-  readonly export: Followed;
+  /** The zip written in the folder chosen on disk, or its download as the browser has it once started. */
+  readonly export: Exported;
   /**
    * The recording's last export, followed since, or `"preparing"` while its zip builds; `null` before any, and once
    * the recording changes or starts again.

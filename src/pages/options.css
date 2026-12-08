@@ -126,3 +126,16 @@ small {
 #load-error:not(:empty) {
   margin: 0 0 12px;
 }
+.chosen {
+  margin: 0 0 8px;
+  font-size: 13px;
+}
+.buttons {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+#disk-error {
+  margin-top: 6px;
+  font-size: 13px;
+}

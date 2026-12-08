@@ -55,7 +55,7 @@ function arrivalOf(item: chrome.downloads.DownloadItem | undefined): Arrival {
 }
 
 /** The download as the browser now has it; one already settled is kept as it was. */
-export async function settled(followed: Followed): Promise<Followed> {
+export async function settled<T extends Followed>(followed: T): Promise<T> {
   if (followed.arrival.state !== "saving") {
     return followed;
   }

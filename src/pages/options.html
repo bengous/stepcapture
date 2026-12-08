@@ -15,10 +15,27 @@
       <form id="settings-form" class="settings" novalidate>
         <h2>Export</h2>
         <div class="row">
+          <span id="disk-label"
+            >Dossier sur le disque<small
+              >L'export y est écrit, n'importe où sur le disque. Le navigateur demande votre accord
+              en le choisissant, et peut le redemander au premier export après un
+              redémarrage.</small
+            ></span
+          >
+          <div>
+            <p id="disk-folder" class="chosen"></p>
+            <div class="buttons">
+              <button id="choose-folder" type="button">Choisir un dossier…</button>
+              <button id="forget-folder" type="button" hidden>Ne plus l'utiliser</button>
+            </div>
+            <p id="disk-error" class="error" role="alert"></p>
+          </div>
+        </div>
+        <div class="row">
           <label for="folder"
-            >Dossier d'export<small
-              >Sous le dossier Téléchargements du navigateur. Un export déjà fait reste où il
-              est.</small
+            >Dossier sous Téléchargements<small
+              >Pour l'export quand aucun dossier du disque n'est choisi ou qu'il ne peut pas être
+              écrit, et pour les fiches d'élément. Un export déjà fait reste où il est.</small
             ></label
           >
           <div>
