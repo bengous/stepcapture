@@ -713,20 +713,19 @@ try {
   await settled();
   await closing.close();
   await app.bringToFront();
-  let ended = await session();
-  for (let attempt = 0; attempt < 25 && ended?.recording === true; attempt += 1) {
-    await Bun.sleep(200);
-    ended = await session();
-  }
+  // The service worker ends the recording when it hears the tab closed, at its own pace; the popup shows it as soon as
+  // it is stored. What it shows is then read once, and each of the four facts printed if one fails.
   await popup.open();
-  const endedSummary = await popup.text("#summary");
+  const endedSummary = await popup
+    .waitText("#summary", (text) => text.startsWith("Terminé ·"), 20)
+    .catch(() => popup.text("#summary"));
+  const ended = await session();
+  const resumeShown = await popup.visible("#resume");
+  const pickShown = await popup.visible("#pick");
   check(
     "a recording whose tab is closed ends, and the popup offers to resume, not to point",
-    ended?.recording === false &&
-      endedSummary.startsWith("Terminé ·") &&
-      (await popup.visible("#resume")) &&
-      !(await popup.visible("#pick")),
-    endedSummary,
+    ended?.recording === false && endedSummary.startsWith("Terminé ·") && resumeShown && !pickShown,
+    `recording: ${String(ended?.recording)} · summary: ${endedSummary} · #resume shown: ${String(resumeShown)} · #pick shown: ${String(pickShown)}`,
   );
   await popup.click("#resume");
   await popup.waitText("#summary", (text) => text.startsWith("Enregistre ·"));
