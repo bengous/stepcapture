@@ -1,6 +1,8 @@
 // The structures around the target, outermost first, as a reader who does not see the page needs them to find it: the
 // dialogs, forms and groups it sits in, its list item and its table cell. Found by walking up from the target; a list
 // that pops up away from its control (an overlay panel) continues the walk from that control.
+import { MASK } from "../mask/mask.ts";
+import { listAround } from "../mask/option-list.ts";
 import { cut, nameOf, quoted, TEXT_LIMIT, textOf } from "./describe.ts";
 import { isItem, listPlaceOf, parentOf, roleAt } from "./list.ts";
 import type { ListContext, ListPlace } from "./list.ts";
@@ -101,11 +103,20 @@ function formOf(element: Element, role: string): FormContext | null {
   return name === "" && context.heading === "" ? null : context;
 }
 
-function groupOf(element: Element, role: string): GroupContext | null {
+/**
+ * The name of a group or a list `element` is, masked with `maskValues` when it sits in a `listbox`: a group of options
+ * named by its first letter, its country or its category names a part of the option chosen in it.
+ */
+function shownNameOf(element: Element, role: string, maskValues: boolean): string {
+  const name = nameOf(element, role);
+  return maskValues && name !== "" && listAround(element) !== null ? MASK : name;
+}
+
+function groupOf(element: Element, role: string, maskValues: boolean): GroupContext | null {
   if (role !== "group" && role !== "radiogroup") {
     return null;
   }
-  const name = nameOf(element, role);
+  const name = shownNameOf(element, role, maskValues);
   return name === "" ? null : { kind: "group", role, name };
 }
 
@@ -138,13 +149,23 @@ function withoutRepeats(outermostFirst: readonly Context[]): readonly Context[] 
   });
 }
 
+/** A list's place with its name masked when the list is a group in a `listbox` (`shownNameOf`). */
+function namedAsShown(place: ListPlace, maskValues: boolean): ListPlace {
+  const name = shownNameOf(place.list, place.context.role, maskValues);
+  return name === place.context.name ? place : { ...place, context: { ...place.context, name } };
+}
+
 /**
  * The structures around `element`, outermost first: dialogs, named forms and groups, its innermost list item and its
  * table cell. `element` itself counts as a list item or a cell, never as a dialog, form or group. `fieldValue` keeps
- * a field's value as the step does, masked or not. The walk crosses open shadow roots, and jumps once, from a popup
+ * a field's value as the step does, masked or not, and `maskValues` the name of a group of options (`shownNameOf`). The walk crosses open shadow roots, and jumps once, from a popup
  * list to its owner: from there on the owner stands for `element`, its table cell included.
  */
-export function contextOf(element: Element, fieldValue: FieldValue): readonly Context[] {
+export function contextOf(
+  element: Element,
+  fieldValue: FieldValue,
+  maskValues: boolean,
+): readonly Context[] {
   const found: Context[] = [];
   let origin = element;
   let table = tableAround(origin);
@@ -158,8 +179,8 @@ export function contextOf(element: Element, fieldValue: FieldValue): readonly Co
     if (current === table && tableContext !== null) {
       found.push(tableContext);
     }
-    const list: ListPlace | null =
-      !listed && isItem(current) ? listPlaceOf(current, element, fieldValue) : null;
+    const placed = !listed && isItem(current) ? listPlaceOf(current, element, fieldValue) : null;
+    const list = placed === null ? null : namedAsShown(placed, maskValues);
     if (list !== null) {
       listed = true;
       if (list.owner !== null && !list.owner.contains(list.list)) {
@@ -177,7 +198,8 @@ export function contextOf(element: Element, fieldValue: FieldValue): readonly Co
       pending = null;
     } else if (pending === null && current !== origin) {
       const role = roleAt(current);
-      const structure = dialogOf(current, role) ?? formOf(current, role) ?? groupOf(current, role);
+      const structure =
+        dialogOf(current, role) ?? formOf(current, role) ?? groupOf(current, role, maskValues);
       if (structure !== null) {
         found.push(structure);
       }

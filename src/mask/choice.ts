@@ -1,6 +1,6 @@
 // What the mask shows of an attribute (`shownEchoes`): what repeats a typed value, and inside an option built from
 // other elements whatever says which option it is (`shownInChoice`), the options around the chosen one included, so
-// that they do not name it by elimination; then, elsewhere in the page, what repeats the attributes of an option chosen
+// that they do not name it by elimination, and the groups of options in a `listbox`; then, elsewhere in the page, what repeats the attributes of an option chosen
 // (`rememberChoice`).
 import type { Attribute } from "../element/describe.ts";
 import {
@@ -15,6 +15,10 @@ import {
   withoutRepeats,
 } from "./mask.ts";
 import { describedAround, listAround, looseListOf, optionsAt } from "./option-list.ts";
+
+// The spaces that separate the names of a class, as HTML reads them: `\s` also holds U+FEFF, which draws nothing and
+// which the fold drops, so that a value written with it inside a class would be cut in two and no longer found.
+const HTML_SPACES = /[\t\n\f\r ]+/u;
 
 // Attributes that say an option's state or its place in the list, never which option it is: kept inside the options
 // with the mask, as the rank of the chosen one is.
@@ -33,7 +37,7 @@ export function shownEchoes(
   secret: boolean = holdsPassword(element),
 ): (attribute: Attribute) => string {
   const typedValue = isTypedInput(element);
-  const choice = maskValues ? choiceUnit(element) : null;
+  const choice = maskValues ? listPartOf(element) : null;
   return ([name, value]) => {
     if (value === "") {
       return value;
@@ -42,7 +46,11 @@ export function shownEchoes(
       return MASK;
     }
     if (choice !== null) {
-      return withoutRepeats(shownInChoice(choice.list, name, value));
+      return withoutRepeats(
+        choice.group
+          ? shownInGroup(choice.list, name, value)
+          : shownInChoice(choice.list, name, value),
+      );
     }
     if (!maskValues) {
       return withoutRepeats(value);
@@ -148,9 +156,28 @@ function choiceUnit(element: Element): { readonly unit: Element; readonly list: 
   return { unit, list };
 }
 
-/** Whether `element` is an option built from other elements, sits in one or wraps one alone in its list. */
+/**
+ * The part of a list of options that `element` is or sits in (`choiceUnit`), else, for an element in a `listbox` around
+ * its options (a group of them, its heading), that element, with the list: in a list grouped by first letter, by
+ * country or by category, a group names a part of the option chosen in it.
+ */
+function listPartOf(
+  element: Element,
+): { readonly unit: Element; readonly list: Element; readonly group: boolean } | null {
+  const found = choiceUnit(element);
+  if (found !== null) {
+    return { ...found, group: false };
+  }
+  const list = listAround(element);
+  return list === null ? null : { unit: element, list, group: true };
+}
+
+/**
+ * Whether `element` is an option built from other elements, sits in one or wraps one alone in its list, or sits in a
+ * `listbox` around its options, as a group's heading does (`listPartOf`).
+ */
 export function isInChoice(element: Element): boolean {
-  return choiceUnit(element) !== null;
+  return listPartOf(element) !== null;
 }
 
 /** An attribute value's shape, its numbers left out, under its name: `id`, `mat-option-#`. */
@@ -158,15 +185,21 @@ function slotOf(name: string, value: string): string {
   return `${name}\u0000${value.replaceAll(/\d+/gu, "#")}`;
 }
 
-/** Each value `unit` and the elements in it carry, a class by its names, by its shape, with the numbers in it. */
-function slotsOf(unit: Element): Map<string, number[][]> {
+/**
+ * Each value `unit` and the elements in it carry, a class by its names, by its shape, with the numbers in it; with
+ * `outsideOptions`, those outside the options only.
+ */
+function slotsOf(unit: Element, outsideOptions = false): Map<string, number[][]> {
   const slots = new Map<string, number[][]>();
   for (const node of [unit, ...unit.querySelectorAll("*")]) {
+    if (outsideOptions && choiceAround(node) !== null) {
+      continue;
+    }
     for (const { name, value } of Array.from(node.attributes)) {
       if (STATE_ATTRIBUTES.test(name)) {
         continue;
       }
-      for (const one of name === "class" ? value.split(/\s+/u).filter(Boolean) : [value]) {
+      for (const one of name === "class" ? value.split(HTML_SPACES).filter(Boolean) : [value]) {
         const slot = slotOf(name, one);
         const numbers = Array.from(one.matchAll(/\d+/gu), (match) => Number(match[0]));
         slots.set(slot, [...(slots.get(slot) ?? []), numbers]);
@@ -203,8 +236,15 @@ function sharedIn(list: Element): ReadonlySet<string> {
   const units = optionsIn(list)
     .filter((option) => option !== list)
     .map((option) => unitOf(option, list));
+  const found = sharedBy(units.map((unit) => slotsOf(unit)));
+  cache?.set(list, found);
+  return found;
+}
+
+/** The values every unit carries, by their shape (`slotsOf`), the same or but for a place (`placeOnly`). */
+function sharedBy(units: readonly Map<string, number[][]>[]): Set<string> {
   const found = new Set<string>();
-  const [first, ...others] = units.map((unit) => slotsOf(unit));
+  const [first, ...others] = units;
   if (first !== undefined && others.length > 0) {
     for (const [slot, places] of first) {
       const each = others.map((slots) => slots.get(slot));
@@ -219,6 +259,29 @@ function sharedIn(list: Element): ReadonlySet<string> {
       }
     }
   }
+  return found;
+}
+
+// What every group of a list carries outside its options (`groupsSharedIn`), by the list, for one reading.
+const groupsByReading = new WeakMap<object, WeakMap<Element, ReadonlySet<string>>>();
+
+/**
+ * The values that every group of options of `list`, a child of it that is not an option, carries outside its options,
+ * by their shape (`slotOf`): a class every group has (`MuiAutocomplete-group`), an id numbered by the group's place.
+ * None with a single group, as for a single option.
+ */
+function groupsSharedIn(list: Element): ReadonlySet<string> {
+  const now = currentReading() ?? ownReading;
+  const cache = now === null ? null : (groupsByReading.get(now) ?? new WeakMap());
+  if (now !== null && cache !== null) {
+    groupsByReading.set(now, cache);
+  }
+  const known = cache?.get(list);
+  if (known !== undefined) {
+    return known;
+  }
+  const groups = [...list.children].filter((child) => !isChoice(child));
+  const found = sharedBy(groups.map((group) => slotsOf(group, true)));
   cache?.set(list, found);
   return found;
 }
@@ -230,15 +293,27 @@ function sharedIn(list: Element): ReadonlySet<string> {
  * `alt` would otherwise name the choice, and the same of every option around it, by elimination.
  */
 function shownInChoice(list: Element, name: string, value: string): string {
+  return shownBy(sharedIn(list), name, value);
+}
+
+/**
+ * What to show of an attribute of an element in a `listbox` around its options, a group of them or its heading, with
+ * the mask: what every group of the list carries, the same or but for the group's place, and what says a state; any other value is masked,
+ * as an option's: a group's `aria-label` or `data-group` names a part of the option chosen in it.
+ */
+function shownInGroup(list: Element, name: string, value: string): string {
+  return shownBy(groupsSharedIn(list), name, value);
+}
+
+function shownBy(kept: ReadonlySet<string>, name: string, value: string): string {
   if (STATE_ATTRIBUTES.test(name)) {
     return value;
   }
-  const kept = sharedIn(list);
   if (name !== "class") {
     return kept.has(slotOf(name, value)) ? value : MASK;
   }
   return value
-    .split(/\s+/u)
+    .split(HTML_SPACES)
     .filter(Boolean)
     .map((one) => (kept.has(slotOf(name, one)) ? one : MASK))
     .filter((one, index, all) => one !== MASK || all[index - 1] !== MASK)
@@ -291,7 +366,7 @@ function rememberChoiceIn(unit: Element, list: Element): void {
   );
   for (const { name, value } of attributes) {
     // A class by each of its names, which are words of the page: as whole names only.
-    const parts = name === "class" ? value.split(/\s+/u).filter(Boolean) : [value.trim()];
+    const parts = name === "class" ? value.split(HTML_SPACES).filter(Boolean) : [value.trim()];
     // A single character (an option's index `0`) would mask the same number everywhere.
     const hidden = parts.filter(
       (part) => part.length > 1 && shownInChoice(list, name, part) === MASK,
@@ -313,9 +388,9 @@ function withoutChosen(name: string, value: string): string {
   if (name !== "class") {
     return chosenAttributes.has(value.trim()) ? MASK : value;
   }
-  return value
-    .split(/\s+/u)
-    .filter(Boolean)
-    .map((one) => (chosenAttributes.has(one) ? MASK : one))
-    .join(" ");
+  const names = value.split(HTML_SPACES).filter(Boolean);
+  // A class that names no option chosen is left as the page wrote it.
+  return names.some((one) => chosenAttributes.has(one))
+    ? names.map((one) => (chosenAttributes.has(one) ? MASK : one)).join(" ")
+    : value;
 }
