@@ -1,9 +1,10 @@
 // A typed value the page repeats in another Unicode form: decomposed, in capitals without accents or with a letter
 // whose capital is two (`ß`) or another letter's (`ı`), with a ligature, in full width, with invisible characters
 // inserted, with another dash for its hyphen, and in scripts whose vowels are combining marks (Hindi, Thai, marks
-// typed out of their canonical order). A value whose letters without their accents are under the floor (Yoruba, a
-// short vowelled Arabic word) must leave ordinary words that hold those letters readable. A value split across
-// elements, a shorter value typed in one of its pieces, is masked whole in the DOM block.
+// typed out of their canonical order, a sara am with its nikhahit before the tone mark). A value whose letters without
+// their accents are under the floor (Yoruba, a short vowelled Arabic word) must leave ordinary words that hold those
+// letters readable. A value split across elements, a shorter value typed in one of its pieces, is masked whole in the
+// DOM block.
 import { insertIn, type Scenario } from "../scenario.ts";
 import { STYLE, type TrapPage } from "./style.ts";
 
@@ -37,6 +38,9 @@ const CASES: readonly (readonly [string, string, readonly string[]])[] = [
     "\u0E1B\u0E48\u0E38\u0E21 \u0E01\u0E14",
     ["\u0E1B\u0E48\u0E38\u0E21 \u0E01\u0E14".normalize("NFC")],
   ],
+  // น้ำใจ and ນ້ຳໃຈ typed (tone mark, then sara am); the page writes the sara am's nikhahit before the tone mark.
+  ["am", "\u0E19\u0E49\u0E33\u0E43\u0E08 5512", ["\u0E19\u0E4D\u0E49\u0E32\u0E43\u0E08 5512"]],
+  ["laoam", "\u0E99\u0EC9\u0EB3\u0EC3\u0E88 6613", ["\u0E99\u0ECD\u0EC9\u0EB2\u0EC3\u0E88 6613"]],
   ["yo", "ẹ̀ṣẹ̀".normalize("NFC"), ["Ẹ̀ṢẸ̀".normalize("NFC"), "these presence"]],
   ["arv", "مِنْ", ["مِنْ", "ضمن الأمن"]],
   ["first", "Jeanne", ["Jeanne"]],
@@ -66,8 +70,9 @@ export const scenarios: readonly Scenario[] = [
     catches:
       "A value repeated in another Unicode form (#50), or with invisible characters (#43), and values in scripts " +
       "whose vowels are marks, which a fold that drops every mark shrinks under the floor (#58, first round); " +
-      "ß and ı in capitals (#61, #72), another dash (#72), marks out of order (#80), a key under the floor once " +
-      "folded masking ordinary words (#66), a value split across elements with a shorter one in a piece.",
+      "ß and ı in capitals (#61, #72), another dash (#72), marks out of order (#80), a Thai or Lao sara am with " +
+      "its nikhahit before the tone mark (#92), a key under the floor once folded masking ordinary words (#66), a " +
+      "value split across elements with a shorter one in a piece.",
     alsoIn: "e2e/typing.e2e.ts (NFD and capitals of an editor's title), src/mask/fold.test.ts",
     secrets: [
       ...CASES.flatMap(([, value, forms]) => [

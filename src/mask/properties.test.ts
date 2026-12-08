@@ -86,7 +86,10 @@ const SCRIPTS = {
     "कखगघचछजझटठडढणतथदधनपफबभमयरलवशषसह\u093E\u093F\u0940\u0941\u0942\u0943\u0947\u0948\u094B\u094C\u0902\u094D\u093C",
   ),
   thai: chars(
-    "กขคงจฉชซญดตถทธนบปผพฟภมยรลวศษสหอฮ\u0E31\u0E34\u0E35\u0E36\u0E37\u0E38\u0E39เแโใไ\u0E48\u0E49\u0E4A\u0E4B\u0E47\u0E4Cำ",
+    "กขคงจฉชซญดตถทธนบปผพฟภมยรลวศษสหอฮ\u0E31\u0E34\u0E35\u0E36\u0E37\u0E38\u0E39เแโใไ\u0E48\u0E49\u0E4A\u0E4B\u0E47\u0E4C\u0E4Dาำ",
+  ),
+  lao: chars(
+    "ກຂຄງຈຊຍດຕຖທນບປຜຝພຟມຢຣລວສຫອຮ\u0EB1\u0EB4\u0EB5\u0EB8\u0EB9\u0EBBເແໂໃໄ\u0EC8\u0EC9\u0ECA\u0ECB\u0ECC\u0ECDາຳໜ",
   ),
   bengali: chars(
     "কখগঘচছজঝটঠডঢণতথদধনপফবভমযরলশষসহ\u09BE\u09BF\u09C0\u09C1\u09C2\u09C7\u09C8\u09CB\u09CC\u0982\u09CD",
@@ -110,6 +113,7 @@ const ALL_SCRIPTS = Object.keys(SCRIPTS) as Script[];
 const CASELESS: readonly Script[] = [
   "devanagari",
   "thai",
+  "lao",
   "bengali",
   "cjk",
   "kana",
@@ -333,6 +337,13 @@ const VARIANTS = {
         "",
       ),
     ),
+  // Thai's or Lao's sara am written as the nikhahit and the vowel after it, the nikhahit before the tone marks of its
+  // syllable (`นํ้า` for `น้ำ`), as an older font or input method writes it (`docs/masking.md`).
+  nikhahitFirst: (value: string): string =>
+    value
+      .normalize("NFKD")
+      .replaceAll(/((?:\u0E48|\u0E49|\u0E4A|\u0E4B)+)\u0E4D/gu, "\u0E4D$1")
+      .replaceAll(/((?:\u0EC8|\u0EC9|\u0ECA|\u0ECB)+)\u0ECD/gu, "\u0ECD$1"),
   invisible: (value: string, random: Random): string =>
     Array.from(value, (char) => (random() < 0.3 ? `${char}${pick(random, INVISIBLE)}` : char)).join(
       "",
@@ -348,6 +359,7 @@ const IMAGE_VARIANTS: readonly Variant[] = [
   "nfd",
   "nfkc",
   "nfkd",
+  "nikhahitFirst",
   "withoutAccents",
   "fullWidth",
 ];
@@ -757,14 +769,58 @@ describe("no leak", () => {
   });
 });
 
+// The combining class of each mark of the caseless scripts above that has one (Unicode's `UnicodeData.txt`), written
+// here rather than read from `normalize`, as the fold does; a Thai or Lao nikhahit (`docs/masking.md`) as a class just
+// above its script's tone marks, whose order with it a page may change.
+const MARK_CLASSES: ReadonlyMap<number, number> = new Map([
+  [0x09_3c, 7],
+  [0x09_4d, 9],
+  [0x09_cd, 9],
+  [0x0e_38, 103],
+  [0x0e_39, 103],
+  [0x0e_48, 107],
+  [0x0e_49, 107],
+  [0x0e_4a, 107],
+  [0x0e_4b, 107],
+  [0x0e_4d, 107.5],
+  [0x0e_b8, 118],
+  [0x0e_b9, 118],
+  [0x0e_c8, 122],
+  [0x0e_c9, 122],
+  [0x0e_ca, 122],
+  [0x0e_cb, 122],
+  [0x0e_cd, 122.5],
+  [0x30_99, 8],
+  [0x30_9a, 8],
+]);
+
+const classOf = (mark: string): number => MARK_CLASSES.get(mark.codePointAt(0) ?? 0) ?? 0;
+const byClass = (left: string, right: string): number => classOf(left) - classOf(right);
+
+/** `marks` sorted by class (`MARK_CLASSES`) between those that have none, which stay where they are. */
+function inClassOrder(marks: string): string {
+  const ordered: string[] = [];
+  let sorted: string[] = [];
+  for (const mark of Array.from(marks)) {
+    if (classOf(mark) === 0) {
+      ordered.push(...sorted.toSorted(byClass), mark);
+      sorted = [];
+    } else {
+      sorted.push(mark);
+    }
+  }
+  return [...ordered, ...sorted.toSorted(byClass)].join("");
+}
+
 /**
- * A text as a caseless script compares: without what draws nothing, in NFKD, its marks in their canonical order, each
- * run of spaces one space.
+ * A text as a caseless script compares: without what draws nothing, in NFKD, its marks in their canonical order, a
+ * nikhahit after the tone marks (`MARK_CLASSES`), each run of spaces one space.
  */
 function asCaselessReads(text: string): string {
   return text
     .replaceAll(/\p{Cf}/gu, "")
     .normalize("NFKD")
+    .replaceAll(/\p{M}+/gu, inClassOrder)
     .replaceAll(/\s+/gu, " ");
 }
 
@@ -1072,6 +1128,18 @@ describe("examples the rules found", () => {
     expect(await maskedWith([typed], [false], `ไป ${typed.normalize("NFC")}!`, true)).toBe(
       `ไป ${MASK}!`,
     );
+  });
+
+  test("#92: a Thai or Lao sara am typed after its tone mark is found where the page writes the nikhahit first", async () => {
+    // น้ำใจ typed: น, the tone mark U+0E49, sara am U+0E33; the page writes น, the nikhahit U+0E4D, U+0E49, then U+0E32.
+    const thai = "\u0E19\u0E49\u0E33\u0E43\u0E08 5512";
+    const thaiShown = "\u0E19\u0E4D\u0E49\u0E32\u0E43\u0E08 5512";
+    expect(await maskedWith([thai], [false], `ok ${thaiShown}!`, true)).toBe(`ok ${MASK}!`);
+    expect(await maskedWith([thaiShown], [false], `ok ${thai}!`, true)).toBe(`ok ${MASK}!`);
+    // ນ້ຳໃຈ in Lao, its niggahita U+0ECD before the tone mark U+0EC9.
+    const lao = "\u0E99\u0EC9\u0EB3\u0EC3\u0E88 5512";
+    const laoShown = "\u0E99\u0ECD\u0EC9\u0EB2\u0EC3\u0E88 5512";
+    expect(await maskedWith([lao], [false], `ok ${laoShown}!`, true)).toBe(`ok ${MASK}!`);
   });
 
   test("#66: a value whose letters without their marks are under the floor is looked for with them", async () => {
