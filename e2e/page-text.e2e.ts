@@ -137,6 +137,8 @@ try {
   );
 
   await popup.open();
+  // The popup fills its list once the recording is read: wait for the last click's line.
+  await popup.waitText("#steps", (text) => text.includes("Valider"));
   // The navigation's line names the page by its title, as the tab does.
   const lines = String(
     await popup.run(
