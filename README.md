@@ -15,7 +15,7 @@ The demo runs on the repository's demo application, with native keys and pointer
 ## Install
 
 1. Get the extension's folder: unzip a [release](https://github.com/bengous/stepcapture/releases)'s `stepcapture-<version>.zip`, or build it (`bun run build` writes `dist/`). Keep the folder in place: the browser reads it at each launch. Each change merged here that changes the extension is released, with notes for testers on what changed; the version shows on the extension's page.
-2. Open `chrome://extensions` (`edge://extensions` in Edge), turn on developer mode, **Load unpacked**, and choose the folder. On a managed workstation the IT policy decides whether unpacked extensions may load (`ExtensionInstallAllowlist`, `ExtensionSettings`, `DeveloperToolsAvailability`).
+2. Open `chrome://extensions` (`edge://extensions` in Edge), turn on developer mode, **Load unpacked**, and choose the folder. On a managed workstation the browser's enterprise policies decide whether unpacked extensions may load (`ExtensionInstallAllowlist`, `ExtensionSettings`, `DeveloperToolsAvailability`).
 3. Optionally pin Stepcapture to the toolbar: its badge, which says when a page cannot be recorded, shows there.
 
 The keys: `Alt+Shift+S` opens the popup, `Alt+Shift+E` points at an expected result, `Alt+Shift+F` copies an element. The browser assigns a key only if no other extension holds it; the settings page lists the keys really assigned and opens the browser's shortcuts page, where they are set ([Keys](docs/recording.md#keys)).
@@ -55,7 +55,7 @@ The gear in the popup, or **Options** on the extension's page, opens the setting
 
 Details, and what happens to settings the version cannot read: [Settings](docs/recording.md#settings).
 
-## For the client's IT
+## Before installing
 
 ### What the folder holds
 
@@ -82,7 +82,7 @@ The service worker bundles one library, zod, to check every message a page sends
 
 The browser's local storage (`chrome.storage.local`) holds the recording, its screenshots and the settings, never its synced storage, which would send them to the browser vendor's servers.
 
-The screenshots and DOM blocks hold what the page shows. Record on a test environment with test data, and send the export only to a model the client has approved. Passwords are always masked; the mask option masks every typed and selected value in `steps.md`, `steps.json`, the popup, an element card and the screenshots ([masking](docs/masking.md)). URLs are kept with their query string, a typed value the application puts there included.
+The screenshots and DOM blocks hold what the page shows. Record on a test environment with test data, and send the export only to a model that may see that data. Passwords are always masked; the mask option masks every typed and selected value in `steps.md`, `steps.json`, the popup, an element card and the screenshots ([masking](docs/masking.md)). URLs are kept with their query string, a typed value the application puts there included.
 
 ### What stays visible
 
@@ -128,7 +128,7 @@ What else the mask is measured to leave:
 - A screenshot can show the page one frame older than the measures its grey boxes come from, while the page changes what it draws as the capture is taken: a value typed an instant before the page turns it into a chip may stay readable where the field drew it, the box standing where the chip is (measured on Angular Material's chip input, typing without a pause after Enter). Typing at a person's pace makes it rarer, not impossible.
 - A page that copies a typed value elsewhere with a delay, a preview on a timer or a summary that waits for a pause in typing, can still show the value as it stood some keys earlier when the field is left: what it shows then is not the value, and stays readable in the step's screenshot, beside the grey box of the field, up to all of the value but its last characters (`Secret-Valeur-10` for `Secret-Valeur-1012`). Measured on a page that copies a frame's field every 150 ms, it happened in 3 of 30 fields left at once after the last key, in none of 30 left a quarter of a second after it; with a preview that waits 300 ms after a pause in typing, in 2 of 10 fields where the tester paused halfway and left the field right after the last key.
 - The attributes of other extensions are known by their prefix: Dashlane's come from a real recording, the others from common practice. An extension outside that list still shows in the export.
-- The XPath kinds and the generated-id pattern come from common practice, not from the client's markup: check them on the first real scenarios.
+- The XPath kinds and the generated-id pattern come from common practice, not from the markup of the application under test: check them on the first real scenarios.
 
 ## More
 

@@ -61,7 +61,7 @@ async function record(browser: Launched, origin: string) {
   await popup.open();
   await popup.start("Export suivi");
   await popup.waitText("#summary", (text) => text.startsWith("Enregistre ·"));
-  await app.getByLabel("Canton").selectOption("Vaud");
+  await app.getByLabel("Canton").selectOption("Valais");
   await popup.waitText("#summary", (text) => text.includes("2 étapes"));
   await popup.click("#stop");
   await popup.waitText("#summary", (text) => text.startsWith("Terminé ·"));

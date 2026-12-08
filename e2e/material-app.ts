@@ -184,7 +184,7 @@ actions.addEventListener('click', () => {
 });
 document.querySelector('#new').addEventListener('click', () => {
   const { dialog, close } = openDialog(${JSON.stringify(CREATE)});
-  wireSelect(dialog.querySelector('#mat-select-0'), ${JSON.stringify(`<div role="listbox" tabindex="-1" id="mat-select-0-panel" class="mat-mdc-select-panel mdc-menu-surface mdc-menu-surface--open" aria-multiselectable="false" aria-labelledby="mat-mdc-form-field-label-2">${options(["Genève", "Vaud", "Fribourg"], 0)}</div>`)}, () => { const box = connectedBox(); container().append(box); return box; });
+  wireSelect(dialog.querySelector('#mat-select-0'), ${JSON.stringify(`<div role="listbox" tabindex="-1" id="mat-select-0-panel" class="mat-mdc-select-panel mdc-menu-surface mdc-menu-surface--open" aria-multiselectable="false" aria-labelledby="mat-mdc-form-field-label-2">${options(["Genève", "Valais", "Fribourg"], 0)}</div>`)}, () => { const box = connectedBox(); container().append(box); return box; });
   dialog.querySelector('form').addEventListener('submit', (event) => {
     event.preventDefault();
     close();

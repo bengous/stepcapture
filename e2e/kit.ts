@@ -46,7 +46,7 @@ const FORM = `<!doctype html><html lang="fr"><head><title>Ajouter un employé</t
   <div class="card"><h6>Informations personnelles</h6>
     <form action="/done" method="post">
       <div class="row"><label for="mat-input-3">Nom</label><input id="mat-input-3" name="lastName"></div>
-      <div class="row"><label for="canton">Canton</label><select id="canton" name="canton"><option>Genève</option><option>Vaud</option><option>Fribourg</option></select></div>
+      <div class="row"><label for="canton">Canton</label><select id="canton" name="canton"><option>Genève</option><option>Valais</option><option>Fribourg</option></select></div>
       <div class="row"><span></span><label><input type="checkbox" name="actif"> Actif</label></div>
       <div class="row"><label for="pw">Mot de passe</label><input id="pw" type="password" name="pw"></div>
       <div class="row"><span></span><button type="submit">Enregistrer</button></div>
@@ -98,7 +98,7 @@ const CONTROLS = `<!doctype html><html lang="fr"><head><title>Contrôles</title>
   <div class="row"><span></span><button type="button" id="remove">Supprimer</button></div>
   <div class="row"><span></span><span id="out"></span></div>
   <div class="row"><label for="doc">Pièce jointe</label><input id="doc" type="file"></div>
-  <div class="row"><label for="region">Région</label><select id="region"><option label="GE">Genève</option><option label="VD">Vaud</option></select></div>
+  <div class="row"><label for="region">Région</label><select id="region"><option label="GE">Genève</option><option label="VS">Valais</option></select></div>
   <div class="row"><label for="langs">Langues</label><select id="langs" multiple><option selected>Français</option><option selected>Allemand</option></select></div>
 </div></main>
 <script>document.querySelector('#remove').addEventListener('click', () => { if (confirm('Supprimer ?')) { document.querySelector('#out').textContent = 'Supprimé'; } });</script>
@@ -142,7 +142,7 @@ const MASKED = `<!doctype html><html lang="fr"><head><title>Saisie</title>${STYL
   <div class="card"><h6>Identité</h6>
     <div class="row"><label for="nom">Nom</label><input id="nom"></div>
     <div class="row"><label for="note">Note</label><textarea id="note" rows="2"></textarea></div>
-    <div class="row"><label for="canton">Canton</label><select id="canton"><option>Genève</option><option>Vaud</option></select></div>
+    <div class="row"><label for="canton">Canton</label><select id="canton"><option>Genève</option><option>Valais</option></select></div>
     <div class="row"><span>Remarque</span><div id="remark" contenteditable="true" role="textbox" aria-label="Remarque" style="border:1px solid #b8c2cc;padding:6px;min-height:24px"></div></div>
     <div class="row"><label for="pw">Mot de passe</label><span><input id="pw" type="password"> <button type="button" id="show">Afficher</button></span></div>
     <p id="echo">Bonjour</p><p id="debug"></p>

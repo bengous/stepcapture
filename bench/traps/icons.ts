@@ -22,7 +22,7 @@ const ICONS = `<!doctype html><html lang="fr"><head><meta charset="utf-8"><title
 <rect class="bar" x="330" y="60" width="50" height="100"></rect>
 </svg></div>
 <h2>Carte</h2>
-<div id="map"><svg width="300" height="80" viewBox="0 0 300 80"><path class="region" data-name="Vaud" d="M0 0h140v80H0z"></path><path class="region" data-name="Geneve" d="M160 0h140v80H160z"></path></svg></div>
+<div id="map"><svg width="300" height="80" viewBox="0 0 300 80"><path class="region" data-name="Valais" d="M0 0h140v80H0z"></path><path class="region" data-name="Geneve" d="M160 0h140v80H160z"></path></svg></div>
 <h2>Note</h2>
 <div id="rating"><svg width="60" height="12" viewBox="0 0 60 12"><path d="M0 0h10v12H0z"></path><path d="M12 0h10v12H12z"></path><path d="M24 0h10v12H24z"></path><path d="M36 0h10v12H36z"></path><path d="M48 0h10v12H48z"></path></svg></div>
 <p>Votre avis : <span id="stars"><svg width="60" height="12" viewBox="0 0 60 12"><path d="M0 0h10v12H0z"></path><path d="M12 0h10v12H12z"></path><path d="M24 0h10v12H24z"></path><path d="M36 0h10v12H36z"></path><path d="M48 0h10v12H48z"></path></svg></span></p>

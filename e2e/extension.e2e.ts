@@ -192,7 +192,7 @@ try {
   await app.waitForURL(`${origin}/form?q=Dupont`);
   await settled();
   await app.getByLabel("Nom").fill("Dupont");
-  await app.getByLabel("Canton").selectOption("Vaud");
+  await app.getByLabel("Canton").selectOption("Valais");
   await app.getByLabel("Actif").check();
   await app.getByLabel("Mot de passe").fill("secret-value");
   await app
@@ -257,7 +257,7 @@ try {
   check("a password is masked", nthStep(recorded, "fill", 2)?.target?.state.value === "••••");
   check(
     "a select keeps its chosen text",
-    nthStep(recorded, "select")?.target?.state.value === "Vaud",
+    nthStep(recorded, "select")?.target?.state.value === "Valais",
   );
   check("a checkbox keeps its state", nthStep(recorded, "check")?.target?.state.checked === true);
   const inFrame = nthStep(recorded, "click");
@@ -615,7 +615,7 @@ try {
       at(fill, "/controls", "fill", "//input[@id='doc']", {
         value: String.raw`C:\fakepath\note.pdf`,
       }),
-      at(select, "/controls", "select", "//select[@id='region']", { value: "Vaud" }),
+      at(select, "/controls", "select", "//select[@id='region']", { value: "Valais" }),
       at(select, "/controls", "select", "//select[@id='langs']", { value: "" }),
     );
   });
@@ -700,7 +700,7 @@ try {
     keys.length === 0 && (await popup.visible("#start-form")),
     keys.join(", "),
   );
-  await app.getByLabel("Canton").selectOption("Vaud");
+  await app.getByLabel("Canton").selectOption("Valais");
   await Bun.sleep(1200);
   check("nothing is recorded after clearing", (await session()) === null);
 
