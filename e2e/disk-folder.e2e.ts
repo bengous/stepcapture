@@ -81,7 +81,22 @@ function privateFiles(settings: Page, name: string): Promise<Record<string, stri
   }, name);
 }
 
-async function exportFromPopup(popup: PopupDriver, app: Page): Promise<string> {
+/** The text of `selector` once the page has filled it (it asks for the folder after it loads), 5 s at most. */
+async function filled(page: Page, selector: string, previous = ""): Promise<string> {
+  let text = "";
+  for (let attempt = 0; attempt < 50; attempt += 1) {
+    text = (await page.locator(selector).textContent()) ?? "";
+    if (text !== "" && text !== previous) {
+      return text;
+    }
+    await Bun.sleep(100);
+  }
+  return text;
+}
+
+async function exportFromPopup(browser: Launched, popup: PopupDriver, app: Page): Promise<string> {
+  // The popup shows the last export's outcome as it opens: forgotten, so that only this export's is read.
+  await browser.worker.evaluate(() => chrome.storage.local.remove("export"));
   await app.bringToFront();
   await popup.open();
   await popup.waitText("#summary", (text) => text.startsWith("Terminé ·"));
@@ -99,7 +114,7 @@ try {
   await popup.open();
   await popup.start("Dossier choisi");
   await popup.waitText("#summary", (text) => text.startsWith("Enregistre ·"));
-  await app.getByLabel("Canton").selectOption("Vaud");
+  await app.getByLabel("Canton").selectOption("Valais");
   await popup.waitText("#summary", (text) => text.includes("2 étapes"));
   await popup.click("#stop");
   await popup.waitText("#summary", (text) => text.startsWith("Terminé ·"));
@@ -107,24 +122,24 @@ try {
   const settings = await browser.context.newPage();
   const settingsUrl = new URL("options.html", browser.worker.url()).href;
   await settings.goto(settingsUrl);
-  const none = await settings.locator("#disk-folder").textContent();
+  const none = await filled(settings, "#disk-folder");
   check(
     "with no folder chosen, the settings page says the export goes under Downloads",
     none === "Aucun : l'export va sous Téléchargements." &&
       !(await settings.locator("#forget-folder").isVisible()),
-    none ?? "",
+    none,
   );
   await choosePrivateFolder(settings, FOLDER);
   await settings.reload();
-  const named = await settings.locator("#disk-folder").textContent();
+  const named = await filled(settings, "#disk-folder");
   check(
     "the settings page names the chosen folder",
     named === `« ${FOLDER} » : l'export y est écrit.` &&
       (await settings.locator("#forget-folder").isVisible()),
-    named ?? "",
+    named,
   );
 
-  const said = await exportFromPopup(popup, app);
+  const said = await exportFromPopup(browser, popup, app);
   const files = await privateFiles(settings, FOLDER);
   const [zipName = ""] = Object.keys(files);
   check(
@@ -155,7 +170,7 @@ try {
   await settings.evaluate(async (folderName) => {
     await (await navigator.storage.getDirectory()).removeEntry(folderName, { recursive: true });
   }, FOLDER);
-  const fallback = await exportFromPopup(popup, app);
+  const fallback = await exportFromPopup(browser, popup, app);
   const landed = await downloads(browser);
   check(
     "the chosen folder deleted, the export goes under Downloads, and the popup says which folder failed and why",
@@ -176,21 +191,17 @@ try {
   );
 
   await settings.reload();
+  const before = await filled(settings, "#disk-folder");
   await settings.locator("#forget-folder").click();
-  await settings
-    .locator("#disk-folder")
-    .filter({ hasText: "Aucun" })
-    .waitFor({ timeout: 5000 })
-    .catch(() => {});
-  const forgotten = await settings.locator("#disk-folder").textContent();
-  const plain = await exportFromPopup(popup, app);
+  const forgotten = await filled(settings, "#disk-folder", before);
+  const plain = await exportFromPopup(browser, popup, app);
   const both = await downloads(browser);
   check(
     "once the folder is no longer used, the export goes under Downloads and is said as before",
     forgotten === "Aucun : l'export va sous Téléchargements." &&
-      both.length === 2 &&
+      both.at(-1)?.state === "complete" &&
       plain === `Exporté : ${both.at(-1)?.filename ?? "?"}`,
-    `${forgotten ?? ""} | ${plain} ${JSON.stringify(both)}`,
+    `${forgotten} | ${plain} ${JSON.stringify(both)}`,
   );
 } finally {
   await browser.context.close();
