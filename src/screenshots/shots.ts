@@ -7,12 +7,12 @@ import { coverDrawing, redrawn } from "./canvas.ts";
 import { coversOf } from "./covers.ts";
 import type { Covers, Measured } from "./covers.ts";
 import { measure } from "./measure.ts";
+import { turnsSpaced } from "./turns.ts";
 
 // What a click or a choice sets off shows only a moment later.
 const SHOT_DELAY_MS = 350;
 // Chrome refuses more than two captureVisibleTab calls per second.
 const SHOT_SPACING_MS = 600;
-let nextShotAt = 0;
 const JPEG_QUALITY = 0.9;
 
 const sleep = (ms: number): Promise<void> =>
@@ -20,46 +20,7 @@ const sleep = (ms: number): Promise<void> =>
     setTimeout(resolve, ms);
   });
 
-interface Turn {
-  /** When the capture was asked for: the turns go by it, earliest first. */
-  readonly asked: number;
-  readonly go: () => void;
-}
-
-const turns: Turn[] = [];
-let serving: ReturnType<typeof setTimeout> | null = null;
-
-/** Gives the next moment Chrome accepts a capture to the earliest turn asked for, and the next to the next. */
-function serve(): void {
-  if (serving !== null || turns.length === 0) {
-    return;
-  }
-  serving = setTimeout(
-    () => {
-      serving = null;
-      turns.sort((one, other) => one.asked - other.asked);
-      const turn = turns.shift();
-      if (turn !== undefined) {
-        nextShotAt = Date.now() + SHOT_SPACING_MS;
-        turn.go();
-      }
-      serve();
-    },
-    Math.max(0, nextShotAt - Date.now()),
-  );
-}
-
-/**
- * Waits for a moment Chrome accepts a capture. The waiting captures are served by when they were `asked` for, not by
- * when they came to wait: a capture taken again once a view transition ends, asked for with its step, goes before the
- * captures of the steps that came during the transition, and shows its step's page before the tester moves on.
- */
-function slot(asked: number): Promise<void> {
-  return new Promise((go) => {
-    turns.push({ asked, go });
-    serve();
-  });
-}
+const slot = turnsSpaced(SHOT_SPACING_MS);
 
 type Tab = Pick<chrome.tabs.Tab, "id" | "windowId" | "active">;
 
