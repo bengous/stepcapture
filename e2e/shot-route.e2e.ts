@@ -4,7 +4,8 @@
 // taken again once it ends (#60). On the kit's `/route` page, a sign-in whose field is left by a button that replaces
 // the form with a green view at once, as saucedemo's does, a moment after, holding its main thread for a while after,
 // or inside a view transition that keeps the old view 1.5 s; one that sends the form, loading the next document; the
-// same sent into a transition across documents (`/route-vt`); and the sign-in in a frame, whose own transition holds
+// same sent into a transition across documents (`/route-vt`), and once more by a tester who goes on 900 ms after it ends
+// (`/route-vt?soon`), whose steps that saw the transition all keep their screenshot; and the sign-in in a frame, whose own transition holds
 // its old view (`/route-framed`), or in a frame of another origin (`/route-framed-other`); and a page that goes to
 // another address as its transition ends (`/route?moved`), whose screenshots taken during it are not kept, with the
 // reason. Recorded masked, exported through the popup, the zip read from disk, each field's
@@ -50,12 +51,30 @@ function check(name: string, passed: boolean, detail = ""): void {
   }
 }
 
-async function stepCount(): Promise<number> {
+async function storedSteps(): Promise<readonly { readonly kind: string }[]> {
   const stored: unknown = await worker.evaluate(async () => {
     const { session } = await chrome.storage.local.get("session");
     return session ?? null;
   });
-  return SessionSchema.nullable().parse(stored)?.steps.length ?? 0;
+  return SessionSchema.nullable().parse(stored)?.steps ?? [];
+}
+
+async function stepCount(): Promise<number> {
+  return (await storedSteps()).length;
+}
+
+/**
+ * Waits until the recording holds `count` fill steps. A step is stored once its screenshot is taken, or given up: one
+ * taken during a view transition waits for its end, longer than `settled` waits without a step.
+ */
+async function fillsStored(count: number): Promise<void> {
+  for (let attempt = 0; attempt < 50; attempt += 1) {
+    if ((await storedSteps()).filter((step) => step.kind === "fill").length >= count) {
+      return;
+    }
+    await Bun.sleep(200);
+  }
+  throw new Error(`The recording did not get its fill step ${String(count)}.`);
 }
 
 /** Waits until no step has come for a while: every screenshot asked for is taken. */
@@ -98,6 +117,7 @@ type Way =
   | "in a view transition"
   | "next document"
   | "next document in a view transition"
+  | "next document in a view transition, left soon after"
   | "in a frame's view transition"
   | "in a view transition of a frame of another origin"
   | "moved on as a view transition ends";
@@ -109,6 +129,7 @@ const BUTTONS: Readonly<Record<Way, string>> = {
   "in a view transition": "Enter",
   "next document": "#send",
   "next document in a view transition": "#send",
+  "next document in a view transition, left soon after": "#send",
   "in a frame's view transition": "Enter",
   "in a view transition of a frame of another origin": "Enter",
   "moved on as a view transition ends": "Enter",
@@ -116,6 +137,7 @@ const BUTTONS: Readonly<Record<Way, string>> = {
 
 const PAGES: Partial<Record<Way, string>> = {
   "next document in a view transition": "route-vt",
+  "next document in a view transition, left soon after": "route-vt?soon",
   "in a frame's view transition": "route-framed",
   "in a view transition of a frame of another origin": "route-framed-other",
   "moved on as a view transition ends": "route?moved",
@@ -130,11 +152,16 @@ const FRAMED: ReadonlySet<Way> = new Set([
 // taken again: they are not kept, and say why.
 const MOVED: Way = "moved on as a view transition ends";
 
+// The way whose next document goes to another address soon after its transition ends: every step whose capture saw
+// the transition is served by the one capture taken as it ends, before the page moves on.
+const SOON: Way = "next document in a view transition, left soon after";
+
 // The ways whose next click is captured while a view transition holds the old view: its image is taken again once
 // the transition ends, and shows no value (#60).
 const IN_TRANSITION: ReadonlySet<Way> = new Set([
   "in a view transition",
   "next document in a view transition",
+  "next document in a view transition, left soon after",
   "in a frame's view transition",
   "in a view transition of a frame of another origin",
   "moved on as a view transition ends",
@@ -150,7 +177,7 @@ async function record(ways: readonly Way[]): Promise<void> {
   await popup.waitText("#summary", (text) => text.startsWith("Enregistre ·"));
   await settled();
   const boxes: (Box | null)[] = [];
-  for (const way of ways) {
+  for (const [index, way] of ways.entries()) {
     await app.goto(`${origin}/${PAGES[way] ?? "route"}`);
     await settled();
     const field = FRAMED.has(way)
@@ -167,6 +194,7 @@ async function record(ways: readonly Way[]): Promise<void> {
       // The button's own screenshot, 350 ms later, may still show the form the page no longer holds.
       await app.locator(BUTTONS[way]).click();
     }
+    await fillsStored(index + 1);
     await settled();
   }
 
@@ -212,6 +240,21 @@ async function record(ways: readonly Way[]): Promise<void> {
         `next view ${way}: the field's screenshot ${framed ? "" : "keeps its cover where the field stood, and "}shows no value`,
         image !== null && (covered > 0 || framed) && ink === 0,
         `next view ${String(next)}, covered ${String(covered)}, ink ${String(ink)}`,
+      );
+    }
+    if (way === SOON) {
+      // The fill, the button's click and the next document's navigation all saw the transition.
+      const fill = fills[index];
+      const following = fills[index + 1];
+      const after = steps.slice(
+        fill === undefined ? steps.length : steps.indexOf(fill),
+        following === undefined ? steps.length : steps.indexOf(following),
+      );
+      const lost = after.filter((step) => step.shot === null);
+      check(
+        `next view ${way}: every step until the page moved on keeps its screenshot`,
+        after.length > 1 && lost.length === 0,
+        `${String(after.length)} step(s), without screenshot: ${lost.map((step) => `${step.kind} (${step.shotError ?? ""})`).join(", ")}`,
       );
     }
     if (IN_TRANSITION.has(way)) {
@@ -261,6 +304,7 @@ try {
     "in a view transition",
     "next document",
     "next document in a view transition",
+    "next document in a view transition, left soon after",
     "in a frame's view transition",
     "in a view transition of a frame of another origin",
     "moved on as a view transition ends",
