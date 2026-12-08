@@ -40,7 +40,7 @@ export const mutations: readonly Mutation[] = [
     file: "src/mask/mask.ts",
     from: '    roleOf(element) === "listbox" ||\n',
     to: "",
-    checks: [ELEMENT, TRAP],
+    checks: [ELEMENT, TRAP, "e2e:choice-mask"],
   },
   {
     name: "the attributes and name of a group of options read as the page's (#46)",

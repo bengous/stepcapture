@@ -1102,7 +1102,7 @@ describe("a choice in a select built from other elements, with the mask", () => 
     expect(next.block.html).toContain('class="card"><p>Choisissez votre formule ici</p>');
     expect(JSON.stringify(next)).not.toMatch(/Premiumissime|Basiquement/u);
     // A card that holds its option alone, and labels it, is that option's: masked as it is.
-    document.body.innerHTML = `<div role="listbox"><div id="card-z" class="offer"><h3>Offre Zénithale</h3><p>Prix Zénithal</p><div role="option" aria-labelledby="card-z">Choisir</div></div><div id="card-b" class="offer"><h3>Offre Basale</h3><div role="option" aria-labelledby="card-b">Choisir</div></div></div><span id="after-z">Suite</span>`;
+    document.body.innerHTML = `<div class="plans"><div id="card-z" class="offer"><p>Offre Zénithale</p><div role="option" aria-labelledby="card-z">Choisir</div></div><div id="card-b" class="offer"><p>Offre Basale</p><div role="option" aria-labelledby="card-b">Choisir</div></div></div><span id="after-z">Suite</span>`;
     const card = document.querySelector("#card-z [role=option]");
     const after = document.querySelector("#after-z");
     if (card === null || after === null) {
