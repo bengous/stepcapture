@@ -15,7 +15,7 @@ import {
 } from "../mask/mask.ts";
 import { rememberStep, rememberText } from "../mask/remember.ts";
 import type { FieldsReport, PageMessage } from "../messages.ts";
-import { answerFields, fieldsReport } from "../screenshots/fields-report.ts";
+import { answerFields, fieldsReport, inViewTransition } from "../screenshots/fields-report.ts";
 import { rememberedAround, shareRemembered } from "../screenshots/frame-memory.ts";
 import { watchScrolls } from "../screenshots/scrolled.ts";
 import { locator } from "../xpath/locate.ts";
@@ -271,9 +271,14 @@ listen("focusout", onFocusOut, true);
 listen("submit", onSubmit, true);
 
 chrome.runtime.onMessage.addListener(
-  (message: PageMessage, _sender, respond: (report: FieldsReport) => void) => {
+  (message: PageMessage, _sender, respond: (reply: FieldsReport | true) => void) => {
     if (message.type === "fields") {
       answerFields(message.round, respond);
+    } else if (message.type === "transition") {
+      // Asked often while a transition runs: a frame outside one stays silent rather than answer for the others.
+      if (inViewTransition()) {
+        respond(true);
+      }
     } else if (message.type === "state") {
       ({ recording, maskValues } = message);
       if (!recording && currentPointing() === "expect") {

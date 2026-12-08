@@ -128,7 +128,41 @@ export function fieldsReport(): FieldsReport {
     box,
     clip: clip === null ? null : intersect(clip, screen),
   }));
-  return { viewport, fields, frames };
+  return { viewport, fields, frames, transition: transitionWithin(globalThis.window, 0) };
+}
+
+// Frames inside frames of the same origin are looked into this deep at most.
+const MAX_DEPTH = 8;
+
+/**
+ * Whether `view`'s document, or that of a frame of its origin within it, is in a view transition: until it ends, the
+ * screen may show a snapshot of the view before the change, drawn over a document that no longer holds it, where no
+ * measure of the document can place its fields. A frame of another origin says it in its own report.
+ */
+function transitionWithin(view: Window, depth: number): boolean {
+  try {
+    if (view.document.documentElement?.matches(":active-view-transition") === true) {
+      return true;
+    }
+  } catch {
+    // A frame of another origin, or a browser that does not know the pseudo-class and has no transition to tell.
+    return false;
+  }
+  if (depth >= MAX_DEPTH) {
+    return false;
+  }
+  for (let index = 0; index < view.frames.length; index += 1) {
+    const frame = view.frames[index];
+    if (frame !== undefined && transitionWithin(frame, depth + 1)) {
+      return true;
+    }
+  }
+  return false;
+}
+
+/** Whether this frame's document, or that of a frame of its origin within it, is in a view transition now. */
+export function inViewTransition(): boolean {
+  return transitionWithin(globalThis.window, 0);
 }
 
 /** Whether this frame's parent cannot read it, so that it reports for itself: the top frame, or one of another origin. */

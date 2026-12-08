@@ -1,11 +1,15 @@
 // A typed field left by what changes the page keeps its cover in its screenshot, whatever the screen shows by then
 // (#36: the grey box may stand over the next view; it is never removed). The screen can show a view the document no
-// longer holds: a view transition keeps the old view on screen over the new document, and a capture of it, with
-// measures of the new document, cannot tell. On the kit's `/route` page, a sign-in whose field is left by a button that
-// replaces the form with a green view at once, as saucedemo's does, a moment after, holding its main thread for a while
-// after, or inside a view transition that keeps the old view 1.5 s; and one that sends the form, loading the next
-// document. Recorded masked, exported through the popup, the zip read from disk, each field's screenshot read where it
-// stood: covered, no value drawn.
+// longer holds: a view transition keeps the old view on screen over the new document, and a capture made during one is
+// taken again once it ends (#60). On the kit's `/route` page, a sign-in whose field is left by a button that replaces
+// the form with a green view at once, as saucedemo's does, a moment after, holding its main thread for a while after,
+// or inside a view transition that keeps the old view 1.5 s; one that sends the form, loading the next document; the
+// same sent into a transition across documents (`/route-vt`); and the sign-in in a frame, whose own transition holds
+// its old view (`/route-framed`), or in a frame of another origin (`/route-framed-other`); and a page that goes to
+// another address as its transition ends (`/route?moved`), whose screenshots taken during it are not kept, with the
+// reason. Recorded masked, exported through the popup, the zip read from disk, each field's
+// screenshot read where it stood: covered, no value drawn; and in a transition, the screenshot of the click made while
+// it holds the old view: no value drawn.
 // Usage: bun e2e/shot-route.e2e.ts (after bun run build). `STEPCAPTURE_SHOTS=<folder>` keeps the screenshots read.
 import { mkdir, rm, writeFile } from "node:fs/promises";
 import { join } from "node:path";
@@ -87,7 +91,16 @@ async function exported(before: number | undefined): Promise<string> {
   throw new Error("The export download did not complete.");
 }
 
-type Way = "at once" | "a moment after" | "drawn late" | "in a view transition" | "next document";
+type Way =
+  | "at once"
+  | "a moment after"
+  | "drawn late"
+  | "in a view transition"
+  | "next document"
+  | "next document in a view transition"
+  | "in a frame's view transition"
+  | "in a view transition of a frame of another origin"
+  | "moved on as a view transition ends";
 
 const BUTTONS: Readonly<Record<Way, string>> = {
   "at once": "#enter",
@@ -95,7 +108,37 @@ const BUTTONS: Readonly<Record<Way, string>> = {
   "drawn late": "#enter-late",
   "in a view transition": "Enter",
   "next document": "#send",
+  "next document in a view transition": "#send",
+  "in a frame's view transition": "Enter",
+  "in a view transition of a frame of another origin": "Enter",
+  "moved on as a view transition ends": "Enter",
 };
+
+const PAGES: Partial<Record<Way, string>> = {
+  "next document in a view transition": "route-vt",
+  "in a frame's view transition": "route-framed",
+  "in a view transition of a frame of another origin": "route-framed-other",
+  "moved on as a view transition ends": "route?moved",
+};
+
+const FRAMED: ReadonlySet<Way> = new Set([
+  "in a frame's view transition",
+  "in a view transition of a frame of another origin",
+]);
+
+// The way whose page goes to another address as its transition ends, before the screenshots taken during it could be
+// taken again: they are not kept, and say why.
+const MOVED: Way = "moved on as a view transition ends";
+
+// The ways whose next click is captured while a view transition holds the old view: its image is taken again once
+// the transition ends, and shows no value (#60).
+const IN_TRANSITION: ReadonlySet<Way> = new Set([
+  "in a view transition",
+  "next document in a view transition",
+  "in a frame's view transition",
+  "in a view transition of a frame of another origin",
+  "moved on as a view transition ends",
+]);
 
 async function record(ways: readonly Way[]): Promise<void> {
   const app = await context.newPage();
@@ -108,10 +151,13 @@ async function record(ways: readonly Way[]): Promise<void> {
   await settled();
   const boxes: (Box | null)[] = [];
   for (const way of ways) {
-    await app.goto(`${origin}/route`);
+    await app.goto(`${origin}/${PAGES[way] ?? "route"}`);
     await settled();
-    await app.locator("#user").fill(NAME);
-    boxes.push(await app.locator("#user").boundingBox());
+    const field = FRAMED.has(way)
+      ? app.frameLocator("#framed").locator("#user")
+      : app.locator("#user");
+    await field.fill(NAME);
+    boxes.push(await field.boundingBox());
     if (BUTTONS[way] === "Enter") {
       // The field's step comes with the next click, whose screenshot shows the old view the transition still holds.
       await app.keyboard.press("Enter");
@@ -151,11 +197,52 @@ async function record(ways: readonly Way[]): Promise<void> {
     const ink = await inkIn(app, image, box);
     console.log(`     (${way}: the image shows ${next > 0 ? "the next view" : "the form"})`);
     showedNext[way] ||= next > 0;
-    check(
-      `next view ${way}: the field's screenshot keeps its cover where the field stood, and shows no value`,
-      image !== null && covered > 0 && ink === 0,
-      `next view ${String(next)}, covered ${String(covered)}, ink ${String(ink)}`,
-    );
+    // A frame's fields are measured when its step reaches the service worker, after the page changed: taken during
+    // the frame's transition, its image is taken again once the transition ends, and needs no cover.
+    const framed = FRAMED.has(way);
+    if (way === MOVED) {
+      const error = fills[index]?.shotError ?? "";
+      check(
+        `next view ${way}: the field's step has no screenshot, and says the page moved on`,
+        image === null && error.includes("moved on"),
+        `image ${image === null ? "none" : "kept"}, ${error}`,
+      );
+    } else {
+      check(
+        `next view ${way}: the field's screenshot ${framed ? "" : "keeps its cover where the field stood, and "}shows no value`,
+        image !== null && (covered > 0 || framed) && ink === 0,
+        `next view ${String(next)}, covered ${String(covered)}, ink ${String(ink)}`,
+      );
+    }
+    if (IN_TRANSITION.has(way)) {
+      const fill = fills[index];
+      const click = steps
+        .slice(fill === undefined ? steps.length : steps.indexOf(fill) + 1)
+        .find((step) => step.kind === "click");
+      const clicked = click?.shot ?? null;
+      const clickData = clicked === null ? undefined : zip.entries.get(clicked);
+      const clickImage =
+        clickData === undefined
+          ? null
+          : `data:image/png;base64,${Buffer.from(clickData).toString("base64")}`;
+      if (clickData !== undefined && kept !== undefined && kept !== "") {
+        await writeFile(join(kept, `route-${way.replaceAll(" ", "-")}-click.png`), clickData);
+      }
+      const clickInk = await inkIn(app, clickImage, box);
+      if (way === MOVED) {
+        check(
+          `next view ${way}: the click made during the transition has no screenshot, and says the page moved on`,
+          clickImage === null && (click?.shotError ?? "").includes("moved on"),
+          `image ${clickImage === null ? "none" : "kept"}, ${click?.shotError ?? ""}`,
+        );
+        continue;
+      }
+      check(
+        `next view ${way}: the click made while the transition holds the old view has a screenshot that shows no value`,
+        clickImage !== null && clickInk === 0,
+        `ink ${String(clickInk)}, ${click?.shotError ?? ""}`,
+      );
+    }
   }
   check(
     "steps.md and steps.json hold no value typed",
@@ -173,6 +260,10 @@ try {
     "drawn late",
     "in a view transition",
     "next document",
+    "next document in a view transition",
+    "in a frame's view transition",
+    "in a view transition of a frame of another origin",
+    "moved on as a view transition ends",
   ]);
   // Which view the step's image shows is a race the page and the capture run: said, not checked.
   console.log(

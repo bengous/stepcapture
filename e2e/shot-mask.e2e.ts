@@ -4,8 +4,10 @@
 // repeats the name and the password, a field half scrolled out of a list, a field in a frame of the same origin and
 // one in a frame of another, then a frame scaled down, each beside a chip the frame's page made of what was typed in another of its fields, then a field in a dialog over the dimmed page. Recorded masked, not masked, and masked with the page zoomed to 150 %; each time exported through
 // the popup, the zip read from disk, and the screenshots of the two last clicks read where each field sits. Without
-// the mask the values show, but for the password shown in clear, which is covered either way.
-// Usage: bun e2e/shot-mask.e2e.ts (after bun run build). `STEPCAPTURE_SHOTS=<folder>` keeps the screenshots read.
+// the mask the values show, but for the password shown in clear, which is covered either way. Then, on `/masked-drawn`,
+// frames drawn at another size than their document (CSS `zoom`, a transform, another origin), a scaled frame scrolled
+// out of its list right before a capture, and a frame inside a scaled one whose value the top page repeats.
+// Usage: bun e2e/shot-mask.e2e.ts [page|drawn] (after bun run build). `STEPCAPTURE_SHOTS=<folder>` keeps the screenshots read.
 import { mkdir, rm, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 
@@ -42,6 +44,11 @@ const ExportedSteps = z.object({
   ),
 });
 
+// A part alone, as `scripts/e2e.ts` runs this file: `page` (the `/masked` page) or `drawn` (`/masked-drawn`).
+const part = process.argv[2];
+if (part !== undefined && part !== "page" && part !== "drawn") {
+  throw new Error(`Unknown part ${part}: page or drawn.`);
+}
 const { server, origin } = startApp();
 const { context, worker, port, profile } = await launch({
   headless: true,
@@ -331,10 +338,202 @@ async function record(maskValues: boolean, zoom: number): Promise<void> {
   await app.close();
 }
 
+const DRAWN_VALUES = {
+  zoomed: ["Code-Zoom-2101", "Puce-Zoom-2102"],
+  "zoomed-around": ["Code-Autour-2201", "Puce-Autour-2202"],
+  grown: ["Code-Agrandi-2301", "Puce-Agrandi-2302"],
+  "zoomed-other": ["Code-Ailleurs-2401", "Puce-Ailleurs-2402"],
+} as const;
+const SHELVED_TAG = "Puce-Rangee-2501";
+const SHELVED_PLAIN_TAG = "Puce-Droite-2503";
+const SHELF_NOTE = "Note-Rangee-2502";
+const NESTED = "Pre-Imbrique-6060";
+
+/** The band of `box` past its first 20 pixels, where a cover of it moved up by a scroll, if not cut to its list, stops. */
+function stood(box: Box | null): Box | null {
+  return box === null ? null : { x: box.x, y: box.y + 20, width: box.width, height: 40 };
+}
+
+/**
+ * Where `inner`, in the frame `frame`, is drawn in the page: its box in the frame's document, scaled as the frame is
+ * drawn. Playwright places the elements of a frame enlarged by CSS `zoom` at their unzoomed size.
+ */
+async function drawnBox(app: Page, frame: string, inner: string): Promise<Box | null> {
+  const outer = await app.locator(frame).evaluate((element) => {
+    const rect = element.getBoundingClientRect();
+    const style = getComputedStyle(element);
+    return {
+      x: rect.left,
+      y: rect.top,
+      scale: rect.width / (element as HTMLElement).offsetWidth,
+      left: element.clientLeft + Number.parseFloat(style.paddingLeft),
+      top: element.clientTop + Number.parseFloat(style.paddingTop),
+    };
+  });
+  const box = await app
+    .frameLocator(frame)
+    .locator(inner)
+    .evaluate((element) => {
+      const { x, y, width, height } = element.getBoundingClientRect();
+      return { x, y, width, height };
+    });
+  return {
+    x: outer.x + (outer.left + box.x) * outer.scale,
+    y: outer.y + (outer.top + box.y) * outer.scale,
+    width: box.width * outer.scale,
+    height: box.height * outer.scale,
+  };
+}
+
+/**
+ * Frames drawn at another size than their document's, on the kit's `/masked-drawn` page: each is covered as drawn,
+ * whole (#62). A scaled frame scrolled out of its list right before a typed field's capture is covered where it stood
+ * before (#65), and the top page's repeat of a value in a frame inside a scaled frame is covered (#65).
+ */
+async function recordDrawn(maskValues: boolean): Promise<void> {
+  const how = `frames drawn at another size, ${maskValues ? "masked" : "not masked"}`;
+  const app = await context.newPage();
+  await app.goto(`${origin}/masked-drawn`);
+  await app.frameLocator("#zoomed-other").locator("#code").waitFor();
+  await app.bringToFront();
+  // Chrome keeps a zoom per host: the page left zoomed by the run before is set back.
+  await worker.evaluate(async (url) => {
+    const [tab] = await chrome.tabs.query({ url: `${url}/masked-drawn` });
+    if (tab?.id !== undefined) {
+      await chrome.tabs.setZoom(tab.id, 1);
+    }
+  }, origin);
+  await popup.open();
+  await popup.run(`document.querySelector('#mask').checked = ${String(maskValues)}, 1`);
+  await popup.start(`Cadres ${how}`);
+  await popup.waitText("#summary", (text) => text.startsWith("Enregistre ·"));
+  await settled();
+  // Playwright's clicks miss in a frame enlarged by `zoom`: the fields are focused, then typed in.
+  for (const [frame, [code, tag]] of Object.entries(DRAWN_VALUES)) {
+    await app.frameLocator(`#${frame}`).locator("#code").focus();
+    await app.keyboard.type(code);
+    await app.frameLocator(`#${frame}`).locator("#tag").focus();
+    await app.keyboard.type(tag);
+    await app.keyboard.press("Enter");
+  }
+  for (const [frame, tag] of [
+    ["#shelved", SHELVED_TAG],
+    ["#shelved-plain", SHELVED_PLAIN_TAG],
+  ] as const) {
+    await app.frameLocator(frame).locator("#tag").focus();
+    await app.keyboard.type(tag);
+    await app.keyboard.press("Enter");
+  }
+  await stepsReach(5);
+  await settled();
+  // The note's step is sent as Tab leaves it, once the page scrolled the list on the key: the fields it sends and its
+  // capture follow the scroll at once, and are measured where the scaled frame stood before it too.
+  await app.locator("#shelf-note").click();
+  await app.keyboard.type(SHELF_NOTE);
+  const shelved = await app.locator("#shelved").boundingBox();
+  const shelvedTag = await drawnBox(app, "#shelved", "#tags .chip");
+  const plainTag = await drawnBox(app, "#shelved-plain", "#tags .chip");
+  await app.keyboard.press("Tab");
+  await stepsReach(7);
+  await settled();
+  await app.evaluate(() => {
+    scrollTo(0, 0);
+  });
+  const boxes: Record<string, Box | null> = { nested: await textBox(app, "#nest-echo", NESTED) };
+  for (const frame of Object.keys(DRAWN_VALUES)) {
+    boxes[`${frame} code`] = await drawnBox(app, `#${frame}`, "#code");
+    boxes[`${frame} chip`] = await drawnBox(app, `#${frame}`, "#tags .chip");
+  }
+  await app.locator("#done").click();
+  await stepsReach(8);
+  await settled();
+
+  await popup.open();
+  await popup.click("#stop");
+  await popup.waitText("#summary", (text) => text.startsWith("Terminé ·"));
+  const before = (await lastDownload())?.id;
+  await popup.click("#export");
+  const zipPath = await exported(before);
+  const steps = ExportedSteps.parse(JSON.parse((await readExport(zipPath)).json)).steps;
+  const done = await shotData(
+    zipPath,
+    steps.find((step) => step.kind === "click" && step.target?.description.name === "Terminer")
+      ?.shot,
+  );
+  const note = await shotData(
+    zipPath,
+    steps.find((step) => step.kind === "fill" && step.target?.description.name === "Note")?.shot,
+  );
+  const kept = process.env["STEPCAPTURE_SHOTS"];
+  if (kept !== undefined && kept !== "") {
+    await mkdir(kept, { recursive: true });
+    for (const [label, data] of [
+      ["done", done],
+      ["shelf", note],
+    ] as const) {
+      if (data !== null) {
+        const file = `drawn-mask-${maskValues ? "on" : "off"}-${label}.png`;
+        await writeFile(join(kept, file), Buffer.from(data.slice(data.indexOf(",") + 1), "base64"));
+      }
+    }
+  }
+  const viewport = await app.evaluate(() => ({ width: innerWidth, height: innerHeight }));
+  const ink: Record<string, number> = {};
+  for (const [name, box] of Object.entries(boxes)) {
+    // Out of the viewport, a box reads nothing of the image.
+    ink[name] =
+      box === null || box.y < 0 || box.y + box.height > viewport.height
+        ? Number.NaN
+        : await inkIn(app, done, box);
+  }
+  check(
+    `${how}: ${maskValues ? "no value shows" : "every value shows"} in a zoomed or enlarged frame, nor where the top page repeats a frame's in a scaled frame`,
+    Object.values(ink).every((dark) => (maskValues ? dark === 0 : dark > 0)),
+    `dark ${JSON.stringify(ink)}`,
+  );
+  if (maskValues) {
+    // Where each frame stood before the list scrolled, what a frame painted before the scroll shows, past the part
+    // where its cover at its new place, if not cut to the list, would reach: the scaled frame covered whole, the
+    // other's chip covered where the frame drew it.
+    const shelf = {
+      covered: await coveredIn(app, note, stood(shelved)),
+      ink: await inkIn(app, note, shelvedTag),
+      plainCovered: await coveredIn(app, note, plainTag),
+      // Inside the chip's padding, where its text is: the cover, drawn on the text's own boxes, has its border there.
+      plainInk: await inkIn(
+        app,
+        note,
+        plainTag === null
+          ? null
+          : {
+              x: plainTag.x + 6,
+              y: plainTag.y + 2,
+              width: plainTag.width - 12,
+              height: plainTag.height - 4,
+            },
+      ),
+    };
+    check(
+      `${how}: a frame scrolled out of its list right before a capture is covered where it stood, scaled or not`,
+      shelf.covered > 0 && shelf.ink === 0 && shelf.plainCovered > 0 && shelf.plainInk === 0,
+      JSON.stringify(shelf),
+    );
+  }
+  await popup.click("#clear");
+  await popup.waitText("#summary", () => true);
+  await app.close();
+}
+
 try {
-  await record(true, 1);
-  await record(false, 1);
-  await record(true, 1.5);
+  if (part === undefined || part === "page") {
+    await record(true, 1);
+    await record(false, 1);
+    await record(true, 1.5);
+  }
+  if (part === undefined || part === "drawn") {
+    await recordDrawn(true);
+    await recordDrawn(false);
+  }
 } finally {
   await context.close();
   await server.stop(true);

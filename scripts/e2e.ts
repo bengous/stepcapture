@@ -17,6 +17,7 @@ const ROOT = join(import.meta.dir, "..");
 /** Files that take an argument naming a part of what they check, run as one process per part. */
 const PARTS: Readonly<Record<string, readonly string[]>> = {
   "shot-widgets": ["masked", "clear"],
+  "shot-mask": ["page", "drawn"],
 };
 
 /**
@@ -27,11 +28,12 @@ const SECONDS: Readonly<Record<string, number>> = {
   extension: 97,
   "shot-widgets masked": 71,
   "shot-widgets clear": 71,
-  "shot-mask": 55,
+  "shot-mask page": 55,
+  "shot-mask drawn": 40,
   export: 45,
   typing: 43,
   echo: 35,
-  "shot-route": 33,
+  "shot-route": 65,
   "blank-frames": 35,
 };
 

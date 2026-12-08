@@ -36,12 +36,14 @@ export type Rect = z.infer<typeof RectSchema>;
  * Where a frame shows a value, measured by its recorder as the tab is captured, so that the screenshot covers it
  * (`src/screenshots/fields.ts`, `src/screenshots/covers.ts`): the visible part of each field that shows one, `secret` for a password shown in
  * clear, including the fields of the frames of its own origin; and each frame of another origin, which measures
- * itself, by its content box and the part of it that is visible.
+ * itself, by its content box and the part of it that is visible. `transition` when a document it read was in a view
+ * transition, whose snapshot of the old view the screen may show over a document that no longer holds it.
  */
 export const FieldsReportSchema = z.object({
   viewport: z.object({ width: z.number().nonnegative(), height: z.number().nonnegative() }),
   fields: z.array(RectSchema.extend({ secret: z.boolean() })).max(20_000),
   frames: z.array(z.object({ box: RectSchema, clip: RectSchema.nullable() })).max(1000),
+  transition: z.boolean().optional(),
 });
 export type FieldsReport = Immutable<z.infer<typeof FieldsReportSchema>>;
 
@@ -131,6 +133,8 @@ export type PageMessage =
   | { readonly type: "copy" }
   /** Where the frames show values: the top frame answers with its report, a frame of another origin sends its own. */
   | { readonly type: "fields"; readonly round: string }
+  /** Whether a view transition runs: a frame in one answers `true`, the others do not answer. */
+  | { readonly type: "transition" }
   | { readonly type: "card-saved"; readonly files: readonly Pick<Followed, "file" | "arrival">[] };
 
 /** What `chrome.storage.local` holds: the recording, and one data URL per screenshot. */
