@@ -1,6 +1,7 @@
 // The protections of the screenshots' covers for frames drawn at another size (#62) or turned and mirrored (#95), for
-// frames scrolled or nested in a scaled frame (#65), and against a view transition's old view (#60): `bun run bench mutate
-// bench/mutations/screenshots.ts`. Each must turn its check red.
+// frames scrolled or nested in a scaled frame (#65), against a view transition's old view (#60), and of the one capture
+// taken again as a transition ends (#103): `bun run bench mutate bench/mutations/screenshots.ts`. Each must turn its
+// check red.
 import type { Mutation } from "../mutate.ts";
 
 export const mutations: readonly Mutation[] = [
@@ -61,11 +62,11 @@ export const mutations: readonly Mutation[] = [
     checks: ["e2e:shot-route"],
   },
   {
-    name: "a capture taken again after the page went to another address kept (#60)",
+    name: "a capture taken again after the page went to another address kept (#60, #103)",
     file: "src/screenshots/shots.ts",
-    from: "(await moved) !== (await address)",
-    to: "(await moved) === '' && (await address) === ''",
-    checks: ["e2e:shot-route"],
+    from: "moved !== (await address)",
+    to: "moved === null && (await address) === ''",
+    checks: ["unit:src/screenshots", "e2e:shot-route"],
   },
   {
     name: "a view transition not waited for: its capture dropped at once (#60)",
@@ -73,6 +74,48 @@ export const mutations: readonly Mutation[] = [
     from: "const TRANSITION_WAIT_MS = 3000;",
     to: "const TRANSITION_WAIT_MS = 0;",
     checks: ["e2e:shot-route"],
+  },
+  {
+    name: "captures served by when they came to wait, not by when they were asked for (#103)",
+    file: "src/screenshots/turns.ts",
+    from: "        waiting.sort((one, other) => one.asked - other.asked);",
+    to: "",
+    checks: ["unit:src/screenshots", "e2e:shot-route"],
+  },
+  {
+    name: "the capture taken again after a view transition asked for when the transition ends, not at its step's time (#103)",
+    file: "src/screenshots/shots.ts",
+    from: "    await slot(asked);",
+    to: "    await slot(Date.now());",
+    checks: ["unit:src/screenshots", "e2e:shot-route"],
+  },
+  {
+    name: "one capture per step after a view transition, as before: none shared (#103)",
+    file: "src/screenshots/shots.ts",
+    from: "  const awaited = retaking.get(tabId);\n  if (awaited !== undefined) {",
+    to: "  const awaited = retaking.get(tabId);\n  if (awaited !== undefined && Date.now() < 0) {",
+    checks: ["unit:src/screenshots", "e2e:shot-route"],
+  },
+  {
+    name: "a step served by the capture taken again after a view transition loses its own typed field (#103)",
+    file: "src/screenshots/shots.ts",
+    from: "return { ...retaken, sent: taken.sent };",
+    to: "return { ...retaken, sent: [] };",
+    checks: ["unit:src/screenshots", "e2e:shot-route"],
+  },
+  {
+    name: "a step served by the capture taken again after a view transition takes the fields of the step that started it (#103)",
+    file: "src/screenshots/shots.ts",
+    from: "return { ...retaken, sent: taken.sent };",
+    to: "return retaken;",
+    checks: ["unit:src/screenshots", "e2e:shot-route"],
+  },
+  {
+    name: "the capture taken again kept after its transition ends: a later transition gets an older image (#103)",
+    file: "src/screenshots/shots.ts",
+    from: "      retaking.delete(tabId);",
+    to: "",
+    checks: ["unit:src/screenshots", "e2e:shot-route"],
   },
   {
     name: "a frame turned or mirrored at its size not told from its style (#95)",
