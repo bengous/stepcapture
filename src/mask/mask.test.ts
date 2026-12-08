@@ -139,8 +139,10 @@ describe("withoutRepeats, scripts whose combining marks are letters", () => {
   rememberValue("שָׁלוֹם רב", false);
   rememberValue("Nguyễn Thị", false);
   rememberValue("ガラス窓口", false);
-  // Six characters as typed, three letters without the vowel signs: the floor counts what was typed.
+  // Six characters as typed, three letters without the vowel signs: the floor counts what was typed, and a value whose
+  // letters alone are under it is looked for with its vowel signs.
   rememberValue("بَيْتٌ", false);
+  rememberValue("مَدْرَسَة", false);
 
   test("a Devanagari or Thai vowel sign is part of the word: the value is remembered and found", () => {
     expect(hidingRepeats(true, () => withoutRepeats("नई दिल्ली शहर"))).toBe("नई •••• शहर");
@@ -153,6 +155,11 @@ describe("withoutRepeats, scripts whose combining marks are letters", () => {
     expect(hidingRepeats(true, () => withoutRepeats("שלום רב!"))).toBe("••••!");
     expect(hidingRepeats(true, () => withoutRepeats("Mme NGUYEN THI"))).toBe("Mme ••••");
     expect(hidingRepeats(true, () => withoutRepeats("カラス窓口"))).toBe("カラス窓口");
-    expect(hidingRepeats(true, () => withoutRepeats("في بيت"))).toBe("في ••••");
+    expect(hidingRepeats(true, () => withoutRepeats("في بَيْتٌ"))).toBe("في ••••");
+    expect(hidingRepeats(true, () => withoutRepeats("في مدرسة"))).toBe("في ••••");
+  });
+
+  test("a value of fewer letters than the floor without its marks is not looked for as those letters", () => {
+    expect(hidingRepeats(true, () => withoutRepeats("في بيت"))).toBe("في بيت");
   });
 });

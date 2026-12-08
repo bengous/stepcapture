@@ -4,7 +4,7 @@
 // choice in a select built from other elements; and a typed value the page shows again anywhere (`hidingRepeats`).
 // What an attribute shows, an option's included, is `src/mask/choice.ts`'s.
 
-import { loosened, looseKey, rangesOf, typedLength } from "./fold.ts";
+import { looseKey, looseRangesOf, REPEAT_FLOOR, typedLength } from "./fold.ts";
 import { describedAround, isChoice, roleOf } from "./option-list.ts";
 
 export { choiceAround, isChoice, roleOf } from "./option-list.ts";
@@ -34,8 +34,7 @@ const STATED_INPUTS: ReadonlySet<string> = new Set([
 // What may hold a value as its text: `isValueText` decides. An `id` for what labels or describes an option.
 const VALUE_TEXT = "textarea, [contenteditable], select, [role], [id]";
 
-/** The shortest typed value whose repeats are masked: a shorter one would mask ordinary words everywhere. */
-export const REPEAT_FLOOR = 4;
+export { REPEAT_FLOOR } from "./fold.ts";
 
 // The fields that were of type `password` and no longer are: a "show password" button turns the field into one of
 // type `text`, and what the tester typed in it is the password still.
@@ -322,7 +321,7 @@ function hiddenNow(): readonly string[] {
 
 /**
  * `text` with each remembered value that `hidingRepeats` hides now masked, whatever its case, spacing, accents and
- * Unicode form (`loosened` in `src/mask/fold.ts`).
+ * Unicode form (`looseRangesOf` in `src/mask/fold.ts`).
  */
 export function withoutRepeats(text: string): string {
   const values = hiddenNow();
@@ -331,7 +330,7 @@ export function withoutRepeats(text: string): string {
   }
   let shown = "";
   let last = 0;
-  for (const [start, end] of rangesOf(loosened(text), values)) {
+  for (const [start, end] of looseRangesOf(text)(values)) {
     shown += `${text.slice(last, start)}${MASK}`;
     last = end;
   }
@@ -343,26 +342,58 @@ export function showsRepeat(text: string): boolean {
   return withoutRepeats(text) !== text;
 }
 
+/** The text nodes in `node`, in order. */
+function textNodesIn(node: Node, into: Node[] = []): Node[] {
+  for (const child of node.childNodes) {
+    if (child.nodeType === Node.TEXT_NODE) {
+      into.push(child);
+    } else {
+      textNodesIn(child, into);
+    }
+  }
+  return into;
+}
+
+/**
+ * Whether the text of `nodes`, read as one with those in `whole` as `MASK`, shows a value that `hidingRepeats` hides
+ * across two of them: a value the page split across elements.
+ */
+function showsSplitRepeat(nodes: readonly Node[], whole: ReadonlySet<Node>): boolean {
+  let text = "";
+  const starts: number[] = [];
+  for (const node of nodes) {
+    starts.push(text.length);
+    text += whole.has(node) ? MASK : (node.textContent ?? "");
+  }
+  const nodeAt = (at: number): number => starts.findLastIndex((start) => start <= at);
+  return looseRangesOf(text)(hiddenNow()).some(([start, end]) => nodeAt(start) !== nodeAt(end - 1));
+}
+
 /**
  * Masks the remembered values in each text of `root`, a copy of a part of the page; its attributes are `shownEchoes`'
  * work. A value the page splits across elements (a search match highlighted in it) masks the whole text of the
- * smallest element holding it.
+ * smallest element holding it, found in the text as the page wrote it: masking first a shorter value in one of its
+ * pieces (`Jean` highlighted in `Jean-Pierre Dupont`) would hide the longer one, and leave the rest of it readable.
  */
 export function maskRepeats(root: Element): void {
   if (hiddenNow().length === 0) {
     return;
   }
-  const elements = [root, ...root.querySelectorAll("*")];
-  for (const element of elements) {
-    for (const child of element.childNodes) {
-      if (child.nodeType === Node.TEXT_NODE) {
-        child.textContent = withoutRepeats(child.textContent ?? "");
+  const whole = new Set<Node>();
+  for (const element of [root, ...root.querySelectorAll("*")].toReversed()) {
+    const nodes = textNodesIn(element);
+    if (nodes.length > 1 && showsSplitRepeat(nodes, whole)) {
+      for (const node of nodes) {
+        whole.add(node);
       }
     }
   }
-  for (const element of elements.toReversed()) {
-    if (showsRepeat(element.textContent)) {
-      maskTextNodes(element);
+  for (const node of textNodesIn(root)) {
+    const text = node.textContent ?? "";
+    if (!whole.has(node)) {
+      node.textContent = withoutRepeats(text);
+    } else if (!blank(text)) {
+      node.textContent = MASK;
     }
   }
 }

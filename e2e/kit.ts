@@ -433,10 +433,11 @@ customElements.define('shadow-editor', class extends HTMLElement {
   }
 });
 // The title is taken from its editor as it loses the focus, which is then emptied.
-// It is shown again with its accents decomposed (NFD), which looks the same, and in capitals without them.
+// It is shown again with its accents decomposed (NFD), which looks the same, and in capitals without them, its
+// hyphens written as another dash between spaces (ß is SS in capitals).
 $('#title').addEventListener('focusout', () => {
   const typed = $('#title').textContent.normalize('NFD');
-  $('#title-shown').textContent = 'Titre : ' + typed + ' (' + typed.replaceAll(/\\p{M}/gu, '').toUpperCase() + ')';
+  $('#title-shown').textContent = 'Titre : ' + typed + ' (' + typed.replaceAll(/\\p{M}/gu, '').toUpperCase().replaceAll('-', ' ‐ ') + ')';
   $('#done').title = 'Enregistrer ' + typed;
   $('#title').textContent = '';
 });
