@@ -1,0 +1,183 @@
+import { afterEach, beforeEach, describe, expect, jest, test } from "bun:test";
+
+import type { FieldsReport, PageMessage } from "../messages.ts";
+import type { Capture } from "./shots.ts";
+
+// The capture taken again once a view transition ends, shared by every step whose capture saw it (`pastTransition`
+// in `shots.ts`), driven against a fake tab: the page says it is in a transition until the test ends it, and each
+// capture is numbered in the order it was taken. Time is Bun's fake clock, moved by the test: what is checked is an
+// order, and no machine is slow or fast enough to change it.
+
+const TAB_ID = 7;
+const tab = { id: TAB_ID, windowId: 1, active: true };
+const viewport = { width: 1000, height: 800 };
+// The field a typed field's step sends, measured as it was left, before the page changed.
+const typedField = { left: 10, top: 40, width: 200, height: 24, secret: false };
+const sentFields: FieldsReport = { viewport, fields: [typedField], frames: [] };
+
+interface Page {
+  /** Whether the page says a view transition runs in it. */
+  transition: boolean;
+  /** Each capture taken, by the fake time it was taken at. */
+  readonly taken: number[];
+  /** The tab's address. */
+  url: string;
+}
+
+const NEXT_URL = "https://example.test/next";
+let page: Page = { transition: false, taken: [], url: NEXT_URL };
+
+// What the service worker reaches of the browser here: a page whose new document holds no field (it is past the
+// change) and answers whether it is in a transition, a tab at the address the test gives it.
+const fakeChrome = {
+  tabs: {
+    sendMessage: (_tabId: number, message: PageMessage): Promise<unknown> => {
+      if (message.type === "transition") {
+        // No frame answers when none is in one.
+        return Promise.resolve(page.transition ? true : undefined);
+      }
+      const report: FieldsReport = {
+        viewport,
+        fields: [],
+        frames: [],
+        transition: page.transition,
+      };
+      return Promise.resolve(report);
+    },
+    captureVisibleTab: (): Promise<string> => {
+      page.taken.push(Date.now());
+      return Promise.resolve(`capture ${String(page.taken.length)}`);
+    },
+    get: () => Promise.resolve({ ...tab, url: page.url }),
+  },
+  storage: { local: {}, onChanged: { addListener: () => {} } },
+};
+
+let instances = 0;
+type ShotsModule = typeof import("./shots.ts");
+
+/** A fresh `shots.ts`, with its own queue of captures and no capture awaited after a transition. */
+async function freshShots(): Promise<ShotsModule> {
+  instances += 1;
+  return (await import(`./shots.ts?case=${String(instances)}`)) as ShotsModule;
+}
+
+/** Moves the fake clock `ms` on, letting every promise a timer settles run before the next step. */
+async function advance(ms: number): Promise<void> {
+  for (let passed = 0; passed < ms; passed += 10) {
+    jest.advanceTimersByTime(10);
+    for (let flush = 0; flush < 5; flush += 1) {
+      await new Promise<void>((resolve) => {
+        setImmediate(resolve);
+      });
+    }
+  }
+}
+
+/** Where `capture`, once settled, says its step's image must be covered. */
+async function coverRects(
+  shots: ShotsModule,
+  capture: Promise<Capture>,
+): Promise<readonly unknown[]> {
+  return (await shots.coversFor(await capture, true))?.rects ?? [];
+}
+
+beforeEach(() => {
+  page = { transition: false, taken: [], url: NEXT_URL };
+  Object.assign(globalThis, { chrome: fakeChrome });
+  jest.useFakeTimers();
+});
+
+afterEach(() => {
+  jest.useRealTimers();
+});
+
+describe("the capture taken again after a view transition", () => {
+  test("serves a step that joins it with its own typed field's cover, and the step that started it with none", async () => {
+    const shots = await freshShots();
+    page.transition = true;
+    // A click's capture sees the transition first, and starts the capture taken again once it ends.
+    const click = shots.capture(tab);
+    await advance(50);
+    // The typed field's step comes while it runs: its capture, at its turn, sees the transition and joins.
+    const fill = shots.capture(tab, [sentFields]);
+    await advance(700);
+    expect(page.taken).toHaveLength(2);
+    page.transition = false;
+    await advance(2000);
+    const [clicked, filled] = await Promise.all([click, fill]);
+    // One capture, taken as the transition ended, serves both steps.
+    expect(page.taken).toHaveLength(3);
+    expect(filled.png).toBe("capture 3");
+    expect(clicked.png).toBe("capture 3");
+    expect(await coverRects(shots, fill)).toEqual([{ left: 10, top: 40, width: 200, height: 24 }]);
+    expect(await coverRects(shots, click)).toEqual([]);
+  });
+
+  test("serves the step that started it with its typed field's cover, and a click that joins it with none", async () => {
+    const shots = await freshShots();
+    page.transition = true;
+    const fill = shots.capture(tab, [sentFields]);
+    await advance(50);
+    const click = shots.capture(tab);
+    await advance(700);
+    expect(page.taken).toHaveLength(2);
+    page.transition = false;
+    await advance(2000);
+    const [filled, clicked] = await Promise.all([fill, click]);
+    expect(filled.png).toBe("capture 3");
+    expect(clicked.png).toBe("capture 3");
+    expect(await coverRects(shots, fill)).toEqual([{ left: 10, top: 40, width: 200, height: 24 }]);
+    expect(await coverRects(shots, click)).toEqual([]);
+  });
+
+  test("goes before the captures asked for after its step, which already wait their turn", async () => {
+    const shots = await freshShots();
+    page.transition = true;
+    // The typed field's capture is taken at once, and sees the transition.
+    const fill = shots.capture(tab, [sentFields]);
+    await advance(100);
+    expect(page.taken).toHaveLength(1);
+    // A later step's capture comes to wait for the next moment a capture may be taken.
+    page.transition = false;
+    const later = shots.capture(tab);
+    // The transition has ended: the fill's capture is taken again, asked for at its step's time, before the later one.
+    await advance(2000);
+    const [filled, next] = await Promise.all([fill, later]);
+    expect(page.taken).toHaveLength(3);
+    expect(filled.png).toBe("capture 2");
+    expect(next.png).toBe("capture 3");
+    expect(await coverRects(shots, fill)).toEqual([{ left: 10, top: 40, width: 200, height: 24 }]);
+  });
+
+  test("is taken anew for a later transition, not given again", async () => {
+    const shots = await freshShots();
+    page.transition = true;
+    const fill = shots.capture(tab, [sentFields]);
+    await advance(100);
+    page.transition = false;
+    expect((await Promise.all([fill, advance(2000)]))[0].png).toBe("capture 2");
+    // Another transition: a click's capture sees it, and waits for its own end.
+    page.transition = true;
+    const click = shots.capture(tab);
+    await advance(1000);
+    page.transition = false;
+    await advance(2000);
+    expect(page.taken).toHaveLength(4);
+    expect((await click).png).toBe("capture 4");
+  });
+
+  test("is not kept when the page went to another address before it was taken", async () => {
+    const shots = await freshShots();
+    page.transition = true;
+    const fill = shots.capture(tab, [sentFields]);
+    fill.catch(() => {});
+    await advance(100);
+    // The page moves on as the transition ends: the capture taken then would show a later page than the step's.
+    page.url = "https://example.test/later";
+    page.transition = false;
+    await advance(2000);
+    expect(page.taken).toHaveLength(2);
+    await expect(fill).rejects.toThrow("moved on");
+  });
+});
