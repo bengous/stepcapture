@@ -3,6 +3,7 @@
 // computation, its sources taken in the order `nameFrom` lists.
 import { isInChoice, shownEchoes } from "../mask/choice.ts";
 import { MASK, shownContentOf, withoutRepeats } from "../mask/mask.ts";
+import { listAround } from "../mask/option-list.ts";
 import { precedingAcrossRoots } from "./trees.ts";
 
 export type Attribute = readonly [name: string, value: string];
@@ -324,12 +325,18 @@ function firstNamed(headings: readonly Element[]): string {
   return "";
 }
 
-/** The name of the last heading before `element` as the page shows it, of a higher rank when `element` is a heading. */
-function headingOf(element: Element): string {
+/**
+ * The name of the last heading before `element` as the page shows it, of a higher rank when `element` is a heading;
+ * with `maskValues`, never one in a `listbox`: a group's heading there names a part of the option chosen in it.
+ */
+function headingOf(element: Element, maskValues: boolean): string {
   const own = levelOf(element.localName, attributesOf(element));
   const before = precedingAcrossRoots(element, HEADINGS).filter((heading) => {
     const level = levelOf(heading.localName, attributesOf(heading));
-    return own === null || (level !== null && level < own);
+    return (
+      (own === null || (level !== null && level < own)) &&
+      !(maskValues && listAround(heading) !== null)
+    );
   });
   return firstNamed(before.toReversed());
 }
@@ -347,7 +354,7 @@ export function descriptionOf(element: Element, maskValues: boolean): Descriptio
     name: shown(nameFrom(role, sourcesOf(element, role, maskValues))),
     label: shown(labelOf(element)),
     text: cut(quoted(shownContentOf(element, maskValues)), TEXT_LIMIT),
-    heading: headingOf(element),
+    heading: headingOf(element, maskValues),
     openingTag: openingTag(element.localName, attributes),
   };
 }

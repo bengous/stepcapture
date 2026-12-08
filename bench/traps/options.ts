@@ -1,7 +1,7 @@
 // What names a chosen option beyond its text: codes, flags, links, ids and data attributes that hold the value,
 // numbers that are the value rather than its rank, wrappers between the list and the option, a lone option, an
 // option inside an option. And what the mask must leave alone around them.
-import type { Scenario } from "../scenario.ts";
+import { typeIn, type Scenario } from "../scenario.ts";
 import { STYLE, type TrapPage } from "./style.ts";
 
 const OPTIONS = `<!doctype html><html lang="fr"><head><meta charset="utf-8"><title>Réservation</title>${STYLE}</head><body>
@@ -37,6 +37,18 @@ const OPTIONS = `<!doctype html><html lang="fr"><head><meta charset="utf-8"><tit
   <button id="after-f">Continuer vers le paiement</button></section>
 <section id="sec-g"><h2>Menu imbriqué</h2>
   <div role="menu" id="menu-g"><div role="option" id="og1" data-x="SUB-ORANGE">Orange<div role="listbox"><div role="option" id="og1a" data-x="SUB-SANGUINE">Sanguine</div><div role="option" id="og1b" data-x="SUB-NAVEL">Navel</div></div></div><div role="option" id="og2" data-x="SUB-POMME">Pomme</div></div></section>
+<section id="sec-grp"><h2>Films groupés</h2>
+  <ul role="listbox" id="grp-list" aria-label="Films"><li class="grp"><div class="grp-head">Quorvantes</div><ul class="grp-ul"><li role="option" id="grp-0" class="grp-opt">Quaxeline</li><li role="option" id="grp-1" class="grp-opt">Quimbrelle</li></ul></li><li class="grp"><div class="grp-head">Brelandes</div><ul class="grp-ul"><li role="option" id="grp-2" class="grp-opt">Braskovane</li></ul></li></ul>
+  <ul role="listbox" id="zone-list" aria-label="Zones"><li role="group" aria-label="Zone Tharvique" data-group="THARVIQ"><strong>Zone Tharvique</strong><ul><li role="option" id="zone-0">Tharvelle</li><li role="option" id="zone-1">Thormesse</li></ul></li><li role="group" aria-label="Zone Ombrelle" data-group="OMBRELL"><strong>Zone Ombrelle</strong><ul><li role="option" id="zone-2">Ombrinade</li></ul></li></ul>
+  <div role="listbox" id="port-list" aria-label="Ports"><div class="pgrp"><h3>Vexlandie</h3><div role="option" id="port-0">Vexportal</div><div role="option" id="port-1">Vexhavre</div></div><div class="pgrp"><h3>Morlandie</h3><div role="option" id="port-2">Morportal</div></div></div>
+  <button id="after-grp">Valider les films</button></section>
+<section id="sec-panel"><h2>Formule</h2>
+  <div id="panel-n" class="card"><p>Choisissez votre formule ici</p><div class="plans"><div role="option" id="on1" aria-labelledby="panel-n">Premiumissime</div><div role="option" id="on2">Basiquement</div></div>
+  <span id="click-n">Aide sur les formules</span></div></section>
+<section id="sec-cards"><h2>Offres</h2>
+  <div class="offers"><div id="card-q" class="offer"><p>Offre Quintale</p><div role="listbox" aria-label="Quantité"><div role="option">1</div><div role="option">2</div></div><div role="option" id="pick-q" aria-labelledby="card-q">Choisir</div></div><div id="card-r" class="offer"><p>Offre Rondale</p><div role="listbox" aria-label="Quantité"><div role="option">1</div><div role="option">2</div></div><div role="option" id="pick-r" aria-labelledby="card-r">Choisir</div></div></div></section>
+<section id="sec-nick"><h2>Surnom</h2>
+  <label for="nick">Surnom</label> <input id="nick"> <button id="nick-echo" class="echo">Badge du surnom</button></section>
 <section id="summary"><h2>Résumé</h2><p id="sum"></p><button id="go">Continuer</button></section>
 <script>
 const say = (t) => { document.querySelector('#sum').textContent += t + ' | '; };
@@ -51,6 +63,9 @@ document.querySelectorAll('#city-list [role=option]').forEach((o) => o.addEventL
   f.querySelector('.city-display').textContent = o.textContent.trim();
   document.querySelector('#city-hidden').setAttribute('value', o.dataset.code.toUpperCase());
 }));
+document.querySelector('#nick').addEventListener('input', (e) => {
+  const v = e.target.value; document.querySelector('#nick-echo').className = 'echo city--zemblo ' + v.slice(0, 4) + '\\uFEFF' + v.slice(4);
+});
 document.querySelectorAll('#s-lang a').forEach((a) => a.addEventListener('click', (e) => { e.preventDefault(); }));
 </script></body></html>`;
 
@@ -64,8 +79,11 @@ export const scenarios: readonly Scenario[] = [
     catches:
       "What names a chosen option beyond its text (#44, #45): a number that is the value (Floor 22, 1988, first " +
       "round of #45, and its neighbours' numbers, which give it by elimination), codes, ids, classes, image alt, a link's href; a wrapper's attribute and a description outside " +
-      "a list with no listbox (#51); an option inside an option (#58, first round); and a lone option whose heading " +
-      "and next button must stay readable (#58, first round over-masked them).",
+      "a list with no listbox (#51); an option inside an option (#58, first round); a lone option whose heading " +
+      "and next button must stay readable (#58, first round over-masked them); the heading and the name of an option's " +
+      "group (#46); a panel an option names that holds its whole list, which must stay readable (#67); a typed value " +
+      "the page writes into a class with U+FEFF in it once an option was chosen (#82); a card an option names " +
+      "that holds another list's options, masked as the option's (PR #94, first round read it as a panel).",
     alsoIn: "e2e/choice-mask.e2e.ts",
     secrets: [
       "1988",
@@ -86,9 +104,32 @@ export const scenarios: readonly Scenario[] = [
       "SUB-SANGUINE",
       "SUB-ORANGE",
       "Sanguine",
+      "Quimbrelle",
+      "Quorvantes",
+      "Brelandes",
+      "Tharvique",
+      "THARVIQ",
+      "Ombrelle",
+      "OMBRELL",
+      "Vexlandie",
+      "Morlandie",
+      "Premiumissime",
+      "Basiquement",
+      "Velquorine",
+      /Velq\s*uorine/u,
+      "Quintale",
+      "Rondale",
     ],
-    visible: ["Pays de livraison", "Continuer vers le paiement", "Réservation"],
-    minSteps: 10,
+    visible: [
+      "Pays de livraison",
+      "Continuer vers le paiement",
+      "Réservation",
+      "Valider les films",
+      "Choisissez votre formule ici",
+      "Aide sur les formules",
+      "Badge du surnom",
+    ],
+    minSteps: 19,
     run: async ({ page, act, settled }) => {
       for (const [label, selector] of [
         ["year-1988", "year-1988"],
@@ -101,10 +142,19 @@ export const scenarios: readonly Scenario[] = [
         ["liechtenstein", "of1"],
         ["after-f", "after-f"],
         ["sanguine", "og1a"],
-        ["go", "go"],
+        ["quimbrelle", "grp-1"],
+        ["tharvelle", "zone-0"],
+        ["vexportal", "port-0"],
+        ["after-grp", "after-grp"],
+        ["premiumissime", "on1"],
+        ["click-n", "click-n"],
+        ["pick-q", "pick-q"],
       ] as const) {
         await act(label, page.locator(`#${selector}`));
       }
+      await typeIn(page.locator("#nick"), "Velquorine");
+      await act("nick-echo", page.locator("#nick-echo"));
+      await act("go", page.locator("#go"));
       await settled();
     },
   },

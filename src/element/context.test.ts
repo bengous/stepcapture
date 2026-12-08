@@ -35,7 +35,7 @@ function contextAt(html: string, selector = "#t") {
   if (found === null) {
     throw new Error(`No ${selector}`);
   }
-  return contexts.contextOf(found, masked);
+  return contexts.contextOf(found, masked, true);
 }
 
 describe("dialogs", () => {
@@ -356,7 +356,7 @@ describe("popups and nesting", () => {
       }
       return found;
     };
-    expect(contexts.contextOf(inside("#t"), masked)).toEqual([
+    expect(contexts.contextOf(inside("#t"), masked, true)).toEqual([
       { kind: "dialog", role: "dialog", name: "Contacts", heading: "" },
       {
         kind: "list",
@@ -366,7 +366,7 @@ describe("popups and nesting", () => {
         item: { index: 2, of: 2, text: "Marc Appeler" },
       },
     ]);
-    expect(contexts.contextOf(inside("#o"), masked)[1]).toMatchObject({
+    expect(contexts.contextOf(inside("#o"), masked, true)[1]).toMatchObject({
       owner: { role: "button", name: "Agent" },
     });
   });
@@ -382,6 +382,6 @@ describe("popups and nesting", () => {
     if (item === null) {
       throw new Error("No #t");
     }
-    expect(contexts.contextOf(item, masked)).toEqual([]);
+    expect(contexts.contextOf(item, masked, true)).toEqual([]);
   });
 });

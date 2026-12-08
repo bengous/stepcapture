@@ -524,12 +524,14 @@ const CHOICES = `<!doctype html><html lang="fr"><head><title>Dossier</title>${ST
       <div role="listbox" id="langue-list" aria-labelledby="langue-label" hidden><a role="option" href="/lang/it" class="lang">Italiano</a><a role="option" href="/lang/rm" class="lang">Rumantsch</a></div></div></div>
     <div class="row"><span id="niveau-label">Niveau</span><div><div role="combobox" id="niveau" aria-labelledby="niveau-label" aria-controls="niveau-list" aria-expanded="false" tabindex="0">Choisir</div>
       <ul role="listbox" id="niveau-list" aria-labelledby="niveau-label" hidden><li role="option" class="MuiMenuItem-root" data-value="niveau-bas">Bas</li><li role="option" class="MuiMenuItem-root" data-value="niveau-moyen">Moyen</li><li role="option" class="MuiMenuItem-root" data-value="niveau-eleve">Élevé</li></ul></div></div>
+    <div class="row"><span id="service-label">Service</span><div><div role="combobox" id="service" aria-labelledby="service-label" aria-controls="service-list" aria-expanded="false" tabindex="0">Choisir</div>
+      <ul role="listbox" id="service-list" aria-labelledby="service-label" hidden><li class="group"><div class="group-label">Quorvantes</div><ul class="group-ul"><li role="option" id="service-option-0" class="option">Quaxeline</li><li role="option" id="service-option-1" class="option">Quimbrelle</li></ul></li><li class="group"><div class="group-label">Brelandes</div><ul class="group-ul"><li role="option" id="service-option-2" class="option">Braskovane</li></ul></li></ul></div></div>
     <div class="actions"><p id="summary">Pays choisi : aucun</p> <button type="button" id="valider">Valider</button></div>
   </div>
 </main>
 <script>
 document.querySelector('#nom').addEventListener('input', (event) => { document.title = 'Dossier de ' + event.target.value; });
-for (const name of ['pays', 'livraison', 'langue', 'niveau']) {
+for (const name of ['pays', 'livraison', 'langue', 'niveau', 'service']) {
   const field = document.querySelector('#' + name);
   const list = document.querySelector('#' + name + '-list');
   // As MUI's menu does, the list opened takes the focus on its first option, and the arrows move it.

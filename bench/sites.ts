@@ -91,6 +91,25 @@ export const siteScenarios: readonly Scenario[] = [
     },
   },
   {
+    id: "mui-grouped",
+    where: "site",
+    start: "https://mui.com/material-ui/react-autocomplete/",
+    catches:
+      "MUI autocomplete grouped by first letter: the group's heading scoped the chosen option's XPath and stood in " +
+      "its DOM block (#46).",
+    secrets: ["Amadeus", /normalize-space\(\), 'A'\)/u, />A<\/div><ul/u],
+    run: async ({ page, settled }) => {
+      const field = page.getByLabel("With categories").first();
+      await field.scrollIntoViewIfNeeded();
+      await field.click();
+      await Bun.sleep(800);
+      await page.getByRole("option", { name: "Amadeus", exact: true }).click();
+      await settled();
+      await field.click();
+      await settled();
+    },
+  },
+  {
     id: "angular-select",
     where: "site",
     start: "https://material.angular.dev/components/select/overview",

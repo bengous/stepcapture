@@ -94,8 +94,14 @@ async function textFindings(side: Side, dir: string): Promise<string[]> {
     lines.push(`DIFF ${file}: ${String(changed)} lines, ${join(dir, `${file}.diff`)}${varies}`);
   }
   const [base, head] = [locators(side.base), locators(side.head)];
+  const again = side.again === null ? null : locators(side.again);
   for (const [key, was] of base) {
     const now = head.get(key);
+    // Which steps fall under one action's label depends on when they reach storage: when the base's second recording
+    // gives that label another step, the page or its timing varies, not the build.
+    if (again !== null && again.get(key) !== was) {
+      continue;
+    }
     const [rankWas, rankNow] = [RANK[was.split(" ")[0] ?? ""], RANK[now?.split(" ")[0] ?? ""]];
     if (
       now === undefined ||
