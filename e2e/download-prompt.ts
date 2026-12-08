@@ -120,7 +120,7 @@ async function record(): Promise<Record<string, z.infer<typeof z.json>>> {
         await worker.evaluate(async () => (await chrome.storage.local.get("session"))["session"]),
       )?.steps.length ?? 0;
     await app.getByLabel("Nom").fill("Dupont");
-    await app.getByLabel("Canton").selectOption("Vaud");
+    await app.getByLabel("Canton").selectOption("Valais");
     while ((await count()) < stepCount) {
       await app.getByLabel("Actif").click();
       await Bun.sleep(700);

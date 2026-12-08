@@ -330,7 +330,7 @@ try {
   check(
     "typed, selected and ticked values are kept",
     fill?.target?.state.value === "Dupont" &&
-      select?.target?.state.value === "Vaud" &&
+      select?.target?.state.value === "Valais" &&
       tick?.target?.state.checked === true,
   );
   check("the click in the frame names its frame", frameClick?.frameUrl === `${origin}/frame`);

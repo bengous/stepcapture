@@ -292,7 +292,7 @@ describe("locatorFacts", () => {
 
   test("reads the label an aria-labelledby names outside the element, never its own value", () => {
     const select = render(
-      `<label id="l">Canton</label><div role="combobox" aria-labelledby="l v"><span id="v">Vaud</span></div>`,
+      `<label id="l">Canton</label><div role="combobox" aria-labelledby="l v"><span id="v">Valais</span></div>`,
       "[role=combobox]",
     );
     expect(element.locatorFacts(select, descriptionOf(select, false), false).labelledBy).toEqual({
@@ -300,7 +300,7 @@ describe("locatorFacts", () => {
       text: "Canton",
     });
     const unnamed = render(
-      `<div role="combobox" aria-labelledby="v"><span id="v">Vaud</span></div>`,
+      `<div role="combobox" aria-labelledby="v"><span id="v">Valais</span></div>`,
       "[role=combobox]",
     );
     expect(
@@ -339,7 +339,7 @@ describe("valueOf", () => {
 
   test("gives a select its chosen text and a checkbox no value", () => {
     const select = renderAs(
-      '<select><option value="1">Vaud</option><option value="2">Genève</option></select>',
+      '<select><option value="1">Valais</option><option value="2">Genève</option></select>',
       "select",
       HTMLSelectElement,
     );
@@ -426,7 +426,7 @@ describe("echoes of a typed value", () => {
   });
 
   test("with the mask, a value the application states is kept: an option's, a radio button's, a button's", () => {
-    const CHOICES = `<form><select id="canton"><option value="VD">Vaud</option><option value="GE">Genève</option></select>
+    const CHOICES = `<form><select id="canton"><option value="VS">Valais</option><option value="GE">Genève</option></select>
       <label><input type="radio" name="statut" value="employe"> Employé</label>
       <input type="checkbox" name="cgu" value="oui">
       <input type="submit" value="Envoyer"><button name="action" value="save">Enregistrer</button>
@@ -434,7 +434,7 @@ describe("echoes of a typed value", () => {
       <input name="ville" value="Lausanne"><input type="hidden" name="choix" value="Juriste"></form>`;
     const block = element.contextBlock(render(CHOICES, "select"), true).html;
     for (const kept of [
-      '<option value="VD">',
+      '<option value="VS">',
       '<input type="radio" name="statut" value="employe">',
       '<input type="checkbox" name="cgu" value="oui">',
       '<input type="submit" value="Envoyer">',

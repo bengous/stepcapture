@@ -37,8 +37,8 @@ An `IMPORTANT` finding the list does not foresee adds an item, in the pull reque
 
 ## Promises outside the mask
 
-- **`manifest`**. Trigger: `src/manifest.ts`, permissions, `content_scripts`, the CSP. Check: `dist/manifest.json` against main's holds only the intended key; no new permission, host or CSP change; no network call in `content.js`; it stops for the user's arbitration (`AGENTS.md`). Why: the client's IT reads the manifest, and a key can widen where the recorder runs without a new permission.
-- **`readme-limits`**. Trigger: `src/mask/**`, `src/screenshots/**`, frames, or the README's "What stays visible" and "Limits" or `docs/masking.md` themselves. Check: the README's "What stays visible" and "Limits" and `docs/masking.md` say what the branch does, a limit removed only when no case of it remains, in the text as in the images. Why: these pages are the promise as the client's IT reads it.
+- **`manifest`**. Trigger: `src/manifest.ts`, permissions, `content_scripts`, the CSP. Check: `dist/manifest.json` against main's holds only the intended key; no new permission, host or CSP change; no network call in `content.js`; it stops for the user's arbitration (`AGENTS.md`). Why: whoever installs the extension reads the manifest, and a key can widen where the recorder runs without a new permission.
+- **`readme-limits`**. Trigger: `src/mask/**`, `src/screenshots/**`, frames, or the README's "What stays visible" and "Limits" or `docs/masking.md` themselves. Check: the README's "What stays visible" and "Limits" and `docs/masking.md` say what the branch does, a limit removed only when no case of it remains, in the text as in the images. Why: these pages are the promise as whoever installs the extension reads it.
 
 ## Tooling and the tree
 

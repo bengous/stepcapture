@@ -148,13 +148,13 @@ export const siteScenarios: readonly Scenario[] = [
     where: "site",
     start: "https://prosemirror.net/",
     catches: "A ProseMirror editor typed in, then a heading clicked.",
-    secrets: ["Phrase secrète Vaud-42"],
+    secrets: ["Phrase secrète Valais-42"],
     run: async ({ page }) => {
       const editor = page.locator(".ProseMirror").first();
       await editor.scrollIntoViewIfNeeded();
       await editor.click();
       await page.keyboard.press("Control+End");
-      await page.keyboard.type(" Phrase secrète Vaud-42 ajoutée.", { delay: 20 });
+      await page.keyboard.type(" Phrase secrète Valais-42 ajoutée.", { delay: 20 });
       await page.locator("h1, h2").first().click();
     },
   },

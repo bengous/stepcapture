@@ -195,7 +195,7 @@ describe("lists", () => {
     expect(
       contextAt(`<div role="listbox" aria-label="Canton"><div role="option">Aucun</div>
         <mat-optgroup role="group"><span role="presentation">Romandie</span><mat-option role="option">Genève</mat-option>
-        <mat-option role="option" id="t">Vaud</mat-option></mat-optgroup></div>`)[0],
+        <mat-option role="option" id="t">Valais</mat-option></mat-optgroup></div>`)[0],
     ).toMatchObject({ item: { index: 2, of: 2 } });
     expect(
       contextAt(`<ul role="tree" aria-label="Dossiers"><li role="treeitem">2023<ul role="group"><li role="treeitem">A</li></ul></li>
@@ -246,7 +246,7 @@ describe("popups and nesting", () => {
     </mat-dialog-container></div></div>
     <div class="cdk-overlay-connected-position-bounding-box"><div class="cdk-overlay-pane">
     <div role="listbox" id="mat-select-0-panel" PANEL_LABEL>
-    <mat-option role="option" id="mat-option-0">Genève</mat-option><mat-option role="option" id="mat-option-1">Vaud</mat-option>
+    <mat-option role="option" id="mat-option-0">Genève</mat-option><mat-option role="option" id="mat-option-1">Valais</mat-option>
     <mat-option role="option" id="mat-option-2">Fribourg</mat-option></div></div></div></div>`;
 
   test("an option of a select's overlay panel follows the select back into its dialog, form and group", () => {
