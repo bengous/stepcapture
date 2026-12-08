@@ -20,11 +20,45 @@ const sleep = (ms: number): Promise<void> =>
     setTimeout(resolve, ms);
   });
 
-/** Waits for the next moment Chrome accepts a capture, and takes it. */
-async function slot(): Promise<void> {
-  const at = Math.max(Date.now(), nextShotAt);
-  nextShotAt = at + SHOT_SPACING_MS;
-  await sleep(at - Date.now());
+interface Turn {
+  /** When the capture was asked for: the turns go by it, earliest first. */
+  readonly asked: number;
+  readonly go: () => void;
+}
+
+const turns: Turn[] = [];
+let serving: ReturnType<typeof setTimeout> | null = null;
+
+/** Gives the next moment Chrome accepts a capture to the earliest turn asked for, and the next to the next. */
+function serve(): void {
+  if (serving !== null || turns.length === 0) {
+    return;
+  }
+  serving = setTimeout(
+    () => {
+      serving = null;
+      turns.sort((one, other) => one.asked - other.asked);
+      const turn = turns.shift();
+      if (turn !== undefined) {
+        nextShotAt = Date.now() + SHOT_SPACING_MS;
+        turn.go();
+      }
+      serve();
+    },
+    Math.max(0, nextShotAt - Date.now()),
+  );
+}
+
+/**
+ * Waits for a moment Chrome accepts a capture. The waiting captures are served by when they were `asked` for, not by
+ * when they came to wait: a capture taken again once a view transition ends, asked for with its step, goes before the
+ * captures of the steps that came during the transition, and shows its step's page before the tester moves on.
+ */
+function slot(asked: number): Promise<void> {
+  return new Promise((go) => {
+    turns.push({ asked, go });
+    serve();
+  });
 }
 
 type Tab = Pick<chrome.tabs.Tab, "id" | "windowId" | "active">;
@@ -151,11 +185,12 @@ async function pastTransitions(
  * view transition is taken again as soon as it ends, once for every step that saw it (`pastTransitions`).
  */
 export function capture(tab: Tab, sent: readonly FieldsReport[] = []): Promise<Capture> {
+  const asked = Date.now();
   const once = async (): Promise<Capture> => {
     if (!tab.active) {
       throw new Error("the recorded tab was not the visible one");
     }
-    await slot();
+    await slot(asked);
     const during = tab.id === undefined ? null : measure(tab.id);
     during?.catch(() => {});
     const png = await chrome.tabs.captureVisibleTab(tab.windowId, { format: "png" });
