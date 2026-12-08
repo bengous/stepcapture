@@ -1057,6 +1057,11 @@ describe("a choice in a select built from other elements, with the mask", () => 
       // Without the mask, the group reads as the page wrote it, and scopes a candidate.
       expect(JSON.stringify(element.targetOf(option, ONE, false))).toMatch(groupNames);
     }
+    // What every group carries stays, as what every option carries does.
+    const films = document.querySelector("#films-option-1");
+    expect(films === null ? "" : element.targetOf(films, ONE, true).block.html).toContain(
+      '<li class="MuiAutocomplete-group"><div class="MuiListSubheader-root">••••</div><ul class="MuiAutocomplete-groupUl">',
+    );
     const heading = document.querySelector("#ports h3");
     expect(heading === null ? "" : element.targetOf(heading, ONE, true).description.name).toBe(
       "••••",

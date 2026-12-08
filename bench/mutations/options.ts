@@ -45,8 +45,15 @@ export const mutations: readonly Mutation[] = [
   {
     name: "the attributes and name of a group of options read as the page's (#46)",
     file: "src/mask/choice.ts",
-    from: "return list === null ? null : { unit: element, list };",
+    from: "return list === null ? null : { unit: element, list, group: true };",
     to: "return null;",
+    checks: [ELEMENT, TRAP],
+  },
+  {
+    name: "a group's own attributes kept when every option carries them, not every group (#46)",
+    file: "src/mask/choice.ts",
+    from: "return shownBy(new Set([...sharedIn(list), ...groupsSharedIn(list)]), name, value);",
+    to: "return value;",
     checks: [ELEMENT, TRAP],
   },
   {

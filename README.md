@@ -100,6 +100,7 @@ With the mask option, the recorder remembers each value the tester types or choo
 - a part of an option chosen shorter than 4 characters inside a longer text or attribute the page writes elsewhere: the dial code of `Switzerland: +41`, a field's title; the field that shows the choice is masked as a value, its own attributes are not;
 - an option of a select the page does not mark as one (`role="option"`, or a native `<option>`): its text and attributes are the page's own;
 - the attributes of an element that wraps an option alone in the page, when no element around it is marked `role="listbox"`: with no other option, the recorder knows no list to find what wraps it alone;
+- the heading and the name of a group of options in a list that no element marks `role="listbox"` (a first letter, a country, a category above the options): in a `listbox`, they are masked as the options are;
 - an option a key chooses without Enter or Space on it (Tab in react-select, an arrow key on Angular Material's closed select), which makes no step ([Limits](#limits));
 - what is typed in a field or an editable element inside a closed shadow root, which the recorder cannot see: it makes no step and is not remembered, so the page's repeats of it stay, in the text and in the screenshots.
 

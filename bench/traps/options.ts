@@ -62,7 +62,7 @@ document.querySelectorAll('#city-list [role=option]').forEach((o) => o.addEventL
   document.querySelector('#city-hidden').setAttribute('value', o.dataset.code.toUpperCase());
 }));
 document.querySelector('#nick').addEventListener('input', (e) => {
-  const v = e.target.value; document.querySelector('#nick-echo').className = 'echo ' + v.slice(0, 4) + '\\uFEFF' + v.slice(4);
+  const v = e.target.value; document.querySelector('#nick-echo').className = 'echo city--zemblo ' + v.slice(0, 4) + '\\uFEFF' + v.slice(4);
 });
 document.querySelectorAll('#s-lang a').forEach((a) => a.addEventListener('click', (e) => { e.preventDefault(); }));
 </script></body></html>`;

@@ -1099,6 +1099,12 @@ describe("examples the rules found", () => {
     expect(
       shared.hidingRepeats(true, () => choice.shownEchoes(element, true)(["class", written])),
     ).toBe(MASK);
+    // Beside a class name of the option chosen, which the mask hides.
+    expect(
+      shared.hidingRepeats(true, () =>
+        choice.shownEchoes(element, true)(["class", `flag-zq ${written}`]),
+      ),
+    ).toBe(`${MASK} ${MASK}`);
     // A class naming no option chosen is left as the page wrote it, its tabs and line breaks included.
     expect(
       shared.hidingRepeats(true, () =>
