@@ -1036,10 +1036,12 @@ describe("a choice in a select built from other elements, with the mask", () => 
   test("a group of options names part of the choice: its heading and name scope nothing and are masked (#46)", () => {
     // As MUI groups an autocomplete's options, then as Select2 names a group, then a group headed by a heading.
     document.body.innerHTML = `<h2>Films</h2><ul role="listbox" id="films"><li class="MuiAutocomplete-group"><div class="MuiListSubheader-root">Quorvantes</div><ul class="MuiAutocomplete-groupUl"><li role="option" id="films-option-0" class="MuiAutocomplete-option">Quaxel</li><li role="option" id="films-option-1" class="MuiAutocomplete-option">Quimbre</li></ul></li><li class="MuiAutocomplete-group"><div class="MuiListSubheader-root">Brelandes</div><ul class="MuiAutocomplete-groupUl"><li role="option" id="films-option-2" class="MuiAutocomplete-option">Brask</li></ul></li></ul>
-      <ul role="listbox" id="zones"><li role="group" aria-label="Zone Tharvique" data-group="THARV"><strong>Zone Tharvique</strong><ul><li role="option">Tharvel</li><li role="option">Thormes</li></ul></li><li role="group" aria-label="Zone Ombrelle" data-group="OMBR"><strong>Zone Ombrelle</strong><ul><li role="option">Ombrin</li></ul></li></ul>
+      <ul role="listbox" id="zones"><li role="group" aria-label="Zone Tharvique" data-group="THARV" data-i="1988"><strong>Zone Tharvique</strong><ul><li role="option" data-i="0">Tharvel</li><li role="option" data-i="1">Thormes</li></ul></li><li role="group" aria-label="Zone Ombrelle" data-group="OMBR" data-i="2047"><strong>Zone Ombrelle</strong><ul><li role="option" data-i="2">Ombrin</li></ul></li></ul>
       <div role="listbox" id="ports"><div class="grp"><h3>Vexlandie</h3><div role="option">Vexport</div><div role="option">Vexhaven</div></div><div class="grp"><h3>Morlandie</h3><div role="option">Morport</div></div></div>
       <button id="after">Valider le choix</button>`;
-    const groupNames = /Quorvantes|Brelandes|Tharvique|THARV|Ombrelle|OMBR|Vexlandie|Morlandie/u;
+    // A group's attribute shaped as the options' place, but not the group's own place, may be the value (a year).
+    const groupNames =
+      /Quorvantes|Brelandes|Tharvique|THARV|Ombrelle|OMBR|Vexlandie|Morlandie|1988|2047/u;
     for (const selector of ["#films-option-1", "#zones [role=option]", "#ports [role=option]"]) {
       const option = document.querySelector(selector);
       if (option === null) {
@@ -1047,9 +1049,6 @@ describe("a choice in a select built from other elements, with the mask", () => 
       }
       rememberChoice(option);
       const target = element.targetOf(option, ONE, true);
-      const j = JSON.stringify(target);
-      const m = j.search(groupNames);
-      if (m >= 0) console.log("DBG", j.slice(Math.max(0, m - 300), m + 60));
       expect([selector, JSON.stringify(target).match(groupNames)?.[0] ?? null]).toEqual([
         selector,
         null,
@@ -1062,6 +1061,14 @@ describe("a choice in a select built from other elements, with the mask", () => 
     expect(films === null ? "" : element.targetOf(films, ONE, true).block.html).toContain(
       '<li class="MuiAutocomplete-group"><div class="MuiListSubheader-root">••••</div><ul class="MuiAutocomplete-groupUl">',
     );
+    // Without the mask, the group's heading is the heading the option is under, and scopes a candidate.
+    const port = document.querySelector("#ports [role=option]");
+    if (port === null) {
+      throw new Error("No port");
+    }
+    expect(descriptionOf(port, false).heading).toBe("Vexlandie");
+    expect(element.scopeOf(port, false)?.headingText).toBe("Vexlandie");
+    expect(element.scopeOf(port, true)?.headingText).not.toBe("Vexlandie");
     const heading = document.querySelector("#ports h3");
     expect(heading === null ? "" : element.targetOf(heading, ONE, true).description.name).toBe(
       "••••",
@@ -1082,7 +1089,10 @@ describe("a choice in a select built from other elements, with the mask", () => 
     }
     rememberChoice(option);
     expect(JSON.stringify(element.targetOf(option, ONE, true))).not.toMatch(/Quai/u);
-    expect(JSON.stringify(element.targetOf(option, ONE, false))).toMatch(/Quai numéro neuf/u);
+    expect(element.locatorFacts(option, descriptionOf(option, false), false).labelledBy).toEqual({
+      tag: "span",
+      text: "Quai numéro neuf",
+    });
   });
 
   test("a panel that labels its whole list is the page's: only the options in it are masked (#67)", () => {
@@ -1111,6 +1121,16 @@ describe("a choice in a select built from other elements, with the mask", () => 
     rememberChoice(card);
     expect(JSON.stringify(element.targetOf(card, ONE, true))).not.toMatch(/Zénith|Basale/u);
     expect(JSON.stringify(element.targetOf(after, ONE, true))).not.toMatch(/Zénith/u);
+    // A card that holds its option with another list's options (a quantity) is the option's still.
+    document.body.innerHTML = `<div class="plans"><div id="card-q" class="offer"><p>Offre Quintale</p><div role="listbox" aria-label="Quantité"><div role="option">1</div><div role="option">2</div></div><div role="option" aria-labelledby="card-q">Choisir</div></div><div id="card-r" class="offer"><p>Offre Rondale</p><div role="listbox" aria-label="Quantité"><div role="option">1</div><div role="option">2</div></div><div role="option" aria-labelledby="card-r">Choisir</div></div></div><span id="after-q">Suite</span>`;
+    const quint = document.querySelector("[aria-labelledby='card-q']");
+    const following = document.querySelector("#after-q");
+    if (quint === null || following === null) {
+      throw new Error("No card");
+    }
+    rememberChoice(quint);
+    expect(JSON.stringify(element.targetOf(quint, ONE, true))).not.toMatch(/Quintale|Rondale/u);
+    expect(JSON.stringify(element.targetOf(following, ONE, true))).not.toMatch(/Quintale/u);
   });
 
   test("a list four levels above its option is its list: the option's wrapper is masked as its part (#68)", () => {

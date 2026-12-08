@@ -2,7 +2,8 @@
 // sits under, its opening tag. Ported from pinpoint's overlay/describe.ts; the accessible name is a subset of the W3C
 // computation, its sources taken in the order `nameFrom` lists.
 import { isInChoice, shownEchoes } from "../mask/choice.ts";
-import { MASK, shownContentOf, valueTextAround, withoutRepeats } from "../mask/mask.ts";
+import { MASK, shownContentOf, withoutRepeats } from "../mask/mask.ts";
+import { listAround } from "../mask/option-list.ts";
 import { precedingAcrossRoots } from "./trees.ts";
 
 export type Attribute = readonly [name: string, value: string];
@@ -326,7 +327,7 @@ function firstNamed(headings: readonly Element[]): string {
 
 /**
  * The name of the last heading before `element` as the page shows it, of a higher rank when `element` is a heading;
- * with `maskValues`, never one whose text is a value (`isValueText`), as a group's heading in a list of options is.
+ * with `maskValues`, never one in a `listbox`: a group's heading there names a part of the option chosen in it.
  */
 function headingOf(element: Element, maskValues: boolean): string {
   const own = levelOf(element.localName, attributesOf(element));
@@ -334,7 +335,7 @@ function headingOf(element: Element, maskValues: boolean): string {
     const level = levelOf(heading.localName, attributesOf(heading));
     return (
       (own === null || (level !== null && level < own)) &&
-      !(maskValues && valueTextAround(heading) !== null)
+      !(maskValues && listAround(heading) !== null)
     );
   });
   return firstNamed(before.toReversed());

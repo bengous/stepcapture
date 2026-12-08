@@ -83,6 +83,29 @@ export function looseListOf(option: Element, reading: object | null): Element | 
   return found;
 }
 
+/** The list of `option`: the nearest `listbox`, else the nearest element that holds another option (`looseListOf`). */
+function listOf(option: Element, reading: object | null): Element | null {
+  return listAround(option) ?? looseListOf(option, reading);
+}
+
+/**
+ * Whether `element` holds an option of `option`'s own list other than `option`: a panel that labels the whole list
+ * does, a card that holds its option with another list's options (a quantity, a size) does not.
+ */
+function holdsPeer(element: Element, option: Element, reading: object | null): boolean {
+  const list = listOf(option, reading);
+  return (
+    list !== null &&
+    Array.from(element.querySelectorAll("[role]")).some(
+      (one) =>
+        isChoice(one) &&
+        !option.contains(one) &&
+        !one.contains(option) &&
+        listOf(one, reading) === list,
+    )
+  );
+}
+
 /** Whether `option` has another option in its list (`listAround`, `looseListOf`): it can be named by elimination. */
 function hasPeers(option: Element, reading: object | null): boolean {
   const list = listAround(option) ?? looseListOf(option, reading);
@@ -161,7 +184,7 @@ export function optionsAt(element: Element, reading: object | null): readonly El
 /**
  * The element that `element` is or sits in that one option, among others in its list, names as what labels or
  * describes it (`aria-describedby`), with that option: it says which option it is (`<span id="desc-bmv">About Bramvale</span>`
- * beside the list), but for one that holds other options of its list with it. Only an element with an id is looked for,
+ * beside the list), but for one that holds other options of its list with it (`holdsPeer`). Only an element with an id is looked for,
  * the page's own element, not a copy.
  */
 export function describedAround(
@@ -183,7 +206,10 @@ export function describedAround(
     const option: Element | undefined = current.id === "" ? undefined : referenced.get(current.id);
     // A panel that holds the option with others of its list names the list, as a section's title does: the options
     // are masked in it, and what else it holds is the page's. A card that holds the option alone is the option's.
-    if (option !== undefined && !(current.contains(option) && holdsOtherOption(current, option))) {
+    if (
+      option !== undefined &&
+      !(current.contains(option) && holdsPeer(current, option, reading))
+    ) {
       return { described: current, option };
     }
   }

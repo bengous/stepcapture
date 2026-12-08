@@ -12,6 +12,7 @@ import {
   shownContentOf,
   valueTextAround,
 } from "../mask/mask.ts";
+import { listAround } from "../mask/option-list.ts";
 import { editableText, isEditingHost } from "../recorder/editable.ts";
 import { anchorAbove, anchorBefore, nodeTest, textAfter } from "../xpath/anchors.ts";
 import { aroundOf } from "../xpath/around.ts";
@@ -107,7 +108,7 @@ export function stateOf(element: Element, maskValues: boolean): ElementState {
 
 /**
  * The nearest ancestor that has a heading or legend as a direct child, within a few levels; with `maskValues`, never a
- * heading whose text is a value (`isValueText`), as a group's heading in a list of options is.
+ * heading in a `listbox`: a group's heading there names a part of the option chosen in it.
  */
 export function scopeOf(element: Element, maskValues: boolean): Scope | null {
   let current = element.parentElement;
@@ -116,7 +117,7 @@ export function scopeOf(element: Element, maskValues: boolean): Scope | null {
       (child) =>
         SCOPE_HEADINGS.has(child.localName) &&
         !child.contains(element) &&
-        !(maskValues && valueTextAround(child) !== null),
+        !(maskValues && listAround(child) !== null),
     );
     const text = heading === undefined ? "" : quoted(heading.textContent);
     if (heading !== undefined && text !== "" && text.length <= 80) {

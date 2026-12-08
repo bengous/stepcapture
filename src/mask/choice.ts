@@ -298,11 +298,11 @@ function shownInChoice(list: Element, name: string, value: string): string {
 
 /**
  * What to show of an attribute of an element in a `listbox` around its options, a group of them or its heading, with
- * the mask: what every option or every group of the list carries, and what says a state; any other value is masked,
+ * the mask: what every group of the list carries, the same or but for the group's place, and what says a state; any other value is masked,
  * as an option's: a group's `aria-label` or `data-group` names a part of the option chosen in it.
  */
 function shownInGroup(list: Element, name: string, value: string): string {
-  return shownBy(new Set([...sharedIn(list), ...groupsSharedIn(list)]), name, value);
+  return shownBy(groupsSharedIn(list), name, value);
 }
 
 function shownBy(kept: ReadonlySet<string>, name: string, value: string): string {
