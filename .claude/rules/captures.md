@@ -1,6 +1,7 @@
 ---
 paths:
   - "src/screenshots/shots.ts"
+  - "src/screenshots/turns.ts"
   - "src/worker/background.ts"
   - "src/screenshots/canvas.ts"
 ---
