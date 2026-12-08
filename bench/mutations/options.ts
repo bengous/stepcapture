@@ -24,15 +24,15 @@ export const mutations: readonly Mutation[] = [
   {
     name: "a panel that holds the option's whole list masked as the option's (#67)",
     file: "src/mask/option-list.ts",
-    from: "if (option !== undefined && !(current.contains(option) && holdsPeer(current, option, reading))) {",
-    to: "if (option !== undefined) {",
+    from: "!(current.contains(option) && holdsPeer(current, option, reading))",
+    to: "true",
     checks: [ELEMENT, TRAP],
   },
   {
     name: "a card that holds its option alone read as the page's, not the option's",
     file: "src/mask/option-list.ts",
-    from: "if (option !== undefined && !(current.contains(option) && holdsPeer(current, option, reading))) {",
-    to: "if (option !== undefined && !current.contains(option)) {",
+    from: "!(current.contains(option) && holdsPeer(current, option, reading))",
+    to: "!current.contains(option)",
     checks: [ELEMENT],
   },
   {
