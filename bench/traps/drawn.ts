@@ -1,7 +1,7 @@
 // Frames drawn at another size than their document, and views a transition keeps on screen over the next document:
 // what this scenario is for is the screenshots, which `compare` reads for covers. The frames: CSS `zoom` on the frame,
-// on an ancestor, a transform that enlarges it, and a frame of another origin zoomed or scaled down (#62). The
-// transitions: a fade in the same document, and one from a form to the next document (#60).
+// on an ancestor, a transform that enlarges it, and a frame of another origin zoomed or scaled down (#62); then frames
+// a transform mirrors or turns half a turn without changing their drawn size (#95). The transitions: a fade in the same document, and one from a form to the next document (#60).
 import { type Scenario, typeIn } from "../scenario.ts";
 import { STYLE, type TrapPage } from "./style.ts";
 
@@ -20,6 +20,20 @@ const DRAWN: TrapPage = ({
 <iframe id="other-zoomed" title="Zoom autre origine" src="${other}/drawn-field" style="${FRAME};zoom:1.5"></iframe>
 <iframe id="other-scaled" title="Réduit autre origine" src="${other}/drawn-field" style="${FRAME};transform:scale(0.7);transform-origin:0 0"></iframe>
 <button id="after">Après</button>
+</body></html>`;
+
+const TURNED: TrapPage = ({
+  other,
+}) => `<!doctype html><html lang="fr"><head><meta charset="utf-8"><title>Cadres retournés</title>${STYLE}</head><body>
+<h1>Cadres retournés</h1>
+<iframe id="mirrored" title="Miroir" src="/drawn-field" style="${FRAME};transform:scaleX(-1)"></iframe>
+<div style="rotate:180deg;width:310px"><iframe id="turned" title="Demi-tour" src="/drawn-field" style="${FRAME}"></iframe></div>
+<iframe id="other-turned" title="Demi-tour autre origine" src="${other}/drawn-field" style="${FRAME};border:0;transform:rotate(180deg)"></iframe>
+<div id="flipped" style="transform:scaleY(-1);width:310px"></div>
+<button id="after">Après</button>
+<script>
+document.querySelector('#flipped').attachShadow({ mode: 'open' }).innerHTML = '<iframe id="shadowed" title="Dans une ombre" src="/drawn-field" style="${FRAME}"></iframe>';
+</script>
 </body></html>`;
 
 const FADE = `<!doctype html><html lang="fr"><head><meta charset="utf-8"><title>Fondu</title>${STYLE}
@@ -44,6 +58,7 @@ const NEXT = `<!doctype html><html lang="fr"><head><meta charset="utf-8"><title>
 
 export const pages: readonly (readonly [string, TrapPage])[] = [
   ["/drawn", DRAWN],
+  ["/drawn-turned", TURNED],
   ["/drawn-field", FIELD],
   // The form's page opts in to a transition across documents too.
   ["/drawn-fade", FADE.replace("<style>", "<style>@view-transition{navigation:auto}")],
@@ -77,6 +92,37 @@ export const scenarios: readonly Scenario[] = [
         ["#grown", "Plover-Grown-6103"],
         ["#other-zoomed", "Curlew-Other-6104"],
         ["#other-scaled", "Godwit-Scaled-6105"],
+      ] as const) {
+        await page.frameLocator(frame).locator("#field").focus();
+        await page.keyboard.type(value, { delay: 15 });
+      }
+      await settled();
+      await act("after", page.locator("#after"));
+    },
+  },
+  {
+    id: "drawn-turned",
+    where: "trap",
+    start: "/drawn-turned",
+    catches:
+      "A frame mirrored by a transform, one turned half a turn by `rotate` on an element around it, one of another " +
+      "origin turned with no border (its drawn box has its viewport's size), and one in a shadow root of an element " +
+      "flipped upside down: on main before #95's fix each was covered at its unturned places, the value readable.",
+    alsoIn: "e2e/shot-mask.e2e.ts (frames turned or mirrored)",
+    secrets: [
+      "Turnstone-Mirror-6301",
+      "Sanderling-Turned-6302",
+      "Knot-Other-6303",
+      "Stint-Shadow-6304",
+    ],
+    visible: ["Après"],
+    minSteps: 5,
+    run: async ({ page, settled, act }) => {
+      for (const [frame, value] of [
+        ["#mirrored", "Turnstone-Mirror-6301"],
+        ["#turned", "Sanderling-Turned-6302"],
+        ["#other-turned", "Knot-Other-6303"],
+        ["#flipped iframe", "Stint-Shadow-6304"],
       ] as const) {
         await page.frameLocator(frame).locator("#field").focus();
         await page.keyboard.type(value, { delay: 15 });

@@ -5,6 +5,7 @@ import { isEditable, isPasswordField } from "../mask/mask.ts";
 import type { FieldsReport, Rect } from "../messages.ts";
 import { keepValues, valueOfField } from "./repeats.ts";
 import type { Place } from "./repeats.ts";
+import { transformed } from "./transformed.ts";
 import { atPastScrollOf, intersect, moved, parentOf, unclippedPart } from "./visible.ts";
 
 // Inputs whose look says nothing the tester typed: a box or a radio button shows a state, which the export keeps
@@ -256,23 +257,6 @@ function contentBox(frame: Element, view: Window): Rect {
   };
 }
 
-/**
- * Whether the frame is not drawn at its document's size: a transform or a CSS `zoom`, on it or on an ancestor, scales
- * or turns it, and its document's pixels are then not its parent's. Its bounding box is then drawn, `offsetWidth` and
- * `clientWidth` are not.
- */
-function transformed(frame: Element): boolean {
-  const rect = frame.getBoundingClientRect();
-  const width: unknown = Reflect.get(frame, "offsetWidth");
-  const height: unknown = Reflect.get(frame, "offsetHeight");
-  return (
-    typeof width !== "number" ||
-    typeof height !== "number" ||
-    Math.abs(rect.width - width) > 0.5 ||
-    Math.abs(rect.height - height) > 0.5
-  );
-}
-
 /** Finds what `document` shows, placed by `offset` in the report's viewport and cut to `clip`. */
 export function findIn(
   document: Document,
@@ -326,23 +310,25 @@ function findInFrame(
   if (!frame.checkVisibility({ visibilityProperty: true })) {
     return;
   }
-  const scaled = transformed(frame);
-  // A frame drawn at another size than its document's is placed by where it is drawn, border included: its fields
-  // cannot be placed in it, nor can a report of another origin, whose viewport then matches no frame box
-  // (`src/screenshots/covers.ts`), and it is covered whole.
-  const box = scaled
+  const reshaped = transformed(frame, view);
+  // A frame drawn otherwise than its document is laid out is placed by where it is drawn, border included: its fields
+  // cannot be placed in it, nor can a report of another origin (`transformed`, which `src/screenshots/covers.ts`
+  // places no report in), and it is covered whole.
+  const box = reshaped
     ? moved(unclippedPart(frame, view), offset)
     : moved(contentBox(frame, view), offset);
   const visible = intersect(box, clip);
   const inner = sameOriginDocument(frame);
   if (inner === null) {
-    found.frames.push({ box, clip: visible });
+    found.frames.push(
+      reshaped ? { box, clip: visible, transformed: true } : { box, clip: visible },
+    );
     return;
   }
   if (visible === null) {
     return;
   }
-  if (depth >= MAX_DEPTH || scaled) {
+  if (depth >= MAX_DEPTH || reshaped) {
     // Its fields cannot be placed: the frame is covered whole if it shows any value, in a field or in its text.
     const within = emptyFound();
     findIn(inner, { x: 0, y: 0 }, { left: 0, top: 0, width: 1e9, height: 1e9 }, MAX_DEPTH, within);

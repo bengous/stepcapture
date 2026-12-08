@@ -19,10 +19,17 @@ const TOP: TrapPage = ({
 <script>
 const blank = document.querySelector('#blank').contentDocument;
 blank.body.innerHTML = '<label>Code <input id="field" style="width:300px"></label>';
-setInterval(() => {
-  try { document.querySelector('#echo-same').textContent = document.querySelector('#same').contentDocument.querySelector('#field').value; } catch {}
-  try { document.querySelector('#echo-blank').textContent = blank.querySelector('#field').value; } catch {}
-}, 150);
+// Each echo follows its field as it is typed in: a copy on a timer may still hold a prefix of the value as the
+// step's capture is taken, which no cover places (#98), and the comparison would report it as a lost cover.
+function echo(doc, target) {
+  if (doc.echoed) return;
+  doc.echoed = true;
+  doc.addEventListener('input', () => { document.querySelector(target).textContent = doc.querySelector('#field').value; });
+}
+const same = document.querySelector('#same');
+same.addEventListener('load', () => echo(same.contentDocument, '#echo-same'));
+if (same.contentDocument?.readyState === 'complete' && same.contentDocument.querySelector('#field')) echo(same.contentDocument, '#echo-same');
+echo(blank, '#echo-blank');
 </script></body></html>`;
 
 const A = `<!doctype html><html lang="fr"><head><meta charset="utf-8">${STYLE}</head><body style="margin:4px">

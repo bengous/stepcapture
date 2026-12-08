@@ -27,7 +27,7 @@ An `IMPORTANT` finding the list does not foresee adds an item, in the pull reque
 ## Screenshots
 
 - **`cover-removal`**. Trigger: a rule that drops, moves or shrinks a cover (`src/screenshots/**`). Check: a field left by Enter inside a view transition that holds the old view; an inline edit; a field replaced by a read-only copy; a page change as the field is left; `LESS-COVERED` lines and their `lost-step-NN.png`. Bench: `transitions`. Why: during a view transition the image shows the old view while the DOM is already the new one.
-- **`cover-place`**. Trigger: where a cover is placed (`src/screenshots/**` on boxes, scroll, zoom, frames). Check: a page scrolled, a scrolled box inside it, a field half out of a list, browser zoom at 150 %, a frame under `transform` or CSS `zoom`, a field under a dialog's dimmed backdrop. Why: a box measured in one coordinate space and drawn in another misses the value beside it.
+- **`cover-place`**. Trigger: where a cover is placed (`src/screenshots/**` on boxes, scroll, zoom, frames). Check: a page scrolled, a scrolled box inside it, a field half out of a list, browser zoom at 150 %, a frame under `transform` or CSS `zoom`, a frame mirrored or turned half a turn at its own size (by `transform`, by `rotate` or `scale`, on an element around it, in a shadow root; bench `drawn-turned`), a field under a dialog's dimmed backdrop. Why: a box measured in one coordinate space and drawn in another misses the value beside it.
 
 ## Clicks and locators
 
