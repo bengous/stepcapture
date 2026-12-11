@@ -1,6 +1,6 @@
-import type { ExportState } from "../export/export.ts";
 // What the widget shows of a recording, built by the service worker: the widget runs in the page, where the recorder
 // takes no schema and no step formatting of its own.
+import type { ExportState } from "../export/export.ts";
 import type { Session } from "../export/session.ts";
 import type { WidgetPlace, WidgetView } from "../messages.ts";
 import { exportFailed, exportLine } from "../pages/export-line.ts";

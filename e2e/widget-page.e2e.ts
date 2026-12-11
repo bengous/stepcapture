@@ -1,9 +1,9 @@
 // A page that works against the widget, or is only slow: the widget is back at once after each capture; a page busy
 // for half a second on every frame still gets its screenshots; one too busy to draw in time gets none rather than one
 // that shows the widget; a drag the page started and the tester released over the widget ends for the page; a page
-// that takes the widget off as soon as it comes back keeps answering, and the widget comes back once it stops, with its tries to go back again. On the
-// kit's form, in Playwright's Chromium with the unpacked extension. Usage: bun e2e/widget-page.e2e.ts (after bun run
-// build).
+// that takes the widget off as soon as it comes back keeps answering, and the widget comes back once it stops, with
+// its tries to go back again. On the kit's form, in Playwright's Chromium with the unpacked extension. Usage: bun
+// e2e/widget-page.e2e.ts (after bun run build).
 import { launch, popupDriver, startApp } from "./kit.ts";
 import { checker, partOf, storeOf, until, widgetShown } from "./widget-kit.ts";
 

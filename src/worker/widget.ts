@@ -6,6 +6,7 @@ import type { Session } from "../export/session.ts";
 import { WidgetPlaceSchema } from "../messages.ts";
 import type { RequestOf, WidgetPlace, WidgetView } from "../messages.ts";
 import { loadSettings } from "../settings/settings.ts";
+import type { WidgetAction } from "../widget/actions.ts";
 import { widgetKnownOnce, widgetShownIn, widgetTab } from "../widget/out-of-shot.ts";
 import { FIRST_PLACE, widgetView } from "../widget/view.ts";
 import { z } from "../zod.ts";
@@ -80,19 +81,11 @@ export async function widgetFor(sender: chrome.runtime.MessageSender): Promise<W
 }
 
 /** What the widget asks is heard only from where it shows: the top frame of the recorded tab, with the widget chosen. */
-async function fromWidget(sender: chrome.runtime.MessageSender): Promise<boolean> {
-  if (sender.frameId !== 0 || sender.tab?.id === undefined) {
-    return false;
-  }
-  return (await shownNow())?.tabId === sender.tab.id;
-}
+const fromWidget = async (sender: chrome.runtime.MessageSender): Promise<boolean> =>
+  (await widgetFor(sender)) !== null;
 
-export interface WidgetWork {
-  readonly pick: () => Promise<void>;
-  readonly stop: () => Promise<void>;
-  readonly resume: () => Promise<void>;
-  readonly export: () => Promise<unknown>;
-}
+/** What the service worker does for the widget's buttons, apart from taking it off for this recording. */
+type WidgetWork = Readonly<Record<Exclude<WidgetAction, "dismiss">, () => Promise<unknown>>>;
 
 /** Runs what a widget button asks; a widget that does not show there is refused. */
 export async function widgetAction(
@@ -103,28 +96,11 @@ export async function widgetAction(
   if (!(await fromWidget(sender))) {
     throw new Error("No Stepcapture widget shows in this page.");
   }
-  switch (message.action) {
-    case "pick":
-      await work.pick();
-      break;
-    case "stop":
-      await work.stop();
-      break;
-    case "resume":
-      await work.resume();
-      break;
-    case "export":
-      await work.export();
-      break;
-    case "dismiss": {
-      const session = await load();
-      await chrome.storage.local.set({ widgetDismissed: session?.startedAt ?? null });
-      break;
-    }
-    default: {
-      const unknown: never = message.action;
-      throw new Error(`Unknown widget action: ${JSON.stringify(unknown)}`);
-    }
+  if (message.action === "dismiss") {
+    const session = await load();
+    await chrome.storage.local.set({ widgetDismissed: session?.startedAt ?? null });
+  } else {
+    await work[message.action]();
   }
   return null;
 }
@@ -157,12 +133,11 @@ chrome.tabs.onZoomChange.addListener(({ tabId }) => {
   }
 });
 
-/** Where the widget shows, worked out as the service worker starts: it remembers nothing from its last run. */
-async function learnWhereShown(): Promise<void> {
-  const shown = await shownNow();
-  widgetShownIn(shown?.tabId ?? null);
-}
-
-// A capture waits until it is known.
-// oxlint-disable-next-line unicorn/prefer-top-level-await -- a service worker refuses a module with top-level await
-widgetKnownOnce(learnWhereShown());
+// Where the widget shows is worked out as the service worker starts, since it remembers nothing from its last run; a
+// capture waits until it is known.
+widgetKnownOnce(
+  // oxlint-disable-next-line unicorn/prefer-top-level-await -- a service worker refuses a module with top-level await
+  shownNow().then((shown) => {
+    widgetShownIn(shown?.tabId ?? null);
+  }),
+);

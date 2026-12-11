@@ -281,10 +281,8 @@ listen("submit", onSubmit, true);
 
 chrome.runtime.onMessage.addListener(
   (message: PageMessage, _sender, respond: (reply: FieldsReport | Located | true) => void) => {
+    // Sent to the top frame alone, as `widget` is (`src/worker/widget.ts`).
     if (message.type === "capturing") {
-      if (globalThis.window !== globalThis.top) {
-        return false;
-      }
       void widgetCapturing(message.on).then(respond);
       return true;
     }
@@ -329,9 +327,8 @@ chrome.runtime.onMessage.addListener(
 void ask({ type: "status" }).then(
   (status) => {
     ({ recording, maskValues } = status);
-    if (globalThis.window === globalThis.top) {
-      showWidget(status.widget);
-    }
+    // `null` but in the top frame of the tab the widget shows in.
+    showWidget(status.widget);
   },
   () => {},
 );
