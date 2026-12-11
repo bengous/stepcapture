@@ -34,7 +34,6 @@ function check(name: string, passed: boolean, detail = ""): void {
 }
 
 const PlaceSchema = z.object({ x: z.number(), y: z.number(), open: z.boolean() });
-const KeptSchema = z.object({ place: PlaceSchema }).loose();
 const ExportedJson = z.object({
   steps: z.array(z.object({ shot: z.string().nullable(), framedShot: z.string().nullable() })),
 });
@@ -68,9 +67,9 @@ async function until(
 
 async function place(): Promise<z.infer<typeof PlaceSchema> | null> {
   const kept: unknown = await worker.evaluate(
-    async () => (await chrome.storage.local.get("widget"))["widget"] ?? null,
+    async () => (await chrome.storage.local.get("widgetPlace"))["widgetPlace"] ?? null,
   );
-  return KeptSchema.nullable().parse(kept)?.place ?? null;
+  return PlaceSchema.nullable().parse(kept);
 }
 
 interface Node {
@@ -292,8 +291,6 @@ check(
   "the field the tester was in keeps the focus",
   await app.evaluate(() => document.activeElement?.id === "q"),
 );
-await Bun.sleep(800);
-check("no step is recorded for the widget's gestures", (await stepCount()) === before);
 
 await app.locator("#mat-input-3").fill("Dupont");
 await app.locator("#canton").selectOption("Valais");
@@ -303,6 +300,15 @@ await app.waitForURL(/\/done/u);
 await until(
   "the steps of the form, up to the next page",
   async () => (await session())?.steps.at(-1)?.url.endsWith("/done") === true,
+);
+const afterGestures = (await session())?.steps.slice(before) ?? [];
+check(
+  "no step is recorded for the widget's gestures: the next one is the field left after them",
+  afterGestures[0]?.kind === "fill" &&
+    afterGestures.every(
+      ({ target }) => target?.description.openingTag.includes("stepcapture") !== true,
+    ),
+  JSON.stringify(afterGestures.map(({ kind, target }) => [kind, target?.description.name])),
 );
 check("the widget shows again on the next page", await until("the widget", () => widgetShown(app)));
 await Bun.sleep(500);
@@ -330,6 +336,20 @@ check(
   "pointing an expected result takes the widget off",
   await until("the widget to go", async () => !(await widgetShown(app))),
 );
+// The element card's pointing takes over from it: the widget stays off, and comes back once it is cancelled.
+const recordedTab = (await session())?.tabId ?? -1;
+await worker.evaluate(async (tabId) => {
+  await chrome.tabs.sendMessage(tabId, { type: "copy" }, { frameId: 0 });
+}, recordedTab);
+await Bun.sleep(300);
+check("pointing at an element card after it keeps the widget off", !(await widgetShown(app)));
+await app.keyboard.press("Escape");
+check(
+  "the widget comes back once the pointing is cancelled",
+  await until("the widget", () => widgetShown(app)),
+);
+await clickPart(app, cdp, "data-act", "pick");
+await until("the widget to go", async () => !(await widgetShown(app)));
 app.once("dialog", (dialog) => {
   void dialog.accept("L'employé est créé");
 });
@@ -343,7 +363,42 @@ check(
 );
 check("the widget comes back after", await until("the widget", () => widgetShown(app)));
 
-await Bun.sleep(800);
+// A page's script finds the host by its tag and sends it clicks and keys where the buttons are: they do nothing.
+const stopButton = await partOf(cdp, "data-act", "stop");
+await app.evaluate(
+  (at) => {
+    const host = document.querySelector("stepcapture-widget");
+    const x = at.x + at.width / 2;
+    const y = at.y + at.height / 2;
+    for (const type of ["pointerdown", "mousedown", "pointerup", "mouseup", "click"]) {
+      const made = type.startsWith("pointer")
+        ? new PointerEvent(type, { clientX: x, clientY: y, bubbles: true, composed: true })
+        : new MouseEvent(type, {
+            clientX: x,
+            clientY: y,
+            detail: 1,
+            bubbles: true,
+            composed: true,
+          });
+      host?.dispatchEvent(made);
+    }
+    host?.dispatchEvent(
+      new KeyboardEvent("keydown", { key: "ArrowUp", bubbles: true, composed: true }),
+    );
+  },
+  stopButton ?? { x: 0, y: 0, width: 0, height: 0 },
+);
+const placeBefore = await place();
+await clickPart(app, cdp, "data-act", "fold");
+await until("the widget to fold", async () => (await place())?.open === false);
+check(
+  "a page's own clicks and keys on the widget neither stop the recording nor move it",
+  (await session())?.recording === true && (await place())?.y === placeBefore?.y,
+  JSON.stringify({ recording: (await session())?.recording, placeBefore, now: await place() }),
+);
+await clickPart(app, cdp, "data-act", "unfold");
+await until("the widget to unfold", async () => (await place())?.open === true);
+await Bun.sleep(400);
 await clickPart(app, cdp, "data-act", "stop");
 await until("the recording to stop", async () => (await session())?.recording === false);
 check("its stop button ends the recording", (await session())?.recording === false);

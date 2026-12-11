@@ -1,6 +1,8 @@
 // Pointing at an element in the top frame, for an expected result or for an element card: a highlight follows the
-// pointer, the page receives none of the gesture that chooses the element, and Esc cancels.
+// pointer, the page receives none of the gesture that chooses the element, and Esc cancels. The widget is off the page
+// meanwhile, since it must neither hide an element nor be chosen.
 import { PAGE } from "../theme/palette.ts";
+import { widgetPointing } from "../widget/widget.ts";
 import { hideNotice, showNotice } from "./notice.ts";
 
 export type Pointing = "expect" | "copy";
@@ -28,7 +30,6 @@ const PROMPTS: Readonly<Record<Pointing, string>> = {
 
 let pointing: Pointing | null = null;
 let chosen: (pointing: Pointing, element: Element) => void = () => {};
-let ended: () => void = () => {};
 let gesture: { readonly x: number; readonly y: number; readonly endsAt: number } | null = null;
 
 const highlight = document.createElement("div");
@@ -133,9 +134,7 @@ function releaseGesture(): void {
 
 export function stopPointing(): void {
   pointing = null;
-  const end = ended;
-  ended = () => {};
-  end();
+  widgetPointing(false);
   hideNotice();
   highlight.remove();
   highlight.style.display = "none";
@@ -182,24 +181,18 @@ export function currentPointing(): Pointing | null {
   return pointing;
 }
 
-/** Starts pointing in the top frame; a pointing of the other kind gives way to it. `onEnd` runs as it ends. */
+/** Starts pointing in the top frame; a pointing of the other kind gives way to it. */
 export function startPointing(
   next: Pointing,
   onChosen: (pointing: Pointing, element: Element) => void,
-  onEnd: () => void = () => {},
 ): void {
-  if (globalThis.window !== globalThis.top) {
-    onEnd();
-    return;
-  }
-  if (pointing === next) {
-    // The pointing under way goes on: its own `onEnd` runs as it ends.
+  if (pointing === next || globalThis.window !== globalThis.top) {
     return;
   }
   stopPointing();
   pointing = next;
+  widgetPointing(true);
   chosen = onChosen;
-  ended = onEnd;
   showNotice(PROMPTS[next], true);
   document.documentElement.append(highlight, shield);
   shieldShadowRoots();

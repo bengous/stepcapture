@@ -2,7 +2,7 @@
 // them to the browser vendor's servers. Absent, they are the defaults; stored and unreadable, they are an error.
 
 import { z } from "../zod.ts";
-import { DEFAULT_SETTINGS } from "./defaults.ts";
+import { DEFAULT_SETTINGS, SURFACES } from "./defaults.ts";
 import type { Settings, SettingsRead } from "./defaults.ts";
 import { checkFolder } from "./folder.ts";
 
@@ -12,7 +12,7 @@ export const SettingsSchema = z.object({
   imageFormat: z.enum(["png", "jpeg"]),
   // Settings saved before this one existed read with its default.
   cleanShots: z.boolean().default(DEFAULT_SETTINGS.cleanShots),
-  surface: z.enum(["panel", "popup", "widget"]).default(DEFAULT_SETTINGS.surface),
+  surface: z.enum(SURFACES).default(DEFAULT_SETTINGS.surface),
 }) satisfies z.ZodType<Settings>;
 
 async function read(): Promise<Settings> {

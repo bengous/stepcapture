@@ -7,21 +7,21 @@ import type { PageMessage } from "../messages.ts";
 /** How long a capture waits for the page to say the widget is off; past that, the page is not drawing anything. */
 const WIDGET_OFF_WAIT_MS = 1000;
 
-const shown = new Set<number>();
+/** The tab the widget shows in: only the recorded tab ever shows it. */
+let shownIn: number | null = null;
 let known: Promise<unknown> = Promise.resolve();
 
-/** Records whether the widget shows in a tab, as the service worker sends it there. */
-export function markWidget(tabId: number, showing: boolean): void {
-  if (showing) {
-    shown.add(tabId);
-  } else {
-    shown.delete(tabId);
-  }
+/** Records the tab the service worker sends the widget to, `null` once it shows nowhere. */
+export function widgetShownIn(tabId: number | null): void {
+  shownIn = tabId;
 }
 
-/** What a capture waits for before it reads `shown`: the service worker working it out as it starts. */
+/** The tab the widget shows in, as the service worker last sent it there. */
+export const widgetTab = (): number | null => shownIn;
+
+/** What a capture waits for before it reads where the widget shows: the service worker working it out as it starts. */
 export function widgetKnownOnce(working: Promise<unknown>): void {
-  // Failing to work it out leaves `shown` empty: a capture then waits on no widget, as before any was sent.
+  // Failing to work it out leaves it shown nowhere: a capture then waits on no widget, as before any was sent.
   known = working.catch(() => {});
 }
 
@@ -36,7 +36,7 @@ function tell(tabId: number, on: boolean): Promise<unknown> {
  */
 export async function widgetOff(tabId: number | undefined): Promise<() => void> {
   await known;
-  if (tabId === undefined || !shown.has(tabId)) {
+  if (tabId === undefined || tabId !== shownIn) {
     return () => {};
   }
   const off = await Promise.race([

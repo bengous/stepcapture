@@ -6,61 +6,48 @@ import type { Session } from "../export/session.ts";
 import { WidgetPlaceSchema } from "../messages.ts";
 import type { RequestOf, WidgetPlace, WidgetView } from "../messages.ts";
 import { loadSettings } from "../settings/settings.ts";
-import { markWidget, widgetKnownOnce } from "../widget/out-of-shot.ts";
+import { widgetKnownOnce, widgetShownIn, widgetTab } from "../widget/out-of-shot.ts";
 import { FIRST_PLACE, widgetView } from "../widget/view.ts";
 import { z } from "../zod.ts";
 import { tellPage } from "./run-command.ts";
 import { load } from "./storage.ts";
 
-/** What `chrome.storage.local` keeps of the widget, under `widget`: where it stands, and the recording it was left for. */
-const KeptSchema = z.object({
-  place: WidgetPlaceSchema,
-  /** The `startedAt` of the recording the tester took the widget off for. */
-  dismissed: z.string().nullable(),
-});
-type Kept = z.infer<typeof KeptSchema>;
-
-async function kept(): Promise<Kept> {
-  const { widget } = await chrome.storage.local.get("widget");
-  const parsed = KeptSchema.safeParse(widget);
-  return parsed.success ? parsed.data : { place: FIRST_PLACE, dismissed: null };
+// What `chrome.storage.local` keeps of the widget: where it stands (`widgetPlace`), and the `startedAt` of the recording
+// the tester took it off for (`widgetDismissed`).
+async function placeKept(): Promise<WidgetPlace> {
+  const { widgetPlace: stored } = await chrome.storage.local.get("widgetPlace");
+  return WidgetPlaceSchema.safeParse(stored).data ?? FIRST_PLACE;
 }
 
-async function keep(next: Kept): Promise<void> {
-  await chrome.storage.local.set({ widget: next });
+async function dismissedFor(): Promise<string | null> {
+  const { widgetDismissed } = await chrome.storage.local.get("widgetDismissed");
+  return z.string().safeParse(widgetDismissed).data ?? null;
 }
 
 /** The tab and what its top frame shows, or `null` when no tab shows the widget. */
 async function shownNow(): Promise<{ readonly tabId: number; readonly view: WidgetView } | null> {
   // Unreadable settings or recording show no widget: the popup and the side panel say why.
-  const [settings, session, widget] = await Promise.all([
+  const [settings, session, dismissed] = await Promise.all([
     loadSettings().catch(() => null),
     load().catch((): Session | null => null),
-    kept(),
+    dismissedFor(),
   ]);
-  if (
-    settings?.surface !== "widget" ||
-    session === null ||
-    widget.dismissed === session.startedAt
-  ) {
+  if (settings?.surface !== "widget" || session === null || dismissed === session.startedAt) {
     return null;
   }
-  const exported = await exportState().catch(() => null);
-  return { tabId: session.tabId, view: widgetView(session, widget.place, exported) };
+  const [place, exported] = await Promise.all([placeKept(), exportState().catch(() => null)]);
+  return { tabId: session.tabId, view: widgetView(session, place, exported) };
 }
-
-/** The tab the service worker last sent the widget to. */
-let lastTab: number | null = null;
 
 async function push(): Promise<void> {
   const shown = await shownNow();
-  if (lastTab !== null && lastTab !== shown?.tabId) {
-    markWidget(lastTab, false);
-    await tellPage(lastTab, { type: "widget", view: null }, 0).catch(() => {});
+  const was = widgetTab();
+  widgetShownIn(shown?.tabId ?? null);
+  // A tab closed or gone to a page without the recorder has no widget to take off or draw.
+  if (was !== null && was !== shown?.tabId) {
+    await tellPage(was, { type: "widget", view: null }, 0).catch(() => {});
   }
-  lastTab = shown?.tabId ?? null;
   if (shown !== null) {
-    markWidget(shown.tabId, true);
     await tellPage(shown.tabId, { type: "widget", view: shown.view }, 0).catch(() => {});
   }
 }
@@ -84,11 +71,7 @@ export async function widgetFor(sender: chrome.runtime.MessageSender): Promise<W
     return null;
   }
   const shown = await shownNow();
-  if (shown?.tabId !== sender.tab.id) {
-    return null;
-  }
-  markWidget(shown.tabId, true);
-  return shown.view;
+  return shown?.tabId === sender.tab.id ? shown.view : null;
 }
 
 /** What the widget asks is heard only from where it shows: the top frame of the recorded tab, with the widget chosen. */
@@ -130,7 +113,7 @@ export async function widgetAction(
       break;
     case "dismiss": {
       const session = await load();
-      await keep({ ...(await kept()), dismissed: session?.startedAt ?? null });
+      await chrome.storage.local.set({ widgetDismissed: session?.startedAt ?? null });
       break;
     }
     default: {
@@ -147,22 +130,16 @@ export async function widgetPlace(
   sender: chrome.runtime.MessageSender,
 ): Promise<null> {
   if (await fromWidget(sender)) {
-    await keep({ ...(await kept()), place });
+    await chrome.storage.local.set({ widgetPlace: place });
   }
   return null;
 }
 
+// Its place changes as the tester drags it: the widget that sent it already stands there.
 chrome.storage.onChanged.addListener((changes, area) => {
-  // The place alone changes as the tester drags: the widget that sent it already stands there.
-  const placeOnly =
-    Object.keys(changes).length === 1 &&
-    "widget" in changes &&
-    KeptSchema.safeParse(changes["widget"]?.newValue).data?.dismissed ===
-      KeptSchema.safeParse(changes["widget"]?.oldValue).data?.dismissed;
   if (
     area === "local" &&
-    !placeOnly &&
-    ["session", "export", "settings", "widget"].some((key) => key in changes)
+    ["session", "export", "settings", "widgetDismissed"].some((key) => key in changes)
   ) {
     pushSoon();
   }
@@ -171,10 +148,7 @@ chrome.storage.onChanged.addListener((changes, area) => {
 /** Where the widget shows, worked out as the service worker starts: it remembers nothing from its last run. */
 async function learnWhereShown(): Promise<void> {
   const shown = await shownNow();
-  if (shown !== null) {
-    lastTab = shown.tabId;
-    markWidget(shown.tabId, true);
-  }
+  widgetShownIn(shown?.tabId ?? null);
 }
 
 // A capture waits until it is known.

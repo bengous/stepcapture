@@ -6,8 +6,9 @@
 // (`guard`), a press never moves the page's focus, and it is off the screen during each capture (`widgetCapturing`,
 // asked by the service worker in `out-of-shot.ts`) and while the tester points at an element.
 import { ask } from "../ask.ts";
-import type { WidgetAction, WidgetPlace, WidgetView } from "../messages.ts";
+import type { WidgetPlace, WidgetView } from "../messages.ts";
 import { listen } from "../recorder/listen.ts";
+import { WIDGET_ACTIONS } from "./actions.ts";
 import { drawnParts } from "./card.ts";
 import type { Act } from "./card.ts";
 import { box, dress, host, hostStyle, onScreen, root } from "./dom.ts";
@@ -19,11 +20,9 @@ import type { Point, Size } from "./snap.ts";
 const CAPTURE_SAFETY_MS = 3000;
 /** How long the widget takes to appear; it is not animated into place meanwhile. */
 const ENTER_MS = 300;
-// `WIDGET_ACTIONS` of `messages.ts`, which the recorder does not import: its schemas would bring zod in.
-const ASKED: readonly WidgetAction[] = ["pick", "stop", "resume", "export", "dismiss"];
 
-// Every event a gesture on the widget sends that the page could hear: they stop at the window, before any listener of
-// the page or of the recorder, and the widget handles them there.
+// Every event a gesture on the widget sends that the page could hear: they stop at the window, before the recorder's
+// listeners and the page's registered after them, and the widget handles them there, the tester's only.
 const GUARDED = [
   "pointerdown",
   "pointermove",
@@ -244,7 +243,7 @@ function act(asked: Act): void {
 }
 
 const isAct = (name: string | undefined): name is Act =>
-  name === "fold" || name === "unfold" || ASKED.some((one) => one === name);
+  name === "fold" || name === "unfold" || WIDGET_ACTIONS.some((one) => one === name);
 
 /** A click on a button, by the pointer or by the key that pressed the focused one. */
 function onClick(event: MouseEvent): void {
@@ -288,6 +287,10 @@ function guard(event: Event): void {
   if (NO_DEFAULT.has(event.type)) {
     event.preventDefault();
   }
+  // An event a page's script made: it stops here too, and asks nothing of the recorder.
+  if (!event.isTrusted) {
+    return;
+  }
   if (event instanceof PointerEvent && event.type === "pointerdown") {
     drag.down(event);
   } else if (event instanceof PointerEvent && event.type === "pointermove") {
@@ -305,6 +308,6 @@ if (globalThis.window === globalThis.top) {
   for (const type of GUARDED) {
     listen(type, guard, true);
   }
-  globalThis.addEventListener("resize", settle);
+  listen("resize", settle, false);
   keeper.observe(document, { childList: true });
 }

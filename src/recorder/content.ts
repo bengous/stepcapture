@@ -19,7 +19,7 @@ import { answerFields, fieldsReport, inViewTransition } from "../screenshots/fie
 import { rememberedAround, shareRemembered } from "../screenshots/frame-memory.ts";
 import { markStep, whereIs } from "../screenshots/highlight-page.ts";
 import { watchScrolls } from "../screenshots/scrolled.ts";
-import { showWidget, widgetCapturing, widgetPointing } from "../widget/widget.ts";
+import { showWidget, widgetCapturing } from "../widget/widget.ts";
 import { locator } from "../xpath/locate.ts";
 import { clickTargetOf, isField, isTyped, typedValueOf } from "./controls.ts";
 import { editableText, editingHostOf, isEditingHost } from "./editable.ts";
@@ -279,14 +279,6 @@ listen("input", onInput, true);
 listen("focusout", onFocusOut, true);
 listen("submit", onSubmit, true);
 
-/** Points at an element, the widget taken off the page meanwhile. */
-function pointAside(pointing: Pointing): void {
-  widgetPointing(true);
-  startPointing(pointing, onChosen, () => {
-    widgetPointing(false);
-  });
-}
-
 chrome.runtime.onMessage.addListener(
   (message: PageMessage, _sender, respond: (reply: FieldsReport | Located | true) => void) => {
     if (message.type === "capturing") {
@@ -320,14 +312,14 @@ chrome.runtime.onMessage.addListener(
         },
         () => {},
       );
-      pointAside("copy");
+      startPointing("copy", onChosen);
     } else if (message.type === "card-saved") {
       // A save dialog may hold the files past the next pointing, whose prompt must stay until it ends.
       if (currentPointing() === null) {
         showNotice(cardSavedNotice(message.files));
       }
     } else if (recording) {
-      pointAside("expect");
+      startPointing("expect", onChosen);
     }
     return false;
   },

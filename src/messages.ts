@@ -7,6 +7,7 @@ import { StepDraftSchema, TargetSchema } from "./export/session.ts";
 import type { Immutable, Session, ShotKey, Step } from "./export/session.ts";
 import type { Settings, SettingsRead } from "./settings/defaults.ts";
 import { SettingsSchema } from "./settings/settings.ts";
+import { WIDGET_ACTIONS } from "./widget/actions.ts";
 import { z } from "./zod.ts";
 
 /** One element described for a conversation, outside any recording: the element card. */
@@ -81,10 +82,6 @@ export const WidgetPlaceSchema = z.object({
   open: z.boolean(),
 });
 export type WidgetPlace = z.infer<typeof WidgetPlaceSchema>;
-
-/** What the widget's buttons ask: point an expected result, stop, record again, export, or leave this recording. */
-const WIDGET_ACTIONS = ["pick", "stop", "resume", "export", "dismiss"] as const;
-export type WidgetAction = (typeof WIDGET_ACTIONS)[number];
 
 export const RequestSchema = z.discriminatedUnion("type", [
   z.object({ type: z.literal("status") }),
@@ -193,6 +190,8 @@ export interface WidgetView {
   readonly recording: boolean;
   readonly name: string;
   readonly count: number;
+  /** The count in words, as the popup says it (`stepsCount`). */
+  readonly counted: string;
   /** The last steps, oldest first. */
   readonly last: readonly WidgetLine[];
   /** What became of the last export, as the popup says it; empty before any. */

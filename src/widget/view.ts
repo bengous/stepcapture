@@ -4,7 +4,7 @@ import type { ExportState } from "../export/export.ts";
 import type { Session } from "../export/session.ts";
 import type { WidgetPlace, WidgetView } from "../messages.ts";
 import { exportFailed, exportLine } from "../pages/export-line.ts";
-import { stepLine, verbOf } from "../pages/step-line.ts";
+import { stepLine, stepsCount, verbOf } from "../pages/step-line.ts";
 
 /** How many of the last steps the open widget lists. */
 export const WIDGET_LINES = 3;
@@ -23,6 +23,7 @@ export function widgetView(
     recording: session.recording,
     name: session.name,
     count: steps.length,
+    counted: stepsCount(steps.length),
     last: steps.slice(from).map((step, index) => ({
       number: from + index + 1,
       kind: step.kind,

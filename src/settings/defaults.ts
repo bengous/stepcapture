@@ -7,9 +7,8 @@ export type ImageFormat = "png" | "jpeg";
  * open; the popup, which closes as soon as the page is clicked; or a widget in the recorded page, which the tester
  * drags anywhere, with the popup to start.
  */
-export type Surface = "panel" | "popup" | "widget";
-
-export const SURFACES: readonly Surface[] = ["panel", "popup", "widget"];
+export const SURFACES = ["panel", "popup", "widget"] as const;
+export type Surface = (typeof SURFACES)[number];
 
 export interface Settings {
   /** A folder under the browser's Downloads folder, segments joined by `/`. */

@@ -6,6 +6,7 @@ import { askAccess, chosenFolder } from "../settings/disk-folder.ts";
 import { exportFailed, exportLine, PREPARING } from "./export-line.ts";
 import { askAtLoad, NO_ANSWER } from "./page-load.ts";
 import { assignedKeys, keyElements } from "./shortcuts.ts";
+import { stepsCount } from "./step-line.ts";
 import { lastShotIn, phasedItems, stepItems } from "./step-list.ts";
 
 function find<T extends Element>(selector: string, type: new () => T): T {
@@ -70,7 +71,7 @@ function render(session: Session | null): void {
   }
   title.textContent = session.name === "" ? "Scénario sans nom" : session.name;
   const count = session.steps.length;
-  const counted = `${String(count)} ${count <= 1 ? "étape" : "étapes"}`;
+  const counted = stepsCount(count);
   showPill(
     session.recording ? `Enregistre · ${counted}` : `Terminé · ${counted}`,
     session.recording ? "recording" : "ended",

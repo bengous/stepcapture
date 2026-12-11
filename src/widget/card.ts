@@ -1,7 +1,8 @@
 // What the widget draws: folded, a pill with the step count; open, a card with the recording's state, its last steps
 // and the buttons the moment calls for. Each button names what it asks in `data-act`; whatever takes the focus has a
 // `data-key`, by which the focus is kept as the widget is drawn again.
-import type { WidgetAction, WidgetLine, WidgetView } from "../messages.ts";
+import type { WidgetLine, WidgetView } from "../messages.ts";
+import type { WidgetAction } from "./actions.ts";
 
 /** What a button of the widget asks: of the service worker (`WidgetAction`), or of the widget itself. */
 export type Act = WidgetAction | "fold" | "unfold";
@@ -27,13 +28,11 @@ function button(act: Act, text: string, label: string, className = ""): HTMLButt
   return made;
 }
 
-const counted = (count: number): string => `${String(count)} ${count <= 1 ? "étape" : "étapes"}`;
-
 function pillOf(view: WidgetView): HTMLButtonElement {
   const pill = button(
     "unfold",
     "",
-    `Stepcapture, ${counted(view.count)} : ouvrir (glisser pour déplacer)`,
+    `Stepcapture, ${view.counted} : ouvrir (glisser pour déplacer)`,
     "pill",
   );
   pill.append(element("span", "dot"), String(view.count));
@@ -55,7 +54,7 @@ function headOf(view: WidgetView): HTMLElement {
   const status = element(
     "span",
     "status",
-    `${view.recording ? "Enregistre" : "Terminé"} · ${counted(view.count)}`,
+    `${view.recording ? "Enregistre" : "Terminé"} · ${view.counted}`,
   );
   status.title = view.name === "" ? "Scénario sans nom" : view.name;
   head.append(element("span", "dot"), status, button("fold", "–", "Replier en pastille", "icon"));
