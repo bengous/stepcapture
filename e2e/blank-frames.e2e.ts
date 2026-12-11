@@ -10,8 +10,7 @@ import { rm } from "node:fs/promises";
 
 import type { Locator } from "playwright";
 
-import { SessionSchema } from "../src/export/session.ts";
-import type { Session } from "../src/export/session.ts";
+import { checks, recordingOf } from "./checks.ts";
 import { launch, popupDriver, startApp } from "./kit.ts";
 import { coveredIn, inkIn } from "./pixels.ts";
 import type { Box } from "./pixels.ts";
@@ -28,14 +27,8 @@ const NOTES = [
 const { server, origin } = startApp();
 const { context, worker, port, profile } = await launch({ headless: true });
 const popup = popupDriver(worker, port);
-const failures: string[] = [];
-
-function check(name: string, passed: boolean, detail = ""): void {
-  console.log(`${passed ? "ok  " : "FAIL"} ${name}${passed || detail === "" ? "" : `\n${detail}`}`);
-  if (!passed) {
-    failures.push(name);
-  }
-}
+const { settled } = recordingOf(worker);
+const { check, finish } = checks();
 
 /** The stored screenshot of a step, as a data URL. */
 function shotOf(key: string | null | undefined): Promise<string | null> {
@@ -72,26 +65,6 @@ async function valueBox(holder: Locator, value: string): Promise<Box | null> {
   return around === null || inside === null
     ? null
     : { ...inside, x: around.x + inside.x, y: around.y + inside.y };
-}
-
-async function session(): Promise<Session | null> {
-  const stored: unknown = await worker.evaluate(async () => {
-    const { session: recording } = await chrome.storage.local.get("session");
-    return recording ?? null;
-  });
-  return SessionSchema.nullable().parse(stored);
-}
-
-/** The recording once no step has arrived for a while: each step waits for its screenshot. */
-async function settled(): Promise<Session | null> {
-  let count = -1;
-  for (let quiet = 0; quiet < 3;) {
-    await Bun.sleep(600);
-    const now = (await session())?.steps.length ?? 0;
-    quiet = now === count ? quiet + 1 : 0;
-    count = now;
-  }
-  return session();
 }
 
 try {
@@ -239,7 +212,4 @@ try {
   await rm(profile, { recursive: true, force: true });
 }
 
-if (failures.length > 0) {
-  console.error(`\n${String(failures.length)} check(s) failed.`);
-  process.exit(1);
-}
+finish();

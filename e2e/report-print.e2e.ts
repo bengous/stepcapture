@@ -11,7 +11,8 @@ import { join } from "node:path";
 import { chromium } from "playwright";
 
 import { SESSION } from "../src/html-report/fixture.ts";
-import { checks, open, writeReport } from "./report-page.ts";
+import { checks } from "./checks.ts";
+import { open, stepScreenshots, writeReport } from "./report-page.ts";
 
 const { check, finish } = checks();
 
@@ -21,18 +22,6 @@ const PART = "Partie";
 
 const browser = await chromium.launch({ channel: "chromium", headless: true });
 const folder = await mkdtemp(join(tmpdir(), "stepcapture-print-"));
-
-/** One screenshot per step, as tall as a real one: a page that says which. */
-async function screenshots(): Promise<string[]> {
-  const page = await browser.newPage({ viewport: VIEW });
-  const shots: string[] = [];
-  for (const at of SESSION.steps.keys()) {
-    await page.setContent(`<h1 style="font: 48px sans-serif">Step ${String(at + 1)}</h1>`);
-    shots.push(`data:image/png;base64,${(await page.screenshot()).toString("base64")}`);
-  }
-  await page.close();
-  return shots;
-}
 
 /** A text of the PDF: a literal `(…)`, or UTF-16 in hex `<FEFF…>`. */
 function pdfText(written: string): string {
@@ -64,7 +53,7 @@ function printed(pdf: Buffer): {
 }
 
 const exported = join(folder, "steps.html");
-await writeReport(exported, { ...SESSION, name: NAME }, await screenshots());
+await writeReport(exported, { ...SESSION, name: NAME }, await stepScreenshots(browser, VIEW));
 
 const context = await browser.newContext({ viewport: VIEW });
 const { page, elsewhere, console: logged } = await open(context, exported);

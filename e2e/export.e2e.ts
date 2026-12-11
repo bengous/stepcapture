@@ -15,6 +15,7 @@ import type { Page } from "playwright";
 
 import { SessionSchema } from "../src/export/session.ts";
 import { EMBEDDED_SHOTS_MAX } from "../src/html-report/render.ts";
+import { checks, downloadsEnded } from "./checks.ts";
 import {
   exportMismatch,
   launch,
@@ -31,38 +32,13 @@ const MEBIBYTE = 1024 * 1024;
 /** How long the popup may say the export of those steps is being prepared: 26 s were measured alone (issue #53). */
 const BUILD_SECONDS = 120;
 const NOISE = { width: 640, height: 360 };
-const failures: string[] = [];
-
-function check(name: string, passed: boolean, detail = ""): void {
-  console.log(`${passed ? "ok  " : "FAIL"} ${name}${passed || detail === "" ? "" : `\n${detail}`}`);
-  if (!passed) {
-    failures.push(name);
-  }
-}
+const { check, finish } = checks();
 
 const realDownloads = (): Promise<number | null> =>
   stat(join(homedir(), "Downloads")).then(
     ({ mtimeMs }) => mtimeMs,
     () => null,
   );
-
-/** Every download of the profile once none is in progress. */
-async function downloadsEnded(browser: Launched, atLeast: number) {
-  for (let attempt = 0; attempt < 300; attempt += 1) {
-    const items = await browser.worker.evaluate(async () =>
-      (await chrome.downloads.search({})).map(({ filename, state, error }) => ({
-        filename,
-        state,
-        error: error ?? null,
-      })),
-    );
-    if (items.length >= atLeast && items.every(({ state }) => state !== "in_progress")) {
-      return items;
-    }
-    await Bun.sleep(200);
-  }
-  throw new Error("The downloads did not end.");
-}
 
 /** A recording made through the popup on the demo application: its first page, then a select. */
 async function record(browser: Launched, origin: string) {
@@ -208,7 +184,7 @@ try {
   const { app, popup } = await record(asking, origin);
   await popup.click("#export");
   const said = await popup.waitText("#exported", (text) => !text.startsWith("Préparation"));
-  const ended = await downloadsEnded(asking, 1);
+  const ended = await downloadsEnded(asking.worker, 1);
   const asked = await asking.worker.evaluate(
     async () => (await chrome.storage.local.get("export"))["export"],
   );
@@ -267,7 +243,7 @@ try {
     (text) => text.startsWith("Export annulé"),
     BUILD_SECONDS,
   );
-  const twice = await downloadsEnded(asking, 2);
+  const twice = await downloadsEnded(asking.worker, 2);
   check(
     "once built, that export too is one download, cancelled and said so",
     twice.length === 2 && twice.every(({ error }) => error === "USER_CANCELED"),
@@ -317,7 +293,7 @@ try {
     (text) => text.startsWith("Exporté"),
     BUILD_SECONDS,
   );
-  const [written] = await downloadsEnded(large, 1);
+  const [written] = await downloadsEnded(large.worker, 1);
   const seconds = (Date.now() - started) / 1000;
   const zip = await readExport(written?.filename ?? "");
   const size = (await stat(zip.path)).size;
@@ -360,7 +336,4 @@ try {
 
 check("the user's real Downloads folder is untouched", (await realDownloads()) === realBefore);
 
-if (failures.length > 0) {
-  console.error(`\n${String(failures.length)} check(s) failed.`);
-  process.exit(1);
-}
+finish();

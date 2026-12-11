@@ -1,3 +1,4 @@
+import { checks, recordingOf, until } from "./checks.ts";
 // The card that asks an expected result on a page that works against it: what the tester types goes to the card and
 // nowhere else (Tab, a page that takes the focus back, a page's own modal dialog), an event the page makes does
 // nothing in it, an element the page redraws or removes is the one pointed at, the card follows a scroll, opens without
@@ -5,13 +6,13 @@
 // for the page to be drawn without it. On the kit's pages, in Playwright's Chromium with the unpacked extension.
 // Usage: bun e2e/expect-card-page.e2e.ts (after bun run build).
 import { expectCardOpen, heardByPage, launch, listenAsPage, popupDriver, startApp } from "./kit.ts";
-import { checker, partOf, storeOf, until } from "./widget-kit.ts";
+import { partOf } from "./widget-kit.ts";
 
 const { server, origin } = startApp();
 const { context, worker, port } = await launch({ headless: true });
 const popup = popupDriver(worker, port);
-const { check, failures } = checker();
-const { session, stepCount } = storeOf(worker);
+const { check, finish } = checks();
+const { session, stepCount } = recordingOf(worker);
 
 const app = await context.newPage();
 const cdp = await context.newCDPSession(app);
@@ -348,8 +349,4 @@ check(
 
 await context.close();
 await server.stop(true);
-if (failures.length > 0) {
-  console.log(`\n${String(failures.length)} check(s) failed.`);
-  process.exit(1);
-}
-console.log("\nAll checks of the card on a page that works against it passed.");
+finish();

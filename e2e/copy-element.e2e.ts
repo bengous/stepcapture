@@ -7,9 +7,8 @@ import { readdir, rm, stat } from "node:fs/promises";
 import { homedir } from "node:os";
 import { join } from "node:path";
 
-import { SessionSchema } from "../src/export/session.ts";
-import type { Session } from "../src/export/session.ts";
 import { PAGE as THEME_PAGE } from "../src/theme/palette.ts";
+import { checks, recordingOf } from "./checks.ts";
 import {
   answerExpected,
   expectCardOpen,
@@ -90,14 +89,8 @@ page.on("console", (message) => {
     pageErrors.push(message.text());
   }
 });
-const failures: string[] = [];
-
-function check(name: string, passed: boolean, detail = ""): void {
-  console.log(`${passed ? "ok  " : "FAIL"} ${name}${passed || detail === "" ? "" : `\n${detail}`}`);
-  if (!passed) {
-    failures.push(name);
-  }
-}
+const { check, finish } = checks();
+const { session, stepCount } = recordingOf(worker);
 
 async function poll<T>(attempt: () => Promise<T | null>, times = 50): Promise<T | null> {
   for (let tried = 0; tried < times; tried += 1) {
@@ -278,16 +271,6 @@ async function setSettings(settings: {
     await chrome.storage.local.set({ settings: { ...kept, imageFormat: "png" } });
   }, settings);
 }
-
-async function session(): Promise<Session | null> {
-  return SessionSchema.nullable().parse(
-    await worker.evaluate(
-      async () => (await chrome.storage.local.get("session"))["session"] ?? null,
-    ),
-  );
-}
-
-const stepCount = async (): Promise<number> => (await session())?.steps.length ?? -1;
 
 const cardRoot = join(downloads, ...CARD_FOLDER.split("/"));
 
@@ -688,7 +671,4 @@ try {
   await rm(launched.profile, { recursive: true, force: true });
 }
 
-if (failures.length > 0) {
-  console.error(`\n${String(failures.length)} check(s) failed.`);
-  process.exit(1);
-}
+finish();

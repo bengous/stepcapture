@@ -4,8 +4,9 @@
 // that takes the widget off as soon as it comes back keeps answering, and the widget comes back once it stops, with
 // its tries to go back again. On the kit's form, in Playwright's Chromium with the unpacked extension. Usage: bun
 // e2e/widget-page.e2e.ts (after bun run build).
+import { checks, recordingOf, until } from "./checks.ts";
 import { launch, popupDriver, startApp } from "./kit.ts";
-import { checker, partOf, storeOf, until, widgetShown } from "./widget-kit.ts";
+import { partOf, storeOf, widgetShown } from "./widget-kit.ts";
 
 /** What the page keeps of its own doings, on `globalThis.page`. */
 interface PageState {
@@ -24,8 +25,9 @@ type Global = typeof globalThis & { page: PageState };
 const { server, origin } = startApp();
 const { context, worker, port } = await launch({ headless: true });
 const popup = popupDriver(worker, port);
-const { check, failures } = checker();
-const { session, stepCount, place, chooseSurface } = storeOf(worker);
+const { check, finish } = checks();
+const { session, stepCount } = recordingOf(worker);
+const { place, chooseSurface } = storeOf(worker);
 
 await chooseSurface("widget");
 const app = await context.newPage();
@@ -217,8 +219,4 @@ if (answer !== null) {
   await context.close();
 }
 await server.stop(true);
-if (failures.length > 0) {
-  console.log(`\n${String(failures.length)} check(s) failed.`);
-  process.exit(1);
-}
-console.log("\nAll checks of a page against the widget passed.");
+finish();

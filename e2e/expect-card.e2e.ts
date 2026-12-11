@@ -6,6 +6,7 @@
 import type { CDPSession } from "playwright";
 
 import { DARK } from "../src/theme/palette.ts";
+import { checks, recordingOf, until } from "./checks.ts";
 import {
   answerExpected,
   expectCardOpen,
@@ -17,7 +18,7 @@ import {
   startApp,
 } from "./kit.ts";
 import { colourIn } from "./pixels.ts";
-import { checker, partOf, storeOf, until } from "./widget-kit.ts";
+import { partOf } from "./widget-kit.ts";
 
 const NOTE = "Le message de réussite s'affiche";
 /** The card's surface in the theme's dark scheme, as a screenshot shows it. */
@@ -26,8 +27,8 @@ const CARD_FILL = rgbOf(DARK.surface) as [number, number, number];
 const { server, origin } = startApp();
 const { context, worker, port } = await launch({ headless: true });
 const popup = popupDriver(worker, port);
-const { check, failures } = checker();
-const { session, stepCount } = storeOf(worker);
+const { check, finish } = checks();
+const { session, stepCount } = recordingOf(worker);
 const id = new URL(worker.url()).host;
 
 /** The screenshot stored for step `index`, as a data URL. */
@@ -176,8 +177,4 @@ check(
 
 await context.close();
 await server.stop(true);
-if (failures.length > 0) {
-  console.log(`\n${String(failures.length)} check(s) failed.`);
-  process.exit(1);
-}
-console.log("\nAll checks of the expected result's card passed.");
+finish();

@@ -14,19 +14,13 @@ import { join } from "node:path";
 
 import type { Page } from "playwright";
 
+import { checks } from "./checks.ts";
 import { exportMismatch, launch, popupDriver, readExport, startApp, unzipProblem } from "./kit.ts";
 import type { Launched, PopupDriver } from "./kit.ts";
 
 /** A folder name no export holds otherwise: finding it in one would mean the chosen folder leaked into it. */
 const FOLDER = "dossier-prive-7f3a";
-const failures: string[] = [];
-
-function check(name: string, passed: boolean, detail = ""): void {
-  console.log(`${passed ? "ok  " : "FAIL"} ${name}${passed || detail === "" ? "" : `\n${detail}`}`);
-  if (!passed) {
-    failures.push(name);
-  }
-}
+const { check, finish } = checks();
 
 async function downloads(browser: Launched) {
   for (let attempt = 0; attempt < 100; attempt += 1) {
@@ -218,7 +212,4 @@ try {
   await server.stop(true);
 }
 
-if (failures.length > 0) {
-  console.error(`\n${String(failures.length)} check(s) failed.`);
-  process.exit(1);
-}
+finish();

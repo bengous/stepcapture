@@ -13,7 +13,7 @@ import { join } from "node:path";
 
 import { z } from "zod";
 
-import { SessionSchema } from "../src/export/session.ts";
+import { checks, copiedCard, exported, pointToCopy, recordingOf } from "./checks.ts";
 import { launch, popupDriver, readExport, startApp } from "./kit.ts";
 
 const USER = "agent.dupont-4417";
@@ -27,48 +27,8 @@ const { server, origin } = startApp();
 const { context, worker, port, profile, downloads } = await launch({ headless: true });
 await context.grantPermissions(["clipboard-read", "clipboard-write"], { origin });
 const popup = popupDriver(worker, port);
-const failures: string[] = [];
-
-function check(name: string, passed: boolean, detail = ""): void {
-  console.log(`${passed ? "ok  " : "FAIL"} ${name}${passed || detail === "" ? "" : `\n${detail}`}`);
-  if (!passed) {
-    failures.push(name);
-  }
-}
-
-async function stepCount(): Promise<number> {
-  const stored: unknown = await worker.evaluate(async () => {
-    const { session } = await chrome.storage.local.get("session");
-    return session ?? null;
-  });
-  return SessionSchema.nullable().parse(stored)?.steps.length ?? 0;
-}
-
-/** Waits until no step has arrived for a while: each step waits for its screenshot. */
-async function settled(): Promise<void> {
-  let count = -1;
-  for (let quiet = 0; quiet < 3;) {
-    await Bun.sleep(600);
-    const now = await stepCount();
-    quiet = now === count ? quiet + 1 : 0;
-    count = now;
-  }
-}
-
-async function exported(): Promise<string> {
-  for (let attempt = 0; attempt < 50; attempt += 1) {
-    const [last] = await worker.evaluate(async () =>
-      (await chrome.downloads.search({ orderBy: ["-startTime"], limit: 1 })).map(
-        ({ filename, state }) => ({ filename, state }),
-      ),
-    );
-    if (last !== undefined && last.state === "complete") {
-      return last.filename;
-    }
-    await Bun.sleep(200);
-  }
-  throw new Error("The export download did not complete.");
-}
+const { settled } = recordingOf(worker);
+const { check, finish } = checks();
 
 /** The files of the extracted export in which `grep` finds `text`, by name. */
 function filesHolding(folder: string, text: string): string[] {
@@ -82,20 +42,9 @@ function filesHolding(folder: string, text: string): string[] {
 
 async function cardOfPassword(app: Awaited<ReturnType<typeof context.newPage>>): Promise<string> {
   await app.evaluate(() => navigator.clipboard.writeText(""));
-  await worker.evaluate(async (url) => {
-    const [tab] = await chrome.tabs.query({ url: `${url}/*` });
-    if (tab?.id === undefined) {
-      throw new Error("No test tab.");
-    }
-    await chrome.tabs.sendMessage(tab.id, { type: "copy" }, { frameId: 0 });
-  }, origin);
-  await Bun.sleep(200);
+  await pointToCopy(worker, origin);
   await app.locator("#mat-input-1").click();
-  let card = "";
-  for (let attempt = 0; attempt < 50 && !card.startsWith("## Element:"); attempt += 1) {
-    await Bun.sleep(100);
-    card = await app.evaluate(() => navigator.clipboard.readText()).catch(() => "");
-  }
+  const card = await copiedCard(app);
   // A second click within GESTURE_MS (src/recorder/pointing.ts) would be the rest of the pointing gesture.
   await Bun.sleep(700);
   return card;
@@ -173,9 +122,8 @@ async function record(maskValues: boolean, pinShownFirst = false): Promise<void>
 
   await popup.click("#stop");
   await popup.waitText("#summary", (text) => text.startsWith("Terminé ·"));
-  await popup.click("#export");
+  const zipPath = await exported(worker, popup);
   await popup.waitText("#exported", (text) => text.startsWith("Exporté"));
-  const zipPath = await exported();
   check(
     `${how}: the export lands in the test profile`,
     zipPath.startsWith(`${downloads}/`),
@@ -284,7 +232,4 @@ try {
   await rm(profile, { recursive: true, force: true });
 }
 
-if (failures.length > 0) {
-  console.error(`\n${String(failures.length)} check(s) failed.`);
-  process.exit(1);
-}
+finish();

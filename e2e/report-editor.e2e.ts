@@ -13,9 +13,9 @@ import type { Page } from "playwright";
 import { z } from "zod";
 
 import { SESSION } from "../src/html-report/fixture.ts";
+import { checks } from "./checks.ts";
 import {
   allDecoded,
-  checks,
   exportFile,
   open,
   pickerAsked,

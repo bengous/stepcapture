@@ -5,7 +5,7 @@
 // once stopped, and goes when the recording is cleared or replaced. A storage that refuses every write, the warning's
 // own included, still gets it on the icon.
 // Usage: bun run test:e2e step-lost
-import { SessionSchema } from "../src/export/session.ts";
+import { checks, recordingOf } from "./checks.ts";
 import { launch, popupDriver, startApp } from "./kit.ts";
 import { partText, storeOf } from "./widget-kit.ts";
 
@@ -14,25 +14,11 @@ const REFUSED = "storage refused by the check";
 const { server, origin } = startApp();
 const { context, worker, port } = await launch({ headless: true });
 const popup = popupDriver(worker, port);
+const { stepCount } = recordingOf(worker);
 const { chooseSurface } = storeOf(worker);
-const failures: string[] = [];
+const { check, finish } = checks();
 /** What the popup, the side panel and the widget say of the lost step, after its reason. */
 const MISSED = "Elle manquera à l'export.";
-
-function check(name: string, passed: boolean, detail = ""): void {
-  console.log(`${passed ? "ok  " : "FAIL"} ${name}${passed || detail === "" ? "" : `\n${detail}`}`);
-  if (!passed) {
-    failures.push(name);
-  }
-}
-
-async function stepCount(): Promise<number> {
-  const stored: unknown = await worker.evaluate(async () => {
-    const { session } = await chrome.storage.local.get("session");
-    return session ?? null;
-  });
-  return SessionSchema.nullable().parse(stored)?.steps.length ?? 0;
-}
 
 /** What the toolbar icon of the recorded tab shows. */
 function icon(): Promise<{ badge: string; title: string }> {
@@ -225,7 +211,4 @@ try {
   await server.stop(true);
 }
 
-if (failures.length > 0) {
-  console.error(`\n${String(failures.length)} check(s) failed.`);
-}
-process.exit(failures.length > 0 ? 1 : 0);
+finish();

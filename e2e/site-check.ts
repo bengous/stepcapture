@@ -11,6 +11,7 @@ import { join, resolve } from "node:path";
 
 import { z } from "zod";
 
+import { checks } from "./checks.ts";
 import { record } from "./site.ts";
 
 /** An exported `steps.json` as far as this check reads it. */
@@ -33,14 +34,7 @@ const SHOP = "https://www.saucedemo.com/";
 const asked = process.argv[2];
 const out =
   asked === undefined ? await mkdtemp(join(tmpdir(), "stepcapture-site-")) : resolve(asked);
-const failures: string[] = [];
-
-function check(name: string, passed: boolean, detail = ""): void {
-  console.log(`${passed ? "ok  " : "FAIL"} ${name}${passed || detail === "" ? "" : `\n${detail}`}`);
-  if (!passed) {
-    failures.push(name);
-  }
-}
+const { check, finish } = checks();
 
 try {
   let card = "";
@@ -147,7 +141,4 @@ try {
   }
 }
 
-if (failures.length > 0) {
-  console.error(`\n${String(failures.length)} check(s) failed.`);
-  process.exit(1);
-}
+finish();
