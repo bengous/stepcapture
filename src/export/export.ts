@@ -184,16 +184,18 @@ async function intoChosenFolder(
  * show the last export's outcome.
  */
 export async function exportSession(): Promise<Exported> {
-  const session = await load();
-  if (session === null) {
-    throw new Error("No recording to export.");
-  }
-  const { folder } = await loadSettings();
+  // Said before the recording is read: a long one takes seconds to load, and a popup opened meanwhile would show the
+  // last export's outcome.
   await inTurn(async () => {
     building = true;
     await store(PREPARING);
   });
   try {
+    const session = await load();
+    if (session === null) {
+      throw new Error("No recording to export.");
+    }
+    const { folder } = await loadSettings();
     const file = `${folderName(session)}.zip`;
     const zip = await zipOf(session);
     const chosen = await intoChosenFolder(file, zip);
