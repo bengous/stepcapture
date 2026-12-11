@@ -66,7 +66,9 @@ export async function copyCard(
     reply.image === null ? Promise.reject(new Error(reply.imageError)) : pngOf(reply.image),
   );
   for (const pending of [rendering, text, image]) {
-    pending.catch(() => {});
+    pending.catch(() => {
+      // Read by the clipboard write, and below: a failure reaches the tester as a notice, through `failed` or without image.
+    });
   }
   if (await copied({ "text/plain": text, "image/png": image })) {
     showNotice(COPIED);

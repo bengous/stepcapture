@@ -29,7 +29,9 @@ const PROMPTS: Readonly<Record<Pointing, string>> = {
 };
 
 let pointing: Pointing | null = null;
-let chosen: (pointing: Pointing, element: Element) => void = () => {};
+let chosen: (pointing: Pointing, element: Element) => void = () => {
+  // Set by `startPointing` before anything can be chosen.
+};
 let gesture: { readonly x: number; readonly y: number; readonly endsAt: number } | null = null;
 
 const highlight = document.createElement("div");

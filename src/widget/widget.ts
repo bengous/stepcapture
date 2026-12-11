@@ -100,8 +100,9 @@ const at = (): Point => ({
 
 function keepPlace(next: WidgetPlace): void {
   place = next;
-  // Refused once the widget is no longer chosen: the place it had matters no more.
-  ask({ type: "widget-place", place: next }).catch(() => {});
+  ask({ type: "widget-place", place: next }).catch(() => {
+    // Refused once the widget is no longer chosen: the place it had matters no more.
+  });
 }
 
 const drag = new Drag(host, {

@@ -75,7 +75,10 @@ function emit(kind: ElementStepKind, element: Element, note: string, point: Poin
     // where the field was, for when its frame is gone by the time the screenshot is taken.
     ...(kind === "fill" ? { located: whereIs(mark) } : {}),
     ...(kind === "fill" && top ? { fields: fieldsReport() } : {}),
-  }).catch(() => {});
+  }).catch(() => {
+    // The service worker says on the toolbar icon why a step was not kept (`addHeardStep`). A recorder left in the page
+    // by a reloaded extension has no service worker left to tell.
+  });
 }
 
 /**
@@ -310,7 +313,9 @@ chrome.runtime.onMessage.addListener(
         (status) => {
           copyMasks = status.maskValues;
         },
-        () => {},
+        () => {
+          // Unanswered, the card masks values (`copyMasks ?? true`).
+        },
       );
       startPointing("copy", onChosen);
     } else if (message.type === "card-saved") {
@@ -333,5 +338,7 @@ void ask({ type: "status" }).then(
       showWidget(status.widget);
     }
   },
-  () => {},
+  () => {
+    // Unanswered, the recorder stays idle until the service worker sends its state (`state`), as a recording starts.
+  },
 );

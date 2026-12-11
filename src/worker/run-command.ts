@@ -52,7 +52,9 @@ export async function copyInActiveTab(): Promise<null> {
 export async function runShortcut(command: string, work: ShortcutWork): Promise<void> {
   const tabId = await activeTabId();
   if (command === COPY_COMMAND) {
-    await pointToCopy(tabId).catch(() => {});
+    await pointToCopy(tabId).catch(() => {
+      // Said on the toolbar icon already: a shortcut has no popup to tell.
+    });
   } else if (command === PICK_COMMAND) {
     await warnOnIcon(tabId, null);
     const session = await work.recording();

@@ -178,6 +178,8 @@ export function answerFields(round: string, respond: (report: FieldsReport) => v
   if (globalThis.window === globalThis.top) {
     respond(fieldsReport());
   } else if (reportsForItself()) {
-    ask({ type: "fields", round, report: fieldsReport() }).catch(() => {});
+    ask({ type: "fields", round, report: fieldsReport() }).catch(() => {
+      // Unheard, the capture waits for it a moment, then covers this frame whole when values are masked (`covers.ts`).
+    });
   }
 }

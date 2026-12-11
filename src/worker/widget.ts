@@ -48,12 +48,15 @@ async function push(): Promise<void> {
   const shown = await shownNow();
   const was = widgetTab();
   widgetShownIn(shown?.tabId ?? null);
-  // A tab closed or gone to a page without the recorder has no widget to take off or draw.
   if (was !== null && was !== shown?.tabId) {
-    await tellPage(was, { type: "widget", view: null }, 0).catch(() => {});
+    await tellPage(was, { type: "widget", view: null }, 0).catch(() => {
+      // A tab closed or gone to a page without the recorder has no widget to take off.
+    });
   }
   if (shown !== null) {
-    await tellPage(shown.tabId, { type: "widget", view: shown.view }, 0).catch(() => {});
+    await tellPage(shown.tabId, { type: "widget", view: shown.view }, 0).catch(() => {
+      // A page without the recorder yet: its recorder asks for the widget as it starts (`status`).
+    });
   }
 }
 

@@ -25,7 +25,9 @@ let turn: Promise<unknown> = Promise.resolve();
 /** Runs the reads and writes of followed downloads one after another: download events arrive in bursts. */
 export function inTurn<T>(task: () => Promise<T>): Promise<T> {
   const run = turn.then(task);
-  turn = run.catch(() => {});
+  turn = run.catch(() => {
+    // The caller of `inTurn` reads the failure: the turn only waits for it to end.
+  });
   return run;
 }
 
