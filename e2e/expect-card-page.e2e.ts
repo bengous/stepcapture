@@ -224,6 +224,65 @@ check(
   said,
 );
 
+// Once the card says it lost the keyboard it is closed: what the tester types next is the page's again.
+const pageField = await app.evaluate(() => {
+  const input = document.createElement("input");
+  input.id = "after-lost";
+  document.body.append(input);
+  input.focus();
+  return document.activeElement === input;
+});
+await heardByPage(app);
+await app.keyboard.type("Dubois");
+const heardAfterLost = await heardByPage(app);
+const typedInPage = await app.evaluate(
+  () => document.querySelector<HTMLInputElement>("#after-lost")?.value ?? "",
+);
+check(
+  "and the card is closed: what is typed next is the page's, heard and in its field",
+  pageField && typedInPage === "Dubois" && heardAfterLost.includes("keydown"),
+  `${typedInPage} · ${heardAfterLost.join(", ")}`,
+);
+await app.evaluate(() => {
+  document.querySelector("#after-lost")?.remove();
+});
+
+// A page that blurs the card: the next key takes the keyboard back, the page does not hear it, and its character is
+// the note's.
+await pointAt(".toast");
+await app.evaluate(() => {
+  (document.activeElement as HTMLElement | null)?.blur();
+});
+await heardByPage(app);
+await app.keyboard.type("secret");
+// Raising the card again under a still mouse makes the page see the mouse leave its element: that is all it may hear.
+const heardBlurred = (await heardByPage(app)).filter((type) => !/^(pointer|mouse)/u.test(type));
+const blurred = await answer("");
+check(
+  "a page that blurs the card: the page hears none of the keys and the note is whole",
+  blurred.ok && blurred.note === "secret" && heardBlurred.length === 0,
+  `${blurred.note} · ${heardBlurred.join(", ")}`,
+);
+
+// A key event the page makes on its own element while the card is open is the page's: its listener hears it, and the
+// card stays open with the keyboard.
+await pointAt(".toast");
+const ownKey = await app.evaluate(() => {
+  const toast = document.querySelector<HTMLElement>(".toast");
+  let got = false;
+  toast?.addEventListener("keydown", () => {
+    got = true;
+  });
+  toast?.dispatchEvent(new KeyboardEvent("keydown", { key: "a", bubbles: true, composed: true }));
+  return got;
+});
+const ownKeyNote = await answer("Le message reste");
+check(
+  "a key event the page makes is heard by the page, and the card keeps the keyboard",
+  ownKey && ownKeyNote.ok && ownKeyNote.note === "Le message reste",
+  `${ownKey} · ${ownKeyNote.note}`,
+);
+
 // The page redraws the element while the tester writes: the step is the element as it was pointed at, framed.
 await pointAt(".badge");
 await app.evaluate(() => {
