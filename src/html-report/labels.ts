@@ -143,6 +143,7 @@ export const EDIT = {
   undo: "Annuler",
   redo: "Rétablir",
   splitByPage: "Découper par page",
+  split: "Découper",
   export: "Exporter",
   exportMarkdown: "Markdown",
   exportMarkdownHint: "steps.md dans l'ordre et avec les titres de ce rapport",

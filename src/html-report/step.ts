@@ -36,7 +36,7 @@ export function actionOf(step: Step): string {
 }
 
 /** The result the tester expected, in their words, which titles an `expect` step; `""` for none. */
-function expectedOf(step: Step): string {
+export function expectedOf(step: Step): string {
   return step.kind === "expect" ? step.note.trim() : "";
 }
 

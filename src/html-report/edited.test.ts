@@ -87,7 +87,7 @@ describe("editedMarkdown", () => {
 
   test("numbers the steps in the person's order, under their parts, with what the person added", () => {
     expect(markdown).toContain(
-      '## Part: Shop\n\n## Step 4: expect button "Cart"\n\n- phase: then (guessed)\n- recorded as step 7\n',
+      '## Part: Shop\n\n## Step 4: The cart shows 1\n\n- recorded as: expect button "Cart"\n- phase: then (guessed)\n- recorded as step 7\n',
     );
     expect(markdown).toContain(
       '## Step 6: Add the backpack\n\n- recorded as: click button "Add to cart"\n- phase: then\n- comment (person): Two lines of comment\n',

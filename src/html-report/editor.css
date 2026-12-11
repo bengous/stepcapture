@@ -464,20 +464,29 @@ body:not(.editing) .step.arrival .content {
   opacity: 1;
 }
 
-/* On a narrow screen, the toolbar scrolls away with the page, and its secondary buttons keep their sign alone. */
+.toolbar .short {
+  display: none;
+}
+/* On a narrow screen, a tighter toolbar, whose secondary buttons keep their sign or a short word. */
 @media (max-width: 40rem) {
   .toolbar {
-    position: static;
-    gap: 0.35rem;
-    padding: 0.4rem 1rem;
+    gap: 0.3rem;
+    padding: 0.3rem 0.75rem;
+  }
+  .toolbar .btn,
+  .toolbar .seg button {
+    padding: 0.25rem 0.5rem;
   }
   .toolbar .label {
     display: none;
   }
+  .toolbar .short {
+    display: inline;
+  }
   .toolbar .status:not(:empty) {
     order: 1;
     flex-basis: 100%;
-    font-size: 0.8125rem;
+    font-size: 0.75rem;
   }
 }
 

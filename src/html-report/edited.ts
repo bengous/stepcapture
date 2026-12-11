@@ -5,6 +5,7 @@ import { maskLine, recordedLine, STEP_GUIDE, stepMarkdown } from "../export/repo
 import type { StepFiles } from "../export/report.ts";
 import type { Session, Step } from "../export/session.ts";
 import { titleOf } from "./cover.ts";
+import { expectedOf } from "./step.ts";
 import { phasesOf } from "./story.ts";
 import type { Phase, Story } from "./story.ts";
 
@@ -87,6 +88,9 @@ function addedLines(one: Shaped, at: number): string[] {
   ];
 }
 
+/** What heads a step in the edited `steps.md`: the person's title, else the result the tester expected; `""` for none. */
+const heading = (one: Shaped): string => one.title ?? expectedOf(one.step);
+
 /** `steps.md` as the person shaped it; `files` names each step's images, by its index in `steps.json`. */
 export function editedMarkdown(
   session: Session,
@@ -112,7 +116,7 @@ export function editedMarkdown(
     part = one.part;
     sections.push(
       stepMarkdown(one.step, String(at + 1), files[one.ref] ?? null, {
-        ...(one.title === null ? {} : { title: one.title }),
+        ...(heading(one) === "" ? {} : { title: heading(one) }),
         added: addedLines(one, at),
       }),
     );

@@ -20,17 +20,17 @@ The bar at the top: **Lire** and **Modifier**, **Annuler** and **Rétablir**, **
 - the scenario's name and a summary;
 - each step's title, a comment, and its phase: the page guesses it (an expected result is **Alors**; the page opened first is **Étant donné**, and so is the whole first page when a password is typed there and the scenario goes on elsewhere; the rest is **Quand**), shown dashed until the person chooses one;
 - the order: ↑ and ↓ on a step or a part, Alt+↑ and Alt+↓ from inside it, a step dragged by its handle **⋮⋮**, or a line dragged in the index; a step moved by ↑, ↓ or Alt stays where it was on the screen;
-- a step taken out with **Retirer**, which gives the focus to the **Retirer** of the step that takes its place: it waits under **Retirées** in the index, where **↺** puts it back after the step recorded last before it;
+- a step taken out with **Retirer**, which gives the focus to the number of the step that takes its place: it waits under **Retirées** in the index, where **↺** puts it back after the step recorded last before it;
 - a part's title between two steps (**＋ titre ici**), or one per page visited (**Découper par page**), which replaces the titles there were and says so: **Annuler** gives them back;
 - Ctrl+Z and Ctrl+Maj+Z (or Ctrl+Y) undo and redo outside a field; inside one they are the field's own. What is typed in a field counts at once, so that **Enregistrer** and the page's closing find it, and **Annuler** takes back the letters typed in one field in a row as one change. A title takes 300 characters at most, a comment or the summary 10,000: the field takes no more.
 
-On a narrow screen the bar scrolls away with the page, and **Annuler**, **Rétablir** and **Découper par page** show their sign alone.
+On a narrow screen the bar is tighter: **Annuler** and **Rétablir** show their sign alone, **Découper par page** reads **Découper**.
 
 **Enregistrer** (Ctrl+S) writes the whole page again, with what the person changed, its screenshots, its stylesheets and its script, as a new file that opens, reads and edits again the same way, without the extension. The first time Chrome asks where (its **Save as** window), and the next ones write that same file while the page stays open; **Enregistrer sous…** (Ctrl+Maj+S) asks again. Where the browser has no such window, the file is downloaded, named after the scenario. A report whose screenshots are files beside it (past 64 MiB) saves without them: the saved file is kept in that folder. The page asks before it is closed with changes not saved.
 
 **Exporter** gives, from the page:
 
-- **Markdown**: `steps.md` in the person's order, with the parts (`## Part:`), each step under the person's title when there is one, its phase and comment, and the steps set aside named at the end; the images it names are the export's files, beside it once it is put in the folder the zip was extracted to;
+- **Markdown**: `steps.md` in the person's order, with the parts (`## Part:`), each step under the person's title when there is one, a check under the result the tester expected, its phase and comment, and the steps set aside named at the end; the images it names are the export's files, beside it once it is put in the folder the zip was extracted to;
 - **JSON**: `steps.json` as the person shaped it, still one that `bun run replay` reads ([The edited `steps.json`](steps-format.md#the-edited-stepsjson));
 - **PDF**: the browser's print window, where **Save as PDF** writes the page as it reads, in **Modifier** too: the page prints as read, with no field and no control.
 
@@ -60,7 +60,7 @@ The report lives in `src/html-report/`. A change there changes `dist/`, and so t
 | `story.ts` | what the person changes, kept apart from the recording, and each change as a function that gives a new one; the guessed phases |
 | `edited.ts`, `exports.ts` | the edited `steps.md` and `steps.json`; the list **Exporter** offers |
 | `page-script.js` | the build's step that bundles `editor/` into the page and hashes it |
-| `editor/` | the page's script: reading the page (`page-data.ts`), the controls (`actions.ts`, `drag.ts`), undo and redo (`history.ts`), drawing again (`view.ts`), saving and exporting (`files.ts`, `save.ts`) |
+| `editor/` | the page's script: reading the page (`page-data.ts`), the controls (`actions.ts`, `drag.ts`), undo and redo (`history.ts`), drawing again (`view.ts`, `dom.ts`), saving and exporting (`files.ts`, `save.ts`) |
 | `html.ts` | the engine: `html` templates that escape what they are given |
 
 - **A field.** Read it from the step in `step.ts` (or `automation.ts`), write it with `html` and its words in `labels.ts`. A value given to `html` is escaped: never build markup by joining strings, and never give `trusted` a text from the recording or the person.

@@ -21,8 +21,8 @@ import {
   summarize,
 } from "../story.ts";
 import type { Story, StoryItem } from "../story.ts";
+import { fieldKey } from "./dom.ts";
 import { notice } from "./notice.ts";
-import { fieldKey } from "./view.ts";
 
 /** What the controls act through. */
 export interface Editor {
@@ -63,7 +63,7 @@ function nodeOf(item: StoryItem | undefined): HTMLElement | null {
   return document.querySelector<HTMLElement>(
     item.type === "step"
       ? `main.steps [data-ref="${String(item.ref)}"]`
-      : `main.steps [data-section="${item.id}"]`,
+      : `main.steps [data-section="${CSS.escape(item.id)}"]`,
   );
 }
 
@@ -82,7 +82,10 @@ function move(editor: Editor, index: number, by: -1 | 1): void {
   }
 }
 
-/** Takes the item at `index` out, and gives the focus to the "Retirer" of the one that takes its place. */
+/**
+ * Takes the item at `index` out, and gives the focus to the one that takes its place: its number, or a part's title,
+ * where Entrée removes nothing more.
+ */
 function remove(editor: Editor, index: number): void {
   const { story } = editor;
   const item = story.items[index];
@@ -93,7 +96,7 @@ function remove(editor: Editor, index: number): void {
   notice(item.type === "section" ? EDIT.sectionRemoved : EDIT.stepRemoved);
   const { items } = editor.story;
   nodeOf(items[index] ?? items.at(-1))
-    ?.querySelector<HTMLElement>("[data-action=remove]")
+    ?.querySelector<HTMLElement>(".number, .section-input")
     ?.focus();
 }
 
@@ -106,7 +109,9 @@ function pageTitle(step: Step): string {
 function newSection(editor: Editor, at: number): void {
   const id = nextPartId(editor.story);
   editor.change(CHANGES.section, addSection(editor.story, at, id, EDIT.newSection));
-  const input = document.querySelector<HTMLInputElement>(`[data-section="${id}"] .section-input`);
+  const input = document.querySelector<HTMLInputElement>(
+    `[data-section="${CSS.escape(id)}"] .section-input`,
+  );
   input?.focus();
   input?.select();
 }

@@ -1,15 +1,16 @@
-// Drawing the page again after a change, with the templates the export wrote it with. A step is drawn again only
-// when what it shows changed, and keeps its screenshot's node, whose image is not decoded again; its number is set in
-// place. The rest, the parts' titles, the bands, the index and the head of the page, is small and drawn whole.
+// Drawing the page again after a change, with the templates the export wrote it with. A step or a part's title is
+// drawn again only when what it shows changed, a step keeping its screenshot's node, whose image is not decoded again,
+// and its number set in place; the index and the head of the page, only when they changed. The field being typed in
+// stays in the page throughout (`dom.ts`).
 import { heading, overview, titleOf } from "../cover.ts";
 import { htmlText } from "../html.ts";
-import type { Html } from "../html.ts";
 import { indexNav } from "../index-nav.ts";
 import { EDIT, WORDS } from "../labels.ts";
 import { pieces, setAsideView } from "../pieces.ts";
 import type { StepView } from "../step.ts";
 import { shownSteps } from "../story.ts";
 import type { Story } from "../story.ts";
+import { element, graft, keepingFocus, place, redraw, takeAttributes, typingIn } from "./dom.ts";
 import type { History } from "./history.ts";
 import type { PageData } from "./page-data.ts";
 
@@ -42,72 +43,6 @@ export function pageParts(): PageParts {
     overview: find(".cover .overview"),
     toolbar: find(".toolbar"),
   };
-}
-
-/** The templates' markup, as nodes. */
-function nodes(markup: Html): DocumentFragment {
-  const template = document.createElement("template");
-  template.innerHTML = htmlText(markup);
-  return template.content;
-}
-
-function element(markup: Html): Element {
-  const made = nodes(markup).firstElementChild;
-  if (made === null) {
-    throw new Error("A template made no element.");
-  }
-  return made;
-}
-
-/** What a field or a button is, in its step, its part or the heading: the same after its node is drawn again. */
-export function fieldKey(field: Element | null): string | null {
-  if (!(field instanceof HTMLElement) || field === document.body) {
-    return null;
-  }
-  const owner = field.closest<HTMLElement>("[data-ref], [data-section], .heading");
-  if (owner === null) {
-    return null;
-  }
-  const what = [field.dataset["field"], field.dataset["action"], field.dataset["phase"]].join(":");
-  return `${owner.dataset["ref"] ?? owner.dataset["section"] ?? "heading"}|${what}`;
-}
-
-const isField = (node: Element): node is HTMLInputElement | HTMLTextAreaElement =>
-  node instanceof HTMLInputElement || node instanceof HTMLTextAreaElement;
-
-/**
- * Draws `within` again with `draw`, keeping the focus where it was: the text field being typed in is put back in place
- * of its new copy, with its text, its caret and its undo, and a button is replaced by its new copy. A node that leaves
- * the page, moved or drawn again, loses the focus.
- */
-function keepingFocus(within: HTMLElement, draw: () => void): void {
-  const focused = document.activeElement;
-  const key = within.contains(focused) ? fieldKey(focused) : null;
-  const caret =
-    focused !== null && isField(focused)
-      ? { field: focused, start: focused.selectionStart, end: focused.selectionEnd }
-      : null;
-  draw();
-  if (key === null) {
-    return;
-  }
-  const fresh = [...within.querySelectorAll<HTMLElement>("[data-field], [data-action]")].find(
-    (control) => fieldKey(control) === key,
-  );
-  if (fresh === undefined) {
-    return;
-  }
-  if (caret === null) {
-    fresh.focus();
-    return;
-  }
-  if (fresh !== caret.field) {
-    fresh.replaceWith(caret.field);
-  }
-  if (document.activeElement !== caret.field) {
-    caret.field.focus();
-    caret.field.setSelectionRange(caret.start, caret.end);
-  }
 }
 
 /** Writes in the toolbar what can be undone and whether the page has changes to save. */
@@ -148,54 +83,103 @@ function renumber(node: Element, number: string): void {
   node.querySelector("figure.shot img")?.setAttribute("alt", WORDS.shotOf(number));
 }
 
+/** A node drawn, and what it shows, to tell whether a new drawing changes it. */
+interface Drawn {
+  readonly node: Element;
+  readonly shows: string;
+}
+
 /**
- * Draws the list of steps for a story. Each step's node is kept, by its index in `steps.json`, with what it shows:
- * drawn again only when that changes, its screenshot's node kept, whose image is not decoded again.
+ * The node for what `said` says, `known` drawn before: `known` itself when it shows that already, or when the person
+ * is typing in it, given the new drawing around the field; else the new drawing, which `adopt` may give parts of
+ * `known`.
  */
-function stepsDrawer(
-  { session, shots, story: opened }: PageData,
-  parts: PageParts,
-): (story: Story) => void {
-  const drawn = new Map<number, { node: Element; shows: string }>();
+function nodeFor(
+  known: Drawn | undefined,
+  said: string,
+  make: () => Element,
+  adopt?: (fresh: Element, old: Element) => void,
+): Element {
+  if (known?.shows === said) {
+    return known.node;
+  }
+  const fresh = make();
+  if (known === undefined) {
+    return fresh;
+  }
+  adopt?.(fresh, known.node);
+  const typing = typingIn(known.node);
+  if (typing !== null && graft(known.node, fresh, typing)) {
+    takeAttributes(known.node, fresh);
+    return known.node;
+  }
+  return fresh;
+}
+
+/** Gives a step's new drawing the screenshot of the old one, whose image is then not decoded again. */
+function keepShot(fresh: Element, old: Element): void {
+  const figure = old.querySelector("figure.shot");
+  if (figure !== null) {
+    fresh.querySelector("figure.shot")?.replaceWith(figure);
+  }
+}
+
+/** The steps' views as the page was written, those set aside with them. */
+function openedViews({ session, shots, story }: PageData): Map<number, StepView> {
   const views = new Map<number, StepView>(
-    opened.removed.map((ref) => [ref, setAsideView(ref)] as const),
+    story.removed.map((ref) => [ref, setAsideView(ref)] as const),
   );
-  for (const piece of pieces(session, opened, shots)) {
+  for (const piece of pieces(session, story, shots)) {
     if (piece.kind === "step") {
       views.set(piece.view.ref, piece.view);
     }
   }
+  return views;
+}
+
+/** Draws the list of steps for a story, each step kept by its index in `steps.json`, each part's title by its id. */
+function stepsDrawer(data: PageData, parts: PageParts): (story: Story) => void {
+  const { session, shots } = data;
+  const steps = new Map<number, Drawn>();
+  const sections = new Map<string, Drawn>();
+  const views = openedViews(data);
   for (const node of document.querySelectorAll<HTMLElement>("article.step[data-ref]")) {
     const step = views.get(Number(node.dataset["ref"]));
     if (step !== undefined) {
-      drawn.set(step.ref, { node, shows: shows(step) });
+      steps.set(step.ref, { node, shows: shows(step) });
     }
   }
-  const stepNode = (step: StepView, make: () => Html): Element => {
-    const known = drawn.get(step.ref);
-    if (known?.shows === shows(step)) {
-      return known.node;
-    }
-    const node = element(make());
-    const figure = known?.node.querySelector("figure.shot");
-    if (figure !== undefined && figure !== null) {
-      node.querySelector("figure.shot")?.replaceWith(figure);
-    }
-    drawn.set(step.ref, { node, shows: shows(step) });
-    return node;
-  };
   return (story) => {
     const list = pieces(session, story, shots).map((piece) => {
-      if (piece.kind !== "step") {
-        return element(piece.html);
+      switch (piece.kind) {
+        case "step": {
+          const said = shows(piece.view);
+          const node = nodeFor(
+            steps.get(piece.view.ref),
+            said,
+            () => element(piece.html()),
+            keepShot,
+          );
+          steps.set(piece.view.ref, { node, shows: said });
+          renumber(node, String(piece.view.number));
+          return node;
+        }
+        case "section": {
+          const said = htmlText(piece.html);
+          const node = nodeFor(sections.get(piece.id), said, () => element(piece.html));
+          sections.set(piece.id, { node, shows: said });
+          return node;
+        }
+        default:
+          return element(piece.html);
       }
-      const node = stepNode(piece.view, piece.html);
-      renumber(node, String(piece.view.number));
-      return node;
     });
-    parts.steps.replaceChildren(...list);
+    place(parts.steps, list);
     // Every step is in the page from the start, shown or set aside: a step set aside keeps its node, hidden.
-    parts.setAside.replaceChildren(...story.removed.flatMap((ref) => drawn.get(ref)?.node ?? []));
+    place(
+      parts.setAside,
+      story.removed.flatMap((ref) => steps.get(ref)?.node ?? []),
+    );
   };
 }
 
@@ -203,17 +187,20 @@ function stepsDrawer(
 export function view(data: PageData, parts: PageParts): (story: Story) => void {
   const { session } = data;
   const drawSteps = stepsDrawer(data, parts);
+  let headingDrawn: string | null = null;
+  let indexDrawn: string | null = null;
+  let overviewDrawn: string | null = null;
   return (story) => {
     keepingFocus(parts.steps, () => {
       drawSteps(story);
     });
     keepingFocus(parts.heading, () => {
-      parts.heading.replaceChildren(nodes(heading(session, story)));
+      headingDrawn = redraw(parts.heading, heading(session, story), headingDrawn);
     });
     const shown = shownSteps(story).length;
     parts.counted.textContent = EDIT.counted(shown, story.removed.length);
-    parts.overview.replaceChildren(nodes(overview(session, story)));
-    parts.index.replaceChildren(nodes(indexNav(session, story)));
+    overviewDrawn = redraw(parts.overview, overview(session, story), overviewDrawn);
+    indexDrawn = redraw(parts.index, indexNav(session, story), indexDrawn);
     document.title = `${titleOf(session, story)} — ${WORDS.title}`;
   };
 }

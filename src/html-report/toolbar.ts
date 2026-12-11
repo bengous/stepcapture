@@ -4,8 +4,8 @@ import { html } from "./html.ts";
 import type { Html } from "./html.ts";
 import { EDIT } from "./labels.ts";
 
-/** A button of the editing: its sign, and its words, which a narrow screen leaves out. */
-function editButton(action: string, sign: string, words: string, title: string): Html {
+/** A button of the editing: its sign, and its words, which a narrow screen shortens to `short`, or leaves out. */
+function editButton(action: string, sign: string, words: string, title: string, short = ""): Html {
   return html`<button
     type="button"
     class="btn ghost edit-only"
@@ -13,7 +13,9 @@ function editButton(action: string, sign: string, words: string, title: string):
     title="${title}"
     aria-label="${words}"
   >
-    ${sign}<span class="label"> ${words}</span>
+    ${sign}<span class="label"> ${words}</span>${
+      short === "" ? null : html`<span class="short"> ${short}</span>`
+    }
   </button>`;
 }
 
@@ -44,7 +46,7 @@ export function toolbar(): Html {
     >
     ${editButton("undo", "↶", EDIT.undo, "Ctrl+Z")}
     ${editButton("redo", "↷", EDIT.redo, "Ctrl+Maj+Z")}
-    ${editButton("split", "✂", EDIT.splitByPage, EDIT.splitHint)}
+    ${editButton("split", "✂", EDIT.splitByPage, EDIT.splitHint, EDIT.split)}
     <span class="grow"></span>
     <span class="status" role="status"></span>
     ${exportMenu()}

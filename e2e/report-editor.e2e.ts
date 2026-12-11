@@ -216,6 +216,19 @@ check(
     (await page.evaluate(() => document.activeElement?.closest("article")?.id)) === "step-5",
   await page.evaluate(() => document.activeElement?.outerHTML.slice(0, 120) ?? ""),
 );
+await type(page, "#step-5 .rename", "abc");
+const typedThere = await page.locator("#step-5 .rename").inputValue();
+for (const _ of typedThere) {
+  await page.keyboard.press("Control+Z");
+}
+check(
+  "Ctrl+Z inside a field is the field's own undo, and the step follows it",
+  typedThere === "abc" &&
+    (await page.locator("#step-5 .rename").inputValue()) === "" &&
+    (await page.locator("#step-5 .headline.custom").count()) === 0 &&
+    (await page.evaluate(() => document.activeElement?.matches("#step-5 .rename") === true)),
+  `${typedThere} then ${await page.locator("#step-5 .rename").inputValue()}`,
+);
 check(
   "a step renamed, commented and given a phase shows so, and the index follows",
   (await page.locator("#step-6 .headline.custom").textContent()) === "Ajouter le sac au panier" &&
@@ -233,11 +246,14 @@ check(
     (await page.locator("#step-3 .number").textContent()) === "2" &&
     (await page.locator("nav.index [data-action=restore][data-ref='1']").count()) === 1,
 );
+const focusAfterRemoval = await page.evaluate(
+  () => document.activeElement?.matches("#step-3 .number") === true,
+);
+await page.keyboard.press("Enter");
 check(
-  "a step removed by the keyboard gives the focus to the Retirer of the step that takes its place",
-  await page.evaluate(
-    () => document.activeElement?.matches("#step-3 [data-action=remove]") === true,
-  ),
+  "a step removed by the keyboard gives the focus to the number of the step that takes its place, where Entrée removes nothing",
+  focusAfterRemoval && (await order(page)) === "1 3 4 5 6 7",
+  await order(page),
 );
 await page.click("[data-action=undo]");
 const undone = await order(page);
@@ -261,7 +277,14 @@ check(
 );
 
 await page.click("#step-7 [data-action=up]");
-check("↑ moves a step above the one before it", (await order(page)) === "1 3 4 5 7 6");
+check(
+  "↑ moves a step above the one before it, and its screenshot's text says its new number",
+  (await order(page)) === "1 3 4 5 7 6" &&
+    (await page.locator("#step-7 figure.shot img").getAttribute("alt")) ===
+      `Capture après l'étape ${(await page.locator("#step-7 .number").textContent()) ?? ""}` &&
+    (await page.locator("#step-7 .number").textContent()) === "5",
+  (await page.locator("#step-7 figure.shot img").getAttribute("alt")) ?? "",
+);
 await type(page, "#step-7 .comment-input", "Vu");
 await page.keyboard.press("Alt+ArrowUp");
 await page.keyboard.press("Alt+ArrowDown");
@@ -355,6 +378,23 @@ check("Enregistrer sous asks again", (await pickerAsked(page)) === 2);
 
 const savedFile = join(folder, "saved.html");
 await writeFile(savedFile, (await savedPages(page)).at(-1) ?? "");
+
+// Closing a page with a letter typed and not saved: the browser asks first.
+const leaving = await open(withPicker, savedFile);
+await leaving.page.click("[data-action=edit]");
+await type(leaving.page, ".summary-input", "x");
+const asked = leaving.page.waitForEvent("dialog");
+await leaving.page.close({ runBeforeUnload: true });
+const dialog = await asked;
+check(
+  "closing the page with a letter typed and not saved asks first",
+  dialog.type() === "beforeunload",
+  dialog.type(),
+);
+await dialog.dismiss();
+check("the page stays open when the person stays", !leaving.page.isClosed());
+await leaving.page.close();
+
 const reopened = await open(withPicker, savedFile);
 const again = reopened.page;
 check(
