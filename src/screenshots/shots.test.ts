@@ -20,6 +20,8 @@ interface Page {
   transition: boolean;
   /** Whether a transition starts as the first capture is taken, and runs until the test ends it. */
   startsWithCapture?: boolean;
+  /** Whether the transition running as the first capture starts ends as it is taken. */
+  endsWithCapture?: boolean;
   /** Whether the page leaves unanswered the question of where its fields are, asked as the first capture starts. */
   silentFirst?: boolean;
   /** Each capture taken, by the fake time it was taken at. */
@@ -72,7 +74,10 @@ const fakeChrome = {
     },
     captureVisibleTab: (): Promise<string> => {
       page.taken.push(Date.now());
-      page.transition ||= page.startsWithCapture === true && page.taken.length === 1;
+      if (page.taken.length === 1) {
+        page.transition =
+          page.startsWithCapture === true || (page.transition && page.endsWithCapture !== true);
+      }
       return Promise.resolve(`capture ${String(page.taken.length)}`);
     },
     get: () => Promise.resolve({ ...tab, url: page.url }),
@@ -215,6 +220,17 @@ describe("the capture taken again after a view transition", () => {
     expect(page.taken).toHaveLength(1);
     expect((await fill).png).toBe("capture 1");
     expect(await coverRects(shots, fill)).toEqual([{ left: 10, top: 40, width: 200, height: 24 }]);
+  });
+
+  test("is taken for a capture that started in a transition, though it ended as the capture was taken", async () => {
+    const shots = await freshShots();
+    // The image may show the old view, which the measure taken once it returned, of the document after, does not place.
+    page.transition = true;
+    page.endsWithCapture = true;
+    const fill = shots.capture(tab, [sentFields]);
+    await advance(2000);
+    expect(page.taken).toHaveLength(2);
+    expect((await fill).png).toBe("capture 2");
   });
 
   test("is taken for a capture whose first measure the page did not answer", async () => {
