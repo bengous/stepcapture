@@ -32,7 +32,7 @@ describe("docs-check", () => {
     expect(
       of({
         "docs/a.md":
-          "`src/mask/gone.ts`, `src/card/*.ts`, `REPEAT_CEILING` in `src/mask/fold.ts`, `x` in `none.ts`.",
+          "`src/mask/gone.ts`, `src/card/*.ts`, `REPEAT_CEILING` apart (`src/mask/fold.ts`), `x` in `none.ts`.",
       }),
     ).toEqual([
       "docs/a.md: `src/mask/gone.ts` does not exist",

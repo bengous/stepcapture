@@ -19,9 +19,9 @@ const PLACEHOLDER = /[<>{}]|\b(?:NAME|FOLDER|ID|N|SHA|BRANCH|FILE)\b/u;
 /** Folders empty between two releases: a pattern under them may match nothing. */
 const EMPTY_AT_TIMES = /^release-notes\.d\//u;
 
-/** `name` in `file`, or `name` (`file`): the file says where to find the name. */
+/** `name` in `file`, `name` (`file`), `name` apart (`file`): a file said, a few words on, to hold the name. */
 const NAME_IN_FILE =
-  /`([A-Za-z_$][\w$.]*)`,? (?:in|of|\() ?`([^`\s]+\.(?:ts|css|html|yml|json))`/gu;
+  /`([A-Za-z_$][\w$.]*)`[^`\n]{0,10}?(?:in|of|\() ?`([^`\s]+\.(?:ts|css|html|yml|json))`/gu;
 
 /** An issue or pull request number, a version, a duration. */
 const STALE = [
