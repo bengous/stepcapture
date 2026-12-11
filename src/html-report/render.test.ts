@@ -188,8 +188,15 @@ describe("sessionHtml", () => {
     has(page, '<span class="elapsed" title="depuis le début">+1:12</span>');
     has(page, `<img src="${PNG}" alt="Capture après l&#39;étape 1"`);
     has(page, "Pas de capture : the recorded tab was not the visible one");
-    has(page, "<dt>Cadre</dt><dd>https://frame.test/inner</dd>");
+    has(page, "<dt>Page intégrée</dt><dd>https://frame.test/inner</dd>");
     expect(page.match(/<article /gu)).toHaveLength(4);
+  });
+
+  test("names what each title is: the page's, the step's, a part's", () => {
+    has(page, "<dt>Titre de la page</dt><dd>Dossiers</dd>");
+    has(page, 'aria-label="Titre de l&#39;étape"');
+    has(page, "＋ titre de partie ici");
+    expect(page).not.toMatch(/<dt>(Titre|Cadre)<\/dt>|＋ titre ici/u);
   });
 
   test("says in one quiet line that a recording without the mask keeps the values", () => {
