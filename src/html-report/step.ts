@@ -1,7 +1,8 @@
 // One step of the report: what the tester did and on what, where, the value or the expected result, the screenshot,
 // and, folded, what automating it needs.
 import { pathOf } from "../export/report.ts";
-import type { Step } from "../export/session.ts";
+import type { Highlight, Step } from "../export/session.ts";
+import { frameBox, isFramed, showsRing } from "../screenshots/highlight.ts";
 import { automation } from "./automation.ts";
 import { contextText } from "./context.ts";
 import { html } from "./html.ts";
@@ -14,6 +15,8 @@ export interface ReportShot {
   readonly src: Html;
   /** Whether `src` is the image itself, or its file beside the page. */
   readonly embedded: boolean;
+  /** The frame the page draws over the image, which is the screenshot as taken; `null` for none. */
+  readonly overlay: Highlight | null;
 }
 
 type ElementStep = Extract<Step, { readonly target: object }>;
@@ -120,17 +123,64 @@ function facts(step: Step): Html {
   </dl>`;
 }
 
+/** A length in percent of `whole`, for a style the image's size scales. */
+const percent = (part: number, whole: number): string =>
+  `${String(Math.round((part / whole) * 100_000) / 1000)}%`;
+
+/** The frame, and the ring where the click landed, drawn over the screenshot as taken, as the framed image has them. */
+function overlay(highlight: Highlight | null): Html | null {
+  if (!isFramed(highlight) || highlight.viewport.width <= 0 || highlight.viewport.height <= 0) {
+    return null;
+  }
+  const { width, height } = highlight.viewport;
+  const box = frameBox(highlight.box);
+  const ring =
+    showsRing(highlight) && highlight.point !== null
+      ? html`<span
+          class="ring"
+          style="left: ${percent(highlight.point.x, width)}; top: ${percent(highlight.point.y, height)}"
+        ></span>`
+      : null;
+  return html`<span
+      class="frame${highlight.seen === "covered" ? " covered" : ""}"
+      style="left: ${percent(box.left, width)}; top: ${percent(box.top, height)}; width: ${percent(box.width, width)}; height: ${percent(box.height, height)}"
+    ></span
+    >${ring}`;
+}
+
+/** The line under a screenshot whose element is not framed on it, or framed though another element covers it. */
+function frameNote(highlight: Highlight | null): Html | null {
+  switch (highlight?.seen) {
+    case "gone":
+      return html`<p class="frame-note">${WORDS.frameGone}</p>`;
+    case "unplaced":
+      return html`<p class="frame-note">${WORDS.frameUnplaced}</p>`;
+    case "covered":
+      return html`<p class="frame-note">${WORDS.frameCovered}</p>`;
+    default:
+      return null;
+  }
+}
+
 function screenshot(step: Step, number: string, shot: ReportShot | null): Html {
   if (step.shot === null || shot === null) {
     return html`<p class="no-shot">
       ${WORDS.noShot}${step.shotError === null ? null : html` : ${step.shotError}`}
     </p>`;
   }
+  const drawn = overlay(shot.overlay);
+  const image = html`<img
+    src="${shot.src}"
+    alt="${WORDS.shotOf(number)}"
+    loading="lazy"
+    decoding="async"
+  />`;
   return html`<figure class="shot" id="shot-${number}">
     <a class="zoom" href="#shot-${number}"
-      ><img src="${shot.src}" alt="${WORDS.shotOf(number)}" loading="lazy" decoding="async"
-    /></a>
+      >${drawn === null ? image : html`<span class="framed">${image}${drawn}</span>`}</a
+    >
     <a class="unzoom" href="#step-${number}" aria-label="${WORDS.zoomOut}"></a>
+    ${frameNote(step.highlight)}
     ${shot.embedded ? null : html`<figcaption>${shot.file}</figcaption>`}
   </figure>`;
 }

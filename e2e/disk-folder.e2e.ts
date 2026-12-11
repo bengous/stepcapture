@@ -155,7 +155,9 @@ try {
   const zip = await readExport(zipPath);
   check(
     "that zip holds steps.html, steps.md, steps.json and the images they cite, and passes unzip's test",
-    zip.entries.size === 5 && exportMismatch(zip) === "" && unzipProblem(zipPath) === "",
+    [...zip.entries.keys()].filter((name) => !name.includes("-framed.")).length === 5 &&
+      exportMismatch(zip) === "" &&
+      unzipProblem(zipPath) === "",
     `${exportMismatch(zip)} ${unzipProblem(zipPath)}`,
   );
   check(

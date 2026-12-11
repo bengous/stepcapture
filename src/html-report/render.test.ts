@@ -57,6 +57,7 @@ const SESSION: Session = {
       note: "",
       shot: "shot:a",
       shotError: null,
+      highlight: null,
     },
     {
       kind: "fill",
@@ -68,6 +69,7 @@ const SESSION: Session = {
       note: "",
       shot: null,
       shotError: "the recorded tab was not the visible one",
+      highlight: null,
     },
     {
       kind: "check",
@@ -79,6 +81,7 @@ const SESSION: Session = {
       note: "",
       shot: "shot:c",
       shotError: null,
+      highlight: null,
     },
     {
       kind: "expect",
@@ -90,6 +93,7 @@ const SESSION: Session = {
       note: "Un message confirme l'enregistrement",
       shot: "shot:d",
       shotError: null,
+      highlight: null,
     },
   ],
 };
@@ -244,5 +248,75 @@ describe("elapsed", () => {
     expect(elapsed("2026-12-02T09:00:00Z", "2026-12-02T10:02:03Z")).toBe("+1:02:03");
     expect(elapsed("2026-12-02T09:00:00Z", "")).toBeNull();
     expect(elapsed("2026-12-02T09:00:00Z", "2026-12-02T08:00:00Z")).toBeNull();
+  });
+});
+
+const VIEW = { width: 1000, height: 500 };
+const framedSession = (highlight: Step["highlight"]): Session => {
+  const first = SESSION.steps[1];
+  if (first === undefined) {
+    throw new Error("no step");
+  }
+  return { ...SESSION, steps: [{ ...first, shot: "shot:b", shotError: null, highlight }] };
+};
+const page = (session: Session, overlay: Step["highlight"]): string =>
+  flat(
+    htmlText(
+      sessionHtml({
+        session,
+        shots: [reportShot("step-01.png", PNG, overlay)],
+        json: JSON_TEXT,
+        version: "1.2.3",
+        timeZone: "UTC",
+      }),
+    ),
+  );
+
+describe("the frame over a screenshot", () => {
+  test("draws the frame and the ring over the image as taken, with a switch that hides them", () => {
+    const highlight = {
+      seen: "visible" as const,
+      box: { left: 100, top: 100, width: 200, height: 100 },
+      point: { x: 150, y: 120 },
+      viewport: VIEW,
+    };
+    const shown = page(framedSession(highlight), highlight);
+    has(shown, '<input type="checkbox" id="frames" checked>');
+    has(shown, "Montrer l&#39;élément de chaque étape sur les captures");
+    has(shown, 'class="frame" style="left: 9.5%; top: 19%; width: 21%; height: 22%"');
+    has(shown, 'class="ring" style="left: 15%; top: 24%"');
+  });
+
+  test("dashes a covered element, and says so under the image", () => {
+    const highlight = {
+      seen: "covered" as const,
+      box: { left: 0, top: 0, width: 20, height: 20 },
+      point: null,
+      viewport: VIEW,
+    };
+    const shown = page(framedSession(highlight), highlight);
+    has(shown, 'class="frame covered"');
+    expect(shown).not.toContain('class="ring"');
+    has(shown, "Cadre en pointillé");
+  });
+
+  test("draws nothing over an image already framed, and has no switch then", () => {
+    const highlight = {
+      seen: "visible" as const,
+      box: { left: 0, top: 0, width: 20, height: 20 },
+      point: null,
+      viewport: VIEW,
+    };
+    const shown = page(framedSession(highlight), null);
+    expect(shown).not.toContain('id="frames"');
+    expect(shown).not.toContain('class="frame');
+  });
+
+  test("says why a step has no frame", () => {
+    const gone = { seen: "gone" as const, box: null, point: null, viewport: VIEW };
+    has(
+      page(framedSession(gone), null),
+      "Pas de cadre : l&#39;élément n&#39;était plus à l&#39;écran",
+    );
   });
 });

@@ -115,6 +115,21 @@ function place(top: FieldsReport, others: readonly FieldsReport[]): Placed {
   return { placements, boxes, fitted };
 }
 
+/**
+ * Where `report`, a frame's report not among `measured`'s, sits in the top frame's viewport: in each frame box of
+ * another origin its viewport's size matches, as the fields of a frame are placed.
+ */
+export function placementsOf(
+  measured: Measured,
+  report: FieldsReport,
+): readonly { readonly x: number; readonly y: number }[] {
+  const { top, others } = measured;
+  if (top === null) {
+    return [];
+  }
+  return place(top, [...others, report]).placements.get(report) ?? [];
+}
+
 /** The parts of one moment's capture to cover; `null` when the top frame did not say. */
 function coversAt(measured: Measured, maskValues: boolean): Rect[] | null {
   const { top, others } = measured;

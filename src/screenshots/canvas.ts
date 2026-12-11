@@ -1,6 +1,16 @@
 // A capture redrawn in the service worker: decoded, cut, drawn on and encoded again. A step's JPEG, its covered
 // fields and an element card's image all go through it.
+import type { Highlight } from "../export/session.ts";
+import { PAGE } from "../theme/palette.ts";
 import type { Covers } from "./covers.ts";
+import {
+  FRAME_EDGE_PX,
+  FRAME_LINE_PX,
+  RING_RADIUS_PX,
+  frameBox,
+  isFramed,
+  showsRing,
+} from "./highlight.ts";
 
 export interface Region {
   readonly left: number;
@@ -32,14 +42,15 @@ function base64Of(bytes: Uint8Array): string {
   return btoa(chunks.join(""));
 }
 
-/** A PNG capture redrawn as `plan` says once the capture's size is known. */
+/** A capture, PNG or JPEG, redrawn as `plan` says once the capture's size is known. */
 export async function redrawn<T extends ImageType>(
-  png: string,
+  image: string,
   plan: (size: { readonly width: number; readonly height: number }) => Redraw<T>,
 ): Promise<`data:${T};base64,${string}`> {
-  const bitmap = await createImageBitmap(new Blob([bytesOf(png)], { type: "image/png" }));
+  const type = image.startsWith("data:image/jpeg") ? "image/jpeg" : "image/png";
+  const bitmap = await createImageBitmap(new Blob([bytesOf(image)], { type }));
   const {
-    type,
+    type: encoded,
     quality,
     draw,
     region = { left: 0, top: 0, width: bitmap.width, height: bitmap.height },
@@ -62,8 +73,10 @@ export async function redrawn<T extends ImageType>(
   );
   bitmap.close();
   draw?.(context);
-  const blob = await canvas.convertToBlob(quality === undefined ? { type } : { type, quality });
-  return `data:${type};base64,${base64Of(new Uint8Array(await blob.arrayBuffer()))}`;
+  const blob = await canvas.convertToBlob(
+    quality === undefined ? { type: encoded } : { type: encoded, quality },
+  );
+  return `data:${encoded};base64,${base64Of(new Uint8Array(await blob.arrayBuffer()))}`;
 }
 
 const COVER_FILL = "#dee2e6";
@@ -102,6 +115,53 @@ export function coverDrawing(
         context.textBaseline = "middle";
         context.fillText(COVER_DOTS_TEXT, left + width / 2, top + height / 2, width - 4);
       }
+    }
+  };
+}
+
+/**
+ * Draws the frame around the step's element, dashed when another element covers it, and the ring where the click
+ * landed on a large element (`highlight.ts`). `scale` turns the top frame's CSS pixels into the capture's.
+ */
+export function highlightDrawing(
+  highlight: Highlight,
+  scale: number,
+): (context: OffscreenCanvasRenderingContext2D) => void {
+  return (context) => {
+    if (!isFramed(highlight)) {
+      return;
+    }
+    const box = frameBox(highlight.box);
+    const rect = [
+      box.left * scale,
+      box.top * scale,
+      box.width * scale,
+      box.height * scale,
+    ] as const;
+    context.lineJoin = "round";
+    context.setLineDash(highlight.seen === "covered" ? [8 * scale, 5 * scale] : []);
+    context.strokeStyle = PAGE.highlightEdge;
+    context.lineWidth = (FRAME_LINE_PX + 2 * FRAME_EDGE_PX) * scale;
+    context.strokeRect(...rect);
+    context.strokeStyle = PAGE.highlight;
+    context.lineWidth = FRAME_LINE_PX * scale;
+    context.strokeRect(...rect);
+    context.setLineDash([]);
+    if (showsRing(highlight) && highlight.point !== null) {
+      context.beginPath();
+      context.arc(
+        highlight.point.x * scale,
+        highlight.point.y * scale,
+        RING_RADIUS_PX * scale,
+        0,
+        2 * Math.PI,
+      );
+      context.strokeStyle = PAGE.highlightEdge;
+      context.lineWidth = (FRAME_LINE_PX + 2 * FRAME_EDGE_PX) * scale;
+      context.stroke();
+      context.strokeStyle = PAGE.highlight;
+      context.lineWidth = FRAME_LINE_PX * scale;
+      context.stroke();
     }
   };
 }

@@ -21,6 +21,7 @@ const SESSION: Session = {
       note: "",
       shot: "shot:a",
       shotError: null,
+      highlight: null,
     },
     {
       kind: "fill",
@@ -49,6 +50,7 @@ const SESSION: Session = {
       note: "",
       shot: null,
       shotError: "the recorded tab was not the visible one",
+      highlight: null,
     },
     {
       kind: "expect",
@@ -98,6 +100,7 @@ const SESSION: Session = {
       note: "Un message confirme la création",
       shot: "shot:c",
       shotError: null,
+      highlight: null,
     },
   ],
 };
@@ -111,7 +114,7 @@ describe("folderName", () => {
 
 describe("sessionMarkdown", () => {
   const files = SESSION.steps.map((step, index) =>
-    step.shot === null ? null : shotFile(index, "png"),
+    step.shot === null ? null : { shot: shotFile(index, "png"), framed: null },
   );
   const markdown = sessionMarkdown(SESSION, files);
 
@@ -123,8 +126,60 @@ describe("sessionMarkdown", () => {
   });
 
   test("names each image as the export writes it", () => {
-    expect(sessionMarkdown(SESSION, ["step-01.jpg", null, "step-03.jpg"])).toContain(
-      "- screenshot: ![step 1](step-01.jpg)",
+    expect(
+      sessionMarkdown(SESSION, [
+        { shot: "step-01.jpg", framed: null },
+        null,
+        { shot: "step-03.jpg", framed: null },
+      ]),
+    ).toContain("- screenshot: ![step 1](step-01.jpg)");
+  });
+
+  test("points at the framed image and says where the element is on it", () => {
+    const first = SESSION.steps[0];
+    if (first === undefined) {
+      throw new Error("no step");
+    }
+    const framed = {
+      ...SESSION,
+      steps: [
+        {
+          ...first,
+          highlight: {
+            seen: "covered" as const,
+            box: { left: 10.4, top: 20, width: 100, height: 30.6 },
+            point: { x: 40, y: 35 },
+            viewport: { width: 1280, height: 720 },
+          },
+        },
+      ],
+    };
+    const both = sessionMarkdown(framed, [{ shot: "step-01.png", framed: "step-01-framed.png" }]);
+    expect(both).toContain(
+      "- screenshot, the element framed: ![step 1](step-01-framed.png) (as taken: step-01.png)",
+    );
+    expect(both).toContain(
+      "- element on the screenshot: 100 × 31 at (10, 20) of a 1280 × 720 view, clicked at (40, 35), covered by another element",
+    );
+    expect(
+      sessionMarkdown(framed, [{ shot: "step-01-framed.png", framed: "step-01-framed.png" }]),
+    ).toContain("- screenshot, the element framed: ![step 1](step-01-framed.png)\n");
+    const gone = {
+      ...framed,
+      steps: [
+        {
+          ...first,
+          highlight: {
+            seen: "gone" as const,
+            box: null,
+            point: null,
+            viewport: { width: 1280, height: 720 },
+          },
+        },
+      ],
+    };
+    expect(sessionMarkdown(gone, [{ shot: "step-01.png", framed: null }])).toContain(
+      "- element on the screenshot: not shown (removed, hidden or out of view when it was taken)",
     );
   });
 

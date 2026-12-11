@@ -121,6 +121,10 @@ function lineOf(output: string, mark: string, index: number): string {
   return output.split("\n").find((line) => line.startsWith(`${mark} ${String(index + 1)} `)) ?? "";
 }
 
+const ExportedHighlights = z.object({
+  steps: z.array(z.object({ highlight: z.object({ seen: z.string() }).nullable() })),
+});
+
 async function replayExport(
   file: string,
   base: string,
@@ -443,11 +447,22 @@ try {
     "The user's Downloads folder changed during the run: Chromium staged a download there, or a download of theirs landed meanwhile.",
   );
   const zip = await readExport(zipPath);
-  const shots = [...zip.entries.keys()].filter((name) => name.endsWith(".png"));
+  const shots = [...zip.entries.keys()].filter(
+    (name) => name.endsWith(".png") && !name.endsWith("-framed.png"),
+  );
+  const framed = [...zip.entries.keys()].filter((name) => name.endsWith("-framed.png"));
+  // The steps exported whose element was on the screenshot as it was taken: a step acted on just before the page
+  // changed is not.
+  const onShot = ExportedHighlights.parse(JSON.parse(zip.json)).steps.filter(({ highlight }) =>
+    ["visible", "covered"].includes(highlight?.seen ?? ""),
+  ).length;
   check(
-    "the zip holds steps.html, steps.md, steps.json and one image per step at its root",
-    zip.entries.size === total + 4 && shots.length === total + 1,
-    [...zip.entries.keys()].join("\n"),
+    "the zip holds steps.html, steps.md, steps.json and one image per step at its root, and a framed copy of each step whose element shows",
+    zip.entries.size === total + 4 + framed.length &&
+      shots.length === total + 1 &&
+      onShot > 0 &&
+      framed.length === onShot,
+    `${String(onShot)} on their screenshot\n${[...zip.entries.keys()].join("\n")}`,
   );
   check(
     "the zip's images are exactly those steps.md cites and steps.json names",

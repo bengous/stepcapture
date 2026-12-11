@@ -37,7 +37,10 @@ The export is one file, `Downloads/stepcapture/<date>_<scenario>.zip`, or `<date
 - `steps.html`: the scenario for a person, to open with a double click in any browser: each step with what was done, on what, the expected result, its screenshot, and, folded, what automating it needs ([The report](docs/report.md));
 - `steps.md`: the scenario for an agent, one section per step;
 - `steps.json`: the same data, structured ([What a step holds](docs/steps-format.md));
-- `step-NN.png` or `step-NN.jpg`: the screenshot after step NN.
+- `step-NN.png` or `step-NN.jpg`: the screenshot after step NN;
+- `step-NN-framed.png` or `.jpg`: the same screenshot with the step's element framed in yellow, and, on a large element such as a canvas, a ring where the click landed. A step whose element was no longer on screen when the screenshot was taken has none: the page had changed, the element was removed or scrolled away.
+
+The frame says where the step happened, whatever its kind; the step's verb says what was done. It is drawn where the element stood when the screenshot was taken, after any scroll the action set off, dashed when another element covered it (a dialog the click opened). `steps.html` shows each screenshot as taken with the frame drawn over it, and a switch at the top hides the frames.
 
 The popup says where the browser wrote the zip, or why it did not, and when the chosen folder could not be written, why and that the zip went under Downloads instead; the recording is kept either way, and **Valider et exporter** tries again. Hand the zip, or the folder extracted from it, to the agent writing the test, with the project's conventions (page classes, glue, XPath style). More: [The export](docs/recording.md#the-export).
 
@@ -53,6 +56,7 @@ The gear in the popup, or **Options** on the extension's page, opens the setting
 - **Dossier sous Téléchargements**: the sub-folder of Downloads where zips land when no folder on disk is chosen, or when it cannot be written, and where an element's card files always land; `stepcapture` by default. A path that leaves Downloads or a name the browser or Windows would refuse is refused, and the page says why.
 - **Masquer les valeurs saisies par défaut**: off by default. Ticks the popup's mask box in advance, and masks an element card copied with no recording.
 - **Captures d'écran**: PNG (default) or JPEG (quality 90).
+- **Garder aussi chaque capture sans cadre**: on by default, the export holds each screenshot as taken and its framed copy. Off, it holds only the framed image, named `step-NN.png`, which `steps.html` shows. It applies at the next export, to the recording already made too.
 - **Raccourcis**: the keys the browser assigned, read only.
 
 Details, and what happens to settings the version cannot read: [Settings](docs/recording.md#settings).

@@ -41,3 +41,15 @@ The step's `context`: the structures it sits in, outermost first, each with its 
 
 - The largest ancestor of the element whose cleaned HTML fits 2000 characters, without scripts, styles, handlers or SVG drawing, what repeats a masked value masked ([masking](masking.md)), the element marked `data-stepcapture-target`.
 - Neither the opening tag nor that HTML keeps the attributes other extensions write on the tester's browser: Dashlane, LastPass, 1Password, Grammarly, LanguageTool, Microsoft Editor.
+
+## Screenshot and frame
+
+- `shot`: the name of the step's screenshot file in the export, `null` when it has none, `shotError` then saying why.
+- `framedShot`: the file with the step's element framed on it, `step-NN-framed.png` beside the screenshot as taken; the same name as `shot` when the settings keep only the framed image (**Garder aussi chaque capture sans cadre** off); `null` when no frame is drawn.
+- `highlight`: where the step's element was as the screenshot was taken, `null` for a step on no element (`navigate`) or without a screenshot. Its `box` (`left`, `top`, `width`, `height`) and the click's `point` (`x`, `y`, `null` for a step that is not a pointer click) are in CSS pixels of the tab's `viewport` (`width`, `height`), which the screenshot shows whole: multiply by the image's width over `viewport.width` to land in its pixels. `seen` says what the frame shows:
+  - `visible`: the element is on the screenshot.
+  - `covered`: it is in view but another element is drawn over most of it (a dialog the click opened); the frame is dashed.
+  - `gone`: it was not on screen as the screenshot was taken (removed, hidden, scrolled out of view, or the page had changed); `box` and `point` are `null` and no frame is drawn.
+  - `unplaced`: it is inside a frame of another origin whose place in the tab could not be told (no frame box of its size, or several); no frame is drawn.
+
+The element is measured as the screenshot is taken, not at the click: an action that scrolls the page or moves the element is framed where the screenshot shows it. The click's point is kept as a position inside the element and placed again on it. A checkbox or a radio button is framed with its label when the label is beside it. The frame is drawn a few pixels outside the element, so that it hides none of it; the ring where the click landed only on an element at least `RING_MIN_SIDE_PX` (80) CSS pixels wide and tall (`src/screenshots/highlight.ts`), where the frame alone would not say where the click was. `steps.md` writes it as `- element on the screenshot: 109 × 39 at (300, 310) of a 1280 × 800 view, clicked at (340, 330)`, and cites the framed image: `- screenshot, the element framed: ![step 2](step-02-framed.png) (as taken: step-02.png)`.

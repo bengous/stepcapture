@@ -19,6 +19,7 @@ const form = find("#settings-form", HTMLFormElement);
 const folderInput = find("#folder", HTMLInputElement);
 const folderError = find("#folder-error", HTMLParagraphElement);
 const maskInput = find("#mask", HTMLInputElement);
+const cleanShotsInput = find("#clean-shots", HTMLInputElement);
 const loadError = find("#load-error", HTMLParagraphElement);
 const saved = find("#saved", HTMLParagraphElement);
 const retry = find("#retry", HTMLButtonElement);
@@ -49,6 +50,7 @@ function show(settings: Settings): void {
   folderInput.value = settings.folder;
   maskInput.checked = settings.maskByDefault;
   formatInput(settings.imageFormat).checked = true;
+  cleanShotsInput.checked = settings.cleanShots;
 }
 
 function showFolderProblem(reason: string): void {
@@ -77,7 +79,12 @@ async function save(): Promise<void> {
   try {
     stored = await ask({
       type: "saveSettings",
-      settings: { folder, maskByDefault: maskInput.checked, imageFormat: chosenFormat() },
+      settings: {
+        folder,
+        maskByDefault: maskInput.checked,
+        imageFormat: chosenFormat(),
+        cleanShots: cleanShotsInput.checked,
+      },
     });
     loadError.textContent = "";
     loadError.title = "";

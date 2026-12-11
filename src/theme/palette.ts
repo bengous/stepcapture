@@ -134,6 +134,12 @@ export const PAGE = {
   /** The element outlined on an element card's image, and the thin line around that outline. */
   cardOutline: "#ffd42a",
   cardOutlineEdge: "#23252b",
+  /**
+   * The frame around a step's element on its screenshot, whatever the step's kind, and the line on each side of it;
+   * the ring where a click landed on a large element. Drawn in the framed image and by the report over the clean one.
+   */
+  highlight: "#ffd42a",
+  highlightEdge: "#23252b",
   /** The toolbar icon's badge when a shortcut did nothing. */
   badge: "#ffd42a",
   badgeText: "#23252b",

@@ -118,7 +118,32 @@ const ShotSchema = z.union([
   z.object({ shot: z.null(), shotError: z.string() }),
 ]);
 
-const StepSchema = StepDraftSchema.and(ShotSchema).and(z.object({ at: z.string() }));
+const PointSchema = z.object({ x: z.number(), y: z.number() });
+
+/**
+ * Where the step's element is on its screenshot, measured as it was taken (`src/screenshots/highlight.ts`): `box` in
+ * CSS pixels of the top frame's `viewport`, `point` where the click landed, placed again on that box. `seen` says
+ * whether it is `visible` there, `covered` by another element, `gone` (removed, hidden or out of view), or
+ * `unplaced` (in a frame whose place in the tab is unknown). `box` is `null` when it is gone or unplaced.
+ */
+export const HighlightSchema = z.object({
+  seen: z.enum(["visible", "covered", "gone", "unplaced"]),
+  box: z
+    .object({
+      left: z.number(),
+      top: z.number(),
+      width: z.number().nonnegative(),
+      height: z.number().nonnegative(),
+    })
+    .nullable(),
+  point: PointSchema.nullable(),
+  viewport: z.object({ width: z.number().nonnegative(), height: z.number().nonnegative() }),
+});
+
+// A recording stored before steps had `highlight` reads with none.
+const StepSchema = StepDraftSchema.and(ShotSchema).and(
+  z.object({ at: z.string(), highlight: HighlightSchema.nullable().default(null) }),
+);
 
 export const SessionSchema = z
   .object({
@@ -144,3 +169,4 @@ export type StepDraft = NavigationDraft | ElementDraft;
 export type Shot = Immutable<z.infer<typeof ShotSchema>>;
 export type Step = Immutable<z.infer<typeof StepSchema>>;
 export type Session = Immutable<z.infer<typeof SessionSchema>>;
+export type Highlight = Immutable<z.infer<typeof HighlightSchema>>;

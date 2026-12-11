@@ -2,7 +2,7 @@
 // steps, one section per step, and the data of `steps.json` inside the page. Everything it shows comes from the
 // recording as `steps.json` exports it, after masking; it loads nothing from the network, which its own
 // Content-Security-Policy forbids too.
-import type { Session, Step } from "../export/session.ts";
+import type { Highlight, Session, Step } from "../export/session.ts";
 import { fontDataUrls } from "../theme/font-data.js" with { type: "macro" };
 import { themeSheet } from "../theme/sheet.ts";
 import { html, imageDataUrl, scriptJson, trusted } from "./html.ts";
@@ -37,11 +37,18 @@ export interface ReportInput {
   readonly timeZone?: string;
 }
 
-/** A screenshot in the page: its data URL, or, when `dataUrl` is `null`, its file beside the page. */
-export function reportShot(file: string, dataUrl: string | null): ReportShot {
+/**
+ * A screenshot in the page: its data URL, or, when `dataUrl` is `null`, its file beside the page; `overlay`, the
+ * frame the page draws over it, when it is the screenshot as taken.
+ */
+export function reportShot(
+  file: string,
+  dataUrl: string | null,
+  overlay: Highlight | null = null,
+): ReportShot {
   return dataUrl === null
-    ? { file, src: html`${file}`, embedded: false }
-    : { file, src: imageDataUrl(dataUrl), embedded: true };
+    ? { file, src: html`${file}`, embedded: false, overlay }
+    : { file, src: imageDataUrl(dataUrl), embedded: true, overlay };
 }
 
 /**
@@ -92,7 +99,20 @@ function key(session: Session): Html {
   </ul>`;
 }
 
-function header(session: Session, linked: boolean, timeZone: string | undefined): Html {
+/** The switch that shows or hides the frames drawn over the screenshots, with no script: `report.css` reads it. */
+function framesSwitch(): Html {
+  return html`<label class="frames-switch"
+    ><input type="checkbox" id="frames" checked /><span class="knob"></span
+    >${WORDS.showFrames}</label
+  >`;
+}
+
+function header(
+  session: Session,
+  linked: boolean,
+  timeZone: string | undefined,
+  framed: boolean,
+): Html {
   return html`<header class="cover">
     <h1>${session.name === "" ? WORDS.unnamed : session.name}</h1>
     <p class="when">${dates(session, timeZone)} ${WORDS.steps(session.steps.length)}.</p>
@@ -101,7 +121,7 @@ function header(session: Session, linked: boolean, timeZone: string | undefined)
         ? html`<p class="mask"><strong>${WORDS.masked}.</strong> ${WORDS.maskedLong}</p>`
         : html`<p class="clear">${WORDS.clear}</p>`
     }
-    ${linked ? html`<p class="linked">${WORDS.linked}</p>` : null}
+    ${linked ? html`<p class="linked">${WORDS.linked}</p>` : null} ${framed ? framesSwitch() : null}
     <ol class="strip" aria-hidden="true">
       ${session.steps.map(
         (step, at) =>
@@ -139,6 +159,7 @@ function indexOf(session: Session): Html {
 /** The whole page. */
 export function sessionHtml({ session, shots, json, version, timeZone }: ReportInput): Html {
   const linked = shots.some((shot) => shot !== null && !shot.embedded);
+  const framed = shots.some((shot) => shot?.overlay !== null && shot?.overlay !== undefined);
   const title = session.name === "" ? WORDS.unnamed : session.name;
   return html`<!doctype html>
     <html lang="fr">
@@ -157,7 +178,7 @@ export function sessionHtml({ session, shots, json, version, timeZone }: ReportI
         </style>
       </head>
       <body>
-        ${header(session, linked, timeZone)}
+        ${header(session, linked, timeZone, framed)}
         <div class="layout">
           ${indexOf(session)}
           <main class="steps">

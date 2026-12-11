@@ -8,6 +8,11 @@ export interface Settings {
   /** The initial state of the popup's mask checkbox. */
   readonly maskByDefault: boolean;
   readonly imageFormat: ImageFormat;
+  /**
+   * Whether the export keeps each screenshot as taken beside the one with the step's element framed; without, only
+   * the framed one.
+   */
+  readonly cleanShots: boolean;
 }
 
 /** What `getSettings` answers: the settings, or why the stored ones do not read. */
@@ -19,4 +24,5 @@ export const DEFAULT_SETTINGS: Settings = {
   folder: "stepcapture",
   maskByDefault: false,
   imageFormat: "png",
+  cleanShots: true,
 };
