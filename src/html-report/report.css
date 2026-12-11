@@ -430,17 +430,17 @@ q {
   overflow: visible;
   pointer-events: none;
 }
-.marks .mark line,
-.marks .mark rect {
+.marks .mark-shape line,
+.marks .mark-shape rect {
   fill: none;
   stroke: var(--highlight);
   stroke-linecap: round;
   stroke-linejoin: round;
 }
-.marks .mark :is(line, rect):first-child {
+.marks .mark-shape :is(line, rect):first-child {
   stroke: var(--highlight-edge);
 }
-.marks .mark polygon {
+.marks .mark-shape polygon {
   fill: var(--highlight);
   stroke: var(--highlight-edge);
   stroke-linejoin: round;

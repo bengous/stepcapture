@@ -28,7 +28,7 @@ describe("marksLayer", () => {
   test("draws the areas hidden on any step with the same image, under the step's own marks", () => {
     expect(layer).toContain('<rect class="mark-area" x="0" y="700" width="640" height="100"');
     expect(layer).not.toContain('y="0" width="1280" height="40"');
-    expect(layer.indexOf("mark-area")).toBeLessThan(layer.indexOf('class="mark"'));
+    expect(layer.indexOf("mark-area")).toBeLessThan(layer.indexOf('class="mark-shape"'));
   });
 
   test("writes a text as text, never as markup", () => {

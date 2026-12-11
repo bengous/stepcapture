@@ -170,12 +170,12 @@ const arrow = page.locator(`${step(0)} svg.marks line`).last();
 const ends = await Promise.all(["x1", "y1", "x2", "y2"].map((name) => arrow.getAttribute(name)));
 check(
   "a drag draws an arrow, placed in the screenshot's own pixels",
-  (await drawn(page, 0)) === "mark" &&
+  (await drawn(page, 0)) === "mark-shape" &&
     [320, 200, 640, 400].every((value, at) => Math.abs(Number(ends[at]) - value) <= 3),
   ends.join(" "),
 );
 await drag(page, 0, [0.6, 0.6], [0.601, 0.601]);
-check("a drag too short to be meant draws nothing", (await drawn(page, 0)) === "mark");
+check("a drag too short to be meant draws nothing", (await drawn(page, 0)) === "mark-shape");
 
 await page.click(`${step(0)} [data-tool=box]`);
 check(
@@ -188,7 +188,7 @@ await page.click(`${step(0)} [data-tool=label]`);
 await drag(page, 0, [0.4, 0.2], [0.4, 0.2]);
 check(
   "a click with the text tool writes a text there, its field ready to type in",
-  (await drawn(page, 0)) === "mark mark mark-label" &&
+  (await drawn(page, 0)) === "mark-shape mark-shape mark-label" &&
     (await page.evaluate(() => document.activeElement?.getAttribute("data-field"))) === "label",
 );
 await page.keyboard.type("Prix");
@@ -210,13 +210,14 @@ await page.keyboard.press("Control+Z");
 check("Ctrl+Z takes the text typed back", (await texts(page, 0)) === "Texte");
 await page.keyboard.press("Control+Z");
 await page.keyboard.press("Control+Z");
-check("then the text, then the frame", (await drawn(page, 0)) === "mark");
+check("then the text, then the frame", (await drawn(page, 0)) === "mark-shape");
 await page.keyboard.press("Control+Shift+Z");
 await page.keyboard.press("Control+Shift+Z");
 await page.keyboard.press("Control+Shift+Z");
 check(
   "Ctrl+Maj+Z gives them back",
-  (await drawn(page, 0)) === "mark mark mark-label" && (await texts(page, 0)) === "Prix",
+  (await drawn(page, 0)) === "mark-shape mark-shape mark-label" &&
+    (await texts(page, 0)) === "Prix",
 );
 
 // The keyboard: the list under the screenshot.
@@ -226,7 +227,7 @@ await page.locator(`${step(0)} .mark-list li:nth-child(2) [data-action=unmark]`)
 await page.keyboard.press("Enter");
 check(
   "a mark is taken away with its ✕, from the keyboard",
-  (await drawn(page, 0)) === "mark mark-label" &&
+  (await drawn(page, 0)) === "mark-shape mark-label" &&
     (await page.locator(`${step(0)} .mark-list li`).count()) === 2,
 );
 
@@ -285,7 +286,7 @@ const reopened = await open(context, savedFile);
 const again = reopened.page;
 check(
   "the saved file opens with the marks, and the hidden area in the screenshots themselves",
-  (await drawn(again, 0)) === "mark mark-label" &&
+  (await drawn(again, 0)) === "mark-shape mark-label" &&
     (await texts(again, 0)) === "Prix TTC" &&
     (await again.locator(`${step(2)} svg.marks`).count()) === 0 &&
     (await again.locator(`${step(4)}`).getAttribute("data-phase")) === "then",
@@ -334,8 +335,8 @@ await writeFile(savedTwiceFile, savedTwice);
 const third = await open(context, savedTwiceFile);
 check(
   "the saved file is marked and saved again, keeping what it had",
-  (await drawn(third.page, 0)) === "mark mark-label" &&
-    (await drawn(third.page, 1)) === "mark" &&
+  (await drawn(third.page, 0)) === "mark-shape mark-label" &&
+    (await drawn(third.page, 1)) === "mark-shape" &&
     sourcesOf(savedTwice)[2] === burned &&
     sourcesOf(savedTwice)[3] === burned,
 );

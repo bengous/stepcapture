@@ -36,7 +36,7 @@ function head(mark: Extract<Mark, { kind: "arrow" }>, width: number): string {
 }
 
 function arrowShape(mark: Extract<Mark, { kind: "arrow" }>, width: number): Html {
-  return html`<g class="mark">
+  return html`<g class="mark-shape">
     ${edged(
       (stroke) =>
         html`<line
@@ -53,7 +53,7 @@ function arrowShape(mark: Extract<Mark, { kind: "arrow" }>, width: number): Html
 }
 
 function boxShape(mark: Extract<Mark, { kind: "box" }>, width: number): Html {
-  return html`<g class="mark">
+  return html`<g class="mark-shape">
     ${edged(
       (stroke) =>
         html`<rect
