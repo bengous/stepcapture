@@ -9,23 +9,25 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 
 import { chromium } from "playwright";
-import type { BrowserContext, Page } from "playwright";
+import type { Page } from "playwright";
 import { z } from "zod";
 
-import { framedFile, shotFile } from "../src/export/report.ts";
 import { SESSION } from "../src/html-report/fixture.ts";
-import { encodeHtml } from "../src/html-report/html.ts";
-import { sessionHtml } from "../src/html-report/render.ts";
-import { reportShot } from "../src/html-report/shot.ts";
+import {
+  allDecoded,
+  checks,
+  exportFile,
+  open,
+  pickerAsked,
+  pickerStandIn,
+  savedCount,
+  savedPages,
+  shown,
+  type,
+  writeReport,
+} from "./report-page.ts";
 
-const failures: string[] = [];
-
-function check(name: string, passed: boolean, detail = ""): void {
-  console.log(`${passed ? "ok  " : "FAIL"} ${name}${passed || detail === "" ? "" : `\n${detail}`}`);
-  if (!passed) {
-    failures.push(name);
-  }
-}
+const { check, finish } = checks();
 
 /** The step whose screenshot is the one as taken, with its element framed by the page. */
 const FRAMED = 5;
@@ -53,63 +55,20 @@ async function screenshots(): Promise<string[]> {
   return shots;
 }
 
-const data = await screenshots();
 const steps = SESSION.steps.map((step, at) =>
   at === FRAMED ? { ...step, highlight: HIGHLIGHT } : step,
 );
-const session = { ...SESSION, name: "Acheter un sac", steps };
-const json = JSON.stringify({
-  ...session,
-  steps: steps.map((step, at) => ({
-    ...step,
-    shot: shotFile(at, "png"),
-    framedShot: at === FRAMED ? framedFile(at, "png") : null,
-  })),
-});
 const exported = join(folder, "steps.html");
-await writeFile(
-  exported,
-  encodeHtml(
-    sessionHtml({
-      session,
-      shots: data.map((url, at) =>
-        reportShot(shotFile(at, "png"), url, at === FRAMED ? HIGHLIGHT : null),
-      ),
-      json,
-      version: "9.9.9",
-    }),
-  ),
-);
-
-/** What a page asked of anything but its own file, and what it logged: both stay empty. */
-interface Watched {
-  readonly page: Page;
-  readonly elsewhere: string[];
-  readonly console: string[];
-}
-
-async function open(context: BrowserContext, file: string): Promise<Watched> {
-  const page = await context.newPage();
-  const watched: Watched = { page, elsewhere: [], console: [] };
-  page.on("request", (request) => {
-    if (request.url() !== `file://${file}` && !request.url().startsWith("data:")) {
-      watched.elsewhere.push(request.url());
-    }
-  });
-  page.on("console", (message) => watched.console.push(`${message.type()}: ${message.text()}`));
-  page.on("pageerror", (error) => watched.console.push(`error: ${error.message}`));
-  await page.goto(`file://${file}`);
-  return watched;
-}
+await writeReport(exported, { ...SESSION, name: "Acheter un sac", steps }, await screenshots(), {
+  at: FRAMED,
+  highlight: HIGHLIGHT,
+});
 
 /** The steps shown, by their number in the recording, in the order the page shows them. */
 const order = (page: Page): Promise<string> =>
   page.$$eval("main.steps > article.step", (articles) =>
     articles.map((article) => Number(article.getAttribute("data-ref")) + 1).join(" "),
   );
-
-const shown = (page: Page, selector: string): Promise<boolean> =>
-  page.locator(selector).first().isVisible();
 
 /** Whether a click on the frames' switch hides the frame, and a second shows it again. */
 async function framesSwitch(page: Page): Promise<boolean> {
@@ -121,56 +80,11 @@ async function framesSwitch(page: Page): Promise<boolean> {
   return before && hidden && (await frame.isVisible());
 }
 
-/** A field clicked with the mouse and typed into, as a person does; it is left by the next click or key. */
-async function type(page: Page, selector: string, text: string): Promise<void> {
-  await page.locator(selector).click();
-  await page.keyboard.press("Control+A");
-  await page.keyboard.type(text);
-}
-
 /** A field typed into, then left with Tab. */
 async function typeAndLeave(page: Page, selector: string, text: string): Promise<void> {
   await type(page, selector, text);
   await page.keyboard.press("Tab");
 }
-
-const allDecoded = (page: Page): Promise<boolean> =>
-  page.evaluate(async () => {
-    const images = [...document.images];
-    for (const image of images) {
-      image.loading = "eager";
-    }
-    // An image that does not decode is counted below, by its width.
-    await Promise.all(images.map((image) => image.decode().catch(() => null)));
-    return images.length > 0 && images.every((image) => image.naturalWidth > 0);
-  });
-
-// Chrome's "Save as" window, replaced: the first save asks for a file and each save writes the page into it.
-const pickerStandIn = (): void => {
-  const saved: string[] = [];
-  let asked = 0;
-  Object.assign(window, {
-    savedPages: saved,
-    pickerAsked: () => asked,
-    showSaveFilePicker: () => {
-      asked += 1;
-      return Promise.resolve({
-        name: `report-${String(asked)}.html`,
-        createWritable: () =>
-          Promise.resolve({
-            write: async (blob: Blob) => {
-              saved.push(await blob.text());
-            },
-            close: () => Promise.resolve(),
-          }),
-      });
-    },
-  });
-};
-const savedPages = (page: Page): Promise<string[]> =>
-  page.evaluate(() => (window as unknown as { savedPages: string[] }).savedPages);
-const pickerAsked = (page: Page): Promise<number> =>
-  page.evaluate(() => (window as unknown as { pickerAsked: () => number }).pickerAsked());
 
 const withPicker = await browser.newContext({ acceptDownloads: true });
 await withPicker.addInitScript(pickerStandIn);
@@ -359,21 +273,15 @@ check(
 // Saving.
 check("the page says it has changes to save", await shown(page, ".status.unsaved"));
 await page.click("[data-action=save]");
-await page.waitForFunction(
-  () => (window as unknown as { savedPages: string[] }).savedPages.length === 1,
-);
+await savedCount(page, 1);
 await page.keyboard.press("Control+S");
-await page.waitForFunction(
-  () => (window as unknown as { savedPages: string[] }).savedPages.length === 2,
-);
+await savedCount(page, 2);
 check(
   "Enregistrer asks where once, then writes that same file",
   (await pickerAsked(page)) === 1 && !(await shown(page, ".status.unsaved")),
 );
 await page.click("[data-action=save-as]");
-await page.waitForFunction(
-  () => (window as unknown as { savedPages: string[] }).savedPages.length === 3,
-);
+await savedCount(page, 3);
 check("Enregistrer sous asks again", (await pickerAsked(page)) === 2);
 
 const savedFile = join(folder, "saved.html");
@@ -418,9 +326,7 @@ await again.click("#step-7 [data-action=up]");
 await type(again, "#step-1 .comment-input", "Ouvre la page de connexion.");
 // Saved by the keyboard from inside the field: what it holds is in the file.
 await again.keyboard.press("Control+S");
-await again.waitForFunction(
-  () => (window as unknown as { savedPages: string[] }).savedPages.length === 1,
-);
+await savedCount(again, 1);
 const savedTwiceText = (await savedPages(again)).at(0) ?? "";
 const savedTwice = join(folder, "saved-twice.html");
 await writeFile(savedTwice, savedTwiceText);
@@ -453,14 +359,6 @@ check(
 await noScript.close();
 
 // Exports.
-async function exportFile(from: Page, kind: string): Promise<string> {
-  await from.click(".toolbar .menu summary");
-  const [download] = await Promise.all([
-    from.waitForEvent("download"),
-    from.click(`[data-export=${kind}]`),
-  ]);
-  return Bun.file((await download.path()) ?? "").text();
-}
 const markdown = await exportFile(page, "markdown");
 check(
   "the Markdown export follows the person's order, parts, titles and phases",
@@ -512,7 +410,4 @@ check(
 
 await browser.close();
 await rm(folder, { recursive: true, force: true });
-if (failures.length > 0) {
-  console.error(`\n${String(failures.length)} check(s) failed.`);
-}
-process.exit(failures.length > 0 ? 1 : 0);
+finish();

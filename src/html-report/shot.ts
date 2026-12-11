@@ -69,11 +69,16 @@ function frameNote(highlight: Highlight | null): Html | null {
   }
 }
 
+/**
+ * A step's screenshot, the frame over it, and `layer`, what the person drew on it; or why it has none. A click shows it
+ * whole, another closes it.
+ */
 export function screenshot(
   step: Step,
   anchor: string,
   number: string,
   shot: ReportShot | null,
+  layer: Html | null = null,
 ): Html {
   if (step.shot === null || shot === null) {
     return html`<p class="no-shot">
@@ -88,9 +93,7 @@ export function screenshot(
     decoding="async"
   />`;
   return html`<figure class="shot" id="shot-${anchor}">
-    <a class="zoom" href="#shot-${anchor}"
-      >${drawn === null ? image : html`<span class="framed">${image}${drawn}</span>`}</a
-    >
+    <a class="zoom" href="#shot-${anchor}"><span class="picture">${image}${drawn}${layer}</span></a>
     <a class="unzoom" href="#step-${anchor}" aria-label="${WORDS.zoomOut}"></a>
     ${frameNote(step.highlight)}
     ${shot.embedded ? null : html`<figcaption>${shot.file}</figcaption>`}

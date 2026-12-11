@@ -1,11 +1,14 @@
 // What a person changes in the report, kept apart from the recording: the steps' order, the ones set aside, the
-// parts' titles, and for a step its title, its comment and its phase. The recording (`steps.json`) is never changed:
-// the report shows the recording through its story, and a story nobody touched is the recording as it was.
+// parts' titles, the areas hidden on the screenshots (`hidden.ts`), and for a step its title, its comment, its phase
+// (`phases.ts` guesses it) and its marks. The recording (`steps.json`) is never changed: the report shows the
+// recording through its story, and a story nobody touched is the recording as it was.
 //
 // The service worker writes the page with the story the recording gives (`storyOf`); the page's script (`editor/`)
 // changes it and writes the page again with it inside. Neither reads it with zod: the page's script carries no zod,
 // so `readStory` takes what it can of a story read back from a page and leaves the rest.
 import type { Step } from "../export/session.ts";
+import { readHidden, readMarks } from "./marks.ts";
+import type { Hidden, Marks } from "./marks.ts";
 
 /** Where a step sits in a test written as "Given … When … Then …". */
 export type Phase = "given" | "when" | "then";
@@ -22,6 +25,8 @@ export interface StoryStep {
   readonly comment?: string;
   /** The phase the person chose; absent, the phase is the guessed one (`guessPhases`). */
   readonly phase?: Phase;
+  /** What the person drew on its screenshot. */
+  readonly marks?: Marks;
 }
 
 /** A title the person put between steps, which starts a part. */
@@ -42,6 +47,10 @@ export interface Story {
   readonly items: readonly StoryItem[];
   /** The steps set aside, by their index in `steps.json`, in the order they were set aside. */
   readonly removed: readonly number[];
+  /** Of the steps set aside, those the person had titled, commented, phased or marked, kept whole for "↺". */
+  readonly aside?: readonly StoryStep[];
+  /** The areas hidden on the screenshots (`hidden.ts`); none in a page saved, whose images hold them painted over. */
+  readonly hidden?: readonly Hidden[];
 }
 
 /** The story of a recording nobody changed: every step, in the order the tester acted. */
@@ -60,6 +69,7 @@ export function isUntouched(story: Story, stepCount: number): boolean {
     story.title === null &&
     story.summary === "" &&
     story.removed.length === 0 &&
+    (story.hidden ?? []).length === 0 &&
     story.items.length === stepCount &&
     story.items.every(
       (item, at) =>
@@ -67,7 +77,8 @@ export function isUntouched(story: Story, stepCount: number): boolean {
         item.ref === at &&
         item.title === undefined &&
         item.comment === undefined &&
-        item.phase === undefined,
+        item.phase === undefined &&
+        item.marks === undefined,
     )
   );
 }
@@ -98,16 +109,33 @@ function readItem(entry: unknown, isRef: (ref: unknown) => ref is number): Story
   const title = text(item["title"], TITLE_LIMIT);
   const comment = text(item["comment"], COMMENT_LIMIT);
   const phase = PHASES.find((one) => one === item["phase"]);
+  const marks = readMarks(item["marks"]);
   return {
     type: "step",
     ref: item["ref"],
     ...(title === undefined ? {} : { title }),
     ...(comment === undefined ? {} : { comment }),
     ...(phase === undefined ? {} : { phase }),
+    ...(marks === undefined ? {} : { marks }),
   };
 }
 
 const listOf = (value: unknown): readonly unknown[] => (Array.isArray(value) ? value : []);
+
+/** The steps set aside kept whole, read back: one each, of the steps `removed` only. */
+function readAside(value: unknown, removed: readonly number[]): StoryStep[] {
+  const kept = new Set<number>();
+  const isAside = (ref: unknown): ref is number =>
+    typeof ref === "number" && removed.includes(ref) && !kept.has(ref);
+  return listOf(value).flatMap((entry) => {
+    const item = readItem(entry, isAside);
+    if (item?.type !== "step") {
+      return [];
+    }
+    kept.add(item.ref);
+    return [item];
+  });
+}
 
 /**
  * A story read back from a page, for a recording of `stepCount` steps. What is not a story's is left out, a step or
@@ -147,12 +175,22 @@ export function readStory(value: unknown, stepCount: number): Story {
       items.push({ type: "step", ref });
     }
   }
+  const hidden = readHidden(raw["hidden"], stepCount);
+  const aside = readAside(raw["aside"], removed);
   return {
     title: text(raw["title"], TITLE_LIMIT) ?? null,
     summary: text(raw["summary"], COMMENT_LIMIT) ?? "",
     items,
     removed,
+    ...(hidden.length === 0 ? {} : { hidden }),
+    ...(aside.length === 0 ? {} : { aside }),
   };
+}
+
+/** What the person drew on the step `ref`'s screenshot. */
+export function marksOf(story: Story, ref: number): Marks | undefined {
+  const item = story.items.find((one) => one.type === "step" && one.ref === ref);
+  return item?.type === "step" ? item.marks : undefined;
 }
 
 /** The steps shown, in order. */
@@ -161,80 +199,12 @@ export function shownSteps(story: Story): readonly StoryStep[] {
 }
 
 /** The page a URL shows, without its query or fragment: a sign-in page with a `?redirect=` is still that page. */
-function pageOf(url: string): string {
+export function pageOf(url: string): string {
   try {
     return new URL(url).pathname;
   } catch {
     return url;
   }
-}
-
-const isPassword = (step: Step): boolean =>
-  step.kind === "fill" && /\btype\s*=\s*["']?password\b/iu.test(step.target.description.openingTag);
-
-/**
- * The phase each shown step takes when the person chose none: an expected result is a "then"; the opening of the
- * first page is a "given", and so is every step on the first page when a password is typed there and the scenario
- * goes on elsewhere (a sign-in prepares the test); the rest is a "when".
- */
-export function guessPhases(story: Story, steps: readonly Step[]): ReadonlyMap<number, Phase> {
-  const order = shownSteps(story).map(({ ref }) => ref);
-  const first = order[0] === undefined ? undefined : steps[order[0]];
-  const firstPage: number[] = [];
-  for (const ref of order) {
-    const step = steps[ref];
-    if (
-      step === undefined ||
-      first === undefined ||
-      pageOf(step.url) !== pageOf(first.url) ||
-      (step.kind === "navigate" && firstPage.length > 0)
-    ) {
-      break;
-    }
-    firstPage.push(ref);
-  }
-  const signIn =
-    order.length > firstPage.length &&
-    firstPage.some((ref) => steps[ref] !== undefined && isPassword(steps[ref]));
-  const guessed = new Map<number, Phase>();
-  for (const [at, ref] of order.entries()) {
-    const step = steps[ref];
-    if (step?.kind === "expect") {
-      guessed.set(ref, "then");
-    } else if ((at === 0 && step?.kind === "navigate") || (signIn && firstPage.includes(ref))) {
-      guessed.set(ref, "given");
-    } else {
-      guessed.set(ref, "when");
-    }
-  }
-  return guessed;
-}
-
-/** Each shown step's phase: the person's, else the guessed one. */
-export function phasesOf(story: Story, steps: readonly Step[]): ReadonlyMap<number, Phase> {
-  const guessed = guessPhases(story, steps);
-  return new Map(
-    shownSteps(story).map(({ ref, phase }) => [ref, phase ?? guessed.get(ref) ?? "when"]),
-  );
-}
-
-/**
- * A page opened right after a click or a submit, under no title of the person's: the result of that action rather
- * than an action of its own, which the report shows as one quiet line.
- */
-export function isArrival(story: Story, steps: readonly Step[], index: number): boolean {
-  const item = story.items[index];
-  if (item?.type !== "step" || item.title !== undefined || steps[item.ref]?.kind !== "navigate") {
-    return false;
-  }
-  for (let at = index - 1; at >= 0; at -= 1) {
-    const before = story.items[at];
-    if (before?.type === "step") {
-      const kind = steps[before.ref]?.kind;
-      return kind === "click" || kind === "submit";
-    }
-  }
-  return false;
 }
 
 // ─── Changes: each gives a new story and leaves the one it was given as it was. ───
@@ -258,10 +228,18 @@ export function removeItem(story: Story, index: number): Story {
   if (item === undefined) {
     return story;
   }
+  if (item.type === "section") {
+    return withItems(
+      story,
+      story.items.filter((_, at) => at !== index),
+    );
+  }
+  const kept = Object.keys(item).length > 2 ? [...(story.aside ?? []), item] : (story.aside ?? []);
   return {
     ...story,
     items: story.items.filter((_, at) => at !== index),
-    removed: item.type === "step" ? [...story.removed, item.ref] : story.removed,
+    removed: [...story.removed, item.ref],
+    ...(kept.length === 0 ? {} : { aside: kept }),
   };
 }
 
@@ -279,8 +257,15 @@ export function restoreStep(story: Story, ref: number): Story {
     }
   }
   const items = [...story.items];
-  items.splice(at, 0, { type: "step", ref });
-  return { ...story, items, removed: story.removed.filter((one) => one !== ref) };
+  items.splice(at, 0, story.aside?.find((one) => one.ref === ref) ?? { type: "step", ref });
+  const { aside: _gone, ...rest } = story;
+  const aside = (story.aside ?? []).filter((one) => one.ref !== ref);
+  return {
+    ...rest,
+    items,
+    removed: story.removed.filter((one) => one !== ref),
+    ...(aside.length === 0 ? {} : { aside }),
+  };
 }
 
 /** Puts a new part's title before the item at `index`. */
@@ -310,11 +295,16 @@ export function splitByPage(
   return withItems(story, items);
 }
 
-/** Changes what the person wrote of the step `ref`; an empty text, or `undefined`, takes it away. */
+/** Changes what the person wrote or drew of the step `ref`; an empty text, or `undefined`, takes it away. */
 export function editStep(
   story: Story,
   ref: number,
-  change: { readonly title?: string; readonly comment?: string; readonly phase?: Phase | null },
+  change: {
+    readonly title?: string;
+    readonly comment?: string;
+    readonly phase?: Phase | null;
+    readonly marks?: Marks | undefined;
+  },
 ): Story {
   return withItems(
     story,
@@ -322,32 +312,20 @@ export function editStep(
       if (item.type !== "step" || item.ref !== ref) {
         return item;
       }
-      const { title, comment, phase, ...step } = item;
+      const { title, comment, phase, marks, ...step } = item;
       const nextTitle = "title" in change ? text(change.title, TITLE_LIMIT) : title;
       const nextComment = "comment" in change ? text(change.comment, COMMENT_LIMIT) : comment;
       const nextPhase = "phase" in change ? (change.phase ?? undefined) : phase;
+      const nextMarks = "marks" in change ? change.marks : marks;
       return {
         ...step,
         ...(nextTitle === undefined ? {} : { title: nextTitle }),
         ...(nextComment === undefined ? {} : { comment: nextComment }),
         ...(nextPhase === undefined ? {} : { phase: nextPhase }),
+        ...(nextMarks === undefined ? {} : { marks: nextMarks }),
       };
     }),
   );
-}
-
-/**
- * Gives the step `ref` the phase `phase` the person chose. A phase equal to the guess is not kept as chosen: the step
- * then follows the guess when the story changes around it.
- */
-export function choosePhase(
-  story: Story,
-  steps: readonly Step[],
-  ref: number,
-  phase: Phase,
-): Story {
-  const guessed = guessPhases(story, steps).get(ref);
-  return editStep(story, ref, { phase: phase === guessed ? null : phase });
 }
 
 /** An id for a new part's title, one past the largest of those the story holds. */

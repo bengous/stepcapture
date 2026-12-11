@@ -5,6 +5,7 @@
 // through the templates, which escape every value.
 import type { StepFiles } from "../../export/report.ts";
 import type { Session } from "../../export/session.ts";
+import type { Twins } from "../hidden.ts";
 import type { PageScript } from "../page.ts";
 import { reportShot } from "../shot.ts";
 import type { ReportShot } from "../shot.ts";
@@ -21,6 +22,10 @@ export interface PageData {
   readonly session: Session;
   readonly story: Story;
   readonly shots: readonly (ReportShot | null)[];
+  /** Each step's screenshot as a data URL, as the page was opened, `null` for one that is a file beside it. */
+  readonly images: readonly (string | null)[];
+  /** The steps that show the same screenshot as a step. */
+  readonly twins: Twins;
   /** Each step's image files, for `steps.md`. */
   readonly files: readonly (StepFiles | null)[];
   readonly sheets: readonly [theme: string, report: string];
@@ -36,10 +41,23 @@ function textOf(id: string): string {
   return element.textContent ?? "";
 }
 
+/** The `src` of a step's screenshot in the page; `null` for none. */
+const srcOf = (ref: number): string | null =>
+  document.querySelector(`#shot-${String(ref + 1)} img`)?.getAttribute("src") ?? null;
+
+/** For each step, the steps whose screenshot is the same image, read once: a hidden area applies to all of them. */
+function twinsOf(sources: readonly (string | null)[]): Twins {
+  const groups = new Map<string, number[]>();
+  for (const [ref, src] of sources.entries()) {
+    if (src !== null) {
+      groups.set(src, [...(groups.get(src) ?? []), ref]);
+    }
+  }
+  return (ref) => groups.get(sources[ref] ?? "") ?? [ref];
+}
+
 /** A screenshot as the page shows it: its `src`, inside the page or the file beside it. */
-function shotOf(step: JsonStep, ref: number): ReportShot | null {
-  const image = document.querySelector<HTMLImageElement>(`#shot-${String(ref + 1)} img`);
-  const src = image?.getAttribute("src") ?? null;
+function shotOf(step: JsonStep, src: string | null): ReportShot | null {
   if (step.shot === null || src === null) {
     return null;
   }
@@ -62,13 +80,16 @@ export function readPage(): PageData {
     document.querySelector('meta[http-equiv="Content-Security-Policy"]')?.getAttribute("content") ??
     "";
   const hash = /'sha256-([^']+)'/u.exec(policy)?.[1] ?? "";
+  const sources = steps.map((_, ref) => srcOf(ref));
   const generator = document.querySelector('meta[name="generator"]')?.getAttribute("content") ?? "";
   return {
     json: json.trim(),
     recorded,
     session,
     story,
-    shots: steps.map((step, ref) => shotOf(step, ref)),
+    shots: steps.map((step, ref) => shotOf(step, sources[ref] ?? null)),
+    images: sources.map((src) => (src?.startsWith("data:") === true ? src : null)),
+    twins: twinsOf(sources),
     files: steps.map((step) =>
       step.shot === null ? null : { shot: step.shot, framed: step.framedShot ?? null },
     ),

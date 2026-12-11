@@ -2,7 +2,7 @@ import { describe, expect, test } from "bun:test";
 import { readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 
-import { DARK, FONT_FILES, LIGHT, type Scheme } from "./palette.ts";
+import { DARK, FONT_FILES, LIGHT, PAGE, type Scheme } from "./palette.ts";
 import { themeSheet } from "./sheet.ts";
 
 /** WCAG's relative luminance of a `#rrggbb` colour. */
@@ -61,6 +61,7 @@ describe("the palette", () => {
       expect(contrast(scheme.ink, scheme.expectFill)).toBeGreaterThanOrEqual(4.5);
       expect(contrast(scheme.accentText, scheme.expectFill)).toBeGreaterThanOrEqual(4.5);
       expect(contrast(scheme.accentText, scheme.accentSoft)).toBeGreaterThanOrEqual(4.5);
+      expect(contrast(PAGE.annotationText, PAGE.annotation)).toBeGreaterThanOrEqual(4.5);
     });
   }
 

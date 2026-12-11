@@ -2,13 +2,16 @@
 // the page is edited, between them, the places where a part's title may be put. The page's script draws the list
 // again from these pieces, reusing the steps it has already drawn.
 import type { Session } from "../export/session.ts";
+import { alone, areasFor } from "./hidden.ts";
+import type { Twins } from "./hidden.ts";
 import { html } from "./html.ts";
 import type { Html } from "./html.ts";
 import { EDIT, phaseWords } from "./labels.ts";
+import { isArrival, phasesOf } from "./phases.ts";
 import type { ReportShot } from "./shot.ts";
 import { stepSection } from "./step.ts";
 import type { StepView } from "./step.ts";
-import { isArrival, phasesOf, TITLE_LIMIT } from "./story.ts";
+import { TITLE_LIMIT } from "./story.ts";
 import type { Phase, Story, StorySection } from "./story.ts";
 
 /** A part's title, as it reads and as it is edited. */
@@ -66,6 +69,7 @@ export function pieces(
   session: Session,
   story: Story,
   shots: readonly (ReportShot | null)[],
+  twins: Twins = alone,
 ): readonly Piece[] {
   const phases = phasesOf(story, session.steps);
   const out: Piece[] = [];
@@ -96,6 +100,8 @@ export function pieces(
       phase,
       chosen: item.phase !== undefined,
       arrival: isArrival(story, session.steps, at),
+      marks: item.marks,
+      areas: areasFor(story, twins(item.ref)),
     };
     out.push({
       kind: "step",
@@ -117,6 +123,8 @@ export function setAsideView(ref: number): StepView {
     phase: "when",
     chosen: false,
     arrival: false,
+    marks: undefined,
+    areas: undefined,
   };
 }
 
