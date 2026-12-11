@@ -16,12 +16,13 @@
     "demo-app": "bun e2e/demo-app.ts",
     "replay": "bun scripts/replay.ts",
     "bench": "bun bench/cli.ts",
-    "check:fast": "bun run typecheck && bun run lint && bun run fmt:check && bun run unused && bun run docs:check && bun run test",
+    "check:fast": "bun run typecheck && bun run lint && bun run fmt:check && bun run unused && bun run duplication && bun run docs:check && bun run test",
     "check": "bun run check:fast && bun run test:e2e",
     "install:brave": "bun scripts/install-brave.ts",
     "release": "bun scripts/release.ts",
     "unused": "knip",
-    "docs:check": "bun scripts/docs-check.ts"
+    "docs:check": "bun scripts/docs-check.ts",
+    "duplication": "bun scripts/duplication.ts"
   },
   "dependencies": {
     "zod": "4.6.7"

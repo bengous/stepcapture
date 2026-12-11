@@ -11,6 +11,7 @@ import type { Page } from "playwright";
 import { z } from "zod";
 
 import { checkFolder } from "../src/settings/folder.ts";
+import { checks } from "./checks.ts";
 import { exportMismatch, launch, popupDriver, readExport, startApp } from "./kit.ts";
 import type { Launched } from "./kit.ts";
 import { coveredIn, inkIn } from "./pixels.ts";
@@ -74,14 +75,7 @@ const FOLDER_TABLE = [
 ];
 
 const shotsFolder = process.env["STEPCAPTURE_SHOTS"] ?? null;
-const failures: string[] = [];
-
-function check(name: string, passed: boolean, detail = ""): void {
-  console.log(`${passed ? "ok  " : "FAIL"} ${name}${passed || detail === "" ? "" : `\n${detail}`}`);
-  if (!passed) {
-    failures.push(name);
-  }
-}
+const { check, finish } = checks();
 
 const Stored = z.object({
   settings: z
@@ -834,7 +828,4 @@ try {
   await rm(profile, { recursive: true, force: true });
 }
 
-if (failures.length > 0) {
-  console.error(`\n${String(failures.length)} check(s) failed.`);
-  process.exit(1);
-}
+finish();

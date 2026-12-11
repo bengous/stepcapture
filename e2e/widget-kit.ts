@@ -1,63 +1,25 @@
-// What the checks of the widget share: the recording and the widget's place as stored, the widget's parts found through
+// What the checks of the widget share: the widget's place and the settings as stored, the widget's parts found through
 // DevTools (it lives in a closed shadow root, which Playwright's locators do not enter), the surface chosen.
 import type { CDPSession, Page, Worker } from "playwright";
 import { z } from "zod";
 
-import { SessionSchema } from "../src/export/session.ts";
 import type { Surface } from "../src/settings/defaults.ts";
 import type { Box } from "./pixels.ts";
 
 const PlaceSchema = z.object({ x: z.number(), y: z.number(), open: z.boolean() });
 
-/** Prints one `ok` or `FAIL` line per check, and keeps the names of the failed ones. */
-export function checker(): {
-  check: (name: string, passed: boolean, detail?: string) => void;
-  failures: string[];
-} {
-  const failures: string[] = [];
-  const check = (name: string, passed: boolean, detail = ""): void => {
-    console.log(
-      `${passed ? "ok  " : "FAIL"} ${name}${passed || detail === "" ? "" : `\n${detail}`}`,
-    );
-    if (!passed) {
-      failures.push(name);
-    }
-  };
-  return { check, failures };
-}
-
-/** Whether `test` holds within `tries` times `everyMs`. */
-export async function until(
-  what: string,
-  test: () => Promise<boolean>,
-  tries = 50,
-  everyMs = 100,
-): Promise<boolean> {
-  for (let tried = 0; tried < tries; tried += 1) {
-    if (await test()) {
-      return true;
-    }
-    await Bun.sleep(everyMs);
-  }
-  console.log(`(waited for ${what} in vain)`);
-  return false;
-}
-
-/** The recording, the widget's place and the settings, as the service worker stores them. */
+/** The widget's place and the settings, as the service worker stores them. */
 export function storeOf(worker: Worker): {
-  session: () => Promise<z.infer<typeof SessionSchema> | null>;
-  stepCount: () => Promise<number>;
   place: () => Promise<z.infer<typeof PlaceSchema> | null>;
   chooseSurface: (surface: Surface) => Promise<void>;
 } {
-  const read = (key: string): Promise<unknown> =>
-    worker.evaluate(async (named) => (await chrome.storage.local.get(named))[named] ?? null, key);
-  const session = async (): Promise<z.infer<typeof SessionSchema> | null> =>
-    SessionSchema.nullable().parse(await read("session"));
   return {
-    session,
-    stepCount: async () => (await session())?.steps.length ?? 0,
-    place: async () => PlaceSchema.nullable().parse(await read("widgetPlace")),
+    place: async () =>
+      PlaceSchema.nullable().parse(
+        await worker.evaluate(
+          async () => (await chrome.storage.local.get("widgetPlace"))["widgetPlace"] ?? null,
+        ),
+      ),
     // As the settings page saves it.
     chooseSurface: async (surface) => {
       await worker.evaluate(async (chosen) => {

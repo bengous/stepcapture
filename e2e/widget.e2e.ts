@@ -9,16 +9,18 @@ import type { Page } from "playwright";
 import { z } from "zod";
 
 import { DARK } from "../src/theme/palette.ts";
+import { checks, recordingOf, until } from "./checks.ts";
 import { launch, popupDriver, readExport, rgbOf, startApp } from "./kit.ts";
 import { colourIn } from "./pixels.ts";
 import type { Box } from "./pixels.ts";
-import { checker, clickPart, partOf, storeOf, until, widgetShown } from "./widget-kit.ts";
+import { clickPart, partOf, storeOf, widgetShown } from "./widget-kit.ts";
 
 const { server, origin } = startApp();
 const { context, worker, port } = await launch({ headless: true });
 const popup = popupDriver(worker, port);
-const { check, failures } = checker();
-const { session, stepCount, place, chooseSurface } = storeOf(worker);
+const { check, finish } = checks();
+const { session, stepCount } = recordingOf(worker);
+const { place, chooseSurface } = storeOf(worker);
 const workerErrors: string[] = [];
 worker.on("console", (message) => {
   if (message.type() === "error") {
@@ -435,8 +437,4 @@ check("the service worker logs no error", workerErrors.length === 0, workerError
 
 await context.close();
 await server.stop(true);
-if (failures.length > 0) {
-  console.log(`\n${String(failures.length)} check(s) failed.`);
-  process.exit(1);
-}
-console.log("\nAll widget checks passed.");
+finish();

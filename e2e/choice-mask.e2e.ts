@@ -12,8 +12,8 @@ import { join } from "node:path";
 
 import type { Page } from "playwright";
 
-import { SessionSchema } from "../src/export/session.ts";
 import type { Session } from "../src/export/session.ts";
+import { checks, copiedCard, exported, pointToCopy, recordingOf, replayed } from "./checks.ts";
 import { exportMismatch, launch, popupDriver, readExport, startApp } from "./kit.ts";
 
 const NAME = "Nom-Titre-6021";
@@ -66,46 +66,10 @@ const { server, origin } = startApp();
 const { context, worker, port, profile } = await launch({ headless: true });
 await context.grantPermissions(["clipboard-read", "clipboard-write"], { origin });
 const popup = popupDriver(worker, port);
-const failures: string[] = [];
-
-function check(name: string, passed: boolean, detail = ""): void {
-  console.log(`${passed ? "ok  " : "FAIL"} ${name}${passed || detail === "" ? "" : `\n${detail}`}`);
-  if (!passed) {
-    failures.push(name);
-  }
-}
+const { settled, stepsReach } = recordingOf(worker);
+const { check, finish } = checks();
 
 const shown = (text: string): string[] => NAMING.filter((one) => text.includes(one));
-
-async function session(): Promise<Session | null> {
-  const stored: unknown = await worker.evaluate(async () => {
-    const { session: recording } = await chrome.storage.local.get("session");
-    return recording ?? null;
-  });
-  return SessionSchema.nullable().parse(stored);
-}
-
-/** The recording once no step has arrived for a while: each step waits for its screenshot. */
-async function settled(): Promise<Session | null> {
-  let count = -1;
-  for (let quiet = 0; quiet < 3;) {
-    await Bun.sleep(600);
-    const now = (await session())?.steps.length ?? 0;
-    quiet = now === count ? quiet + 1 : 0;
-    count = now;
-  }
-  return session();
-}
-
-/** The count of steps in storage reaches `count`: a capture shows the state of the step it belongs to. */
-async function stepsReach(count: number): Promise<void> {
-  for (let attempt = 0; attempt < 50; attempt += 1) {
-    if (((await session())?.steps.length ?? 0) >= count) {
-      return;
-    }
-    await Bun.sleep(100);
-  }
-}
 
 async function record(app: Page, masked: boolean): Promise<Session | null> {
   await app.goto(`${origin}/choices`);
@@ -143,48 +107,25 @@ async function record(app: Page, masked: boolean): Promise<Session | null> {
   return settled();
 }
 
-async function copiedCard(app: Page): Promise<string> {
-  await worker.evaluate(async (url) => {
-    const [tab] = await chrome.tabs.query({ url: `${url}/*` });
-    if (tab?.id === undefined) {
-      throw new Error("No test tab.");
-    }
-    await chrome.tabs.sendMessage(tab.id, { type: "copy" }, { frameId: 0 });
-  }, origin);
-  await Bun.sleep(200);
+async function cardOfValider(app: Page): Promise<string> {
+  await pointToCopy(worker, origin);
   await app.getByRole("button", { name: "Valider" }).click();
-  let card = "";
-  for (let attempt = 0; attempt < 50 && !card.startsWith("## Element:"); attempt += 1) {
-    await Bun.sleep(100);
-    card = await app.evaluate(() => navigator.clipboard.readText()).catch(() => "");
-  }
-  return card;
+  return copiedCard(app);
 }
 
 async function exportedZip(): Promise<string> {
   await popup.open();
   await popup.click("#stop");
   await popup.waitText("#summary", (text) => text.startsWith("Terminé ·"));
-  await popup.click("#export");
+  const zipPath = await exported(worker, popup);
   await popup.waitText("#exported", (text) => text.startsWith("Exporté"));
-  for (let attempt = 0; attempt < 50; attempt += 1) {
-    const [last] = await worker.evaluate(async () =>
-      (await chrome.downloads.search({ orderBy: ["-startTime"], limit: 1 })).map(
-        ({ filename, state }) => ({ filename, state }),
-      ),
-    );
-    if (last !== undefined && last.state === "complete") {
-      return last.filename;
-    }
-    await Bun.sleep(200);
-  }
-  throw new Error("The export download did not complete.");
+  return zipPath;
 }
 
 try {
   const app = await context.newPage();
   await record(app, true);
-  const card = await copiedCard(app);
+  const card = await cardOfValider(app);
   // A second click on the pointed element within GESTURE_MS (src/recorder/pointing.ts) is the rest of the pointing gesture.
   await Bun.sleep(700);
   await app.getByRole("button", { name: "Valider" }).click();
@@ -255,16 +196,7 @@ try {
     shown(markdown).length === 0 && shown(json).length === 0,
     [...shown(markdown), ...shown(json)].join(", "),
   );
-  const child = Bun.spawn(
-    ["bun", join(import.meta.dir, "../scripts/replay.ts"), zip.path, "--base-url", origin],
-    { stdout: "pipe", stderr: "pipe" },
-  );
-  const [stdout, stderr, exitCode] = await Promise.all([
-    new Response(child.stdout).text(),
-    new Response(child.stderr).text(),
-    child.exited,
-  ]);
-  const output = `${stdout}${stderr}`;
+  const { exitCode, output } = await replayed(zip.path, origin);
   const summary = output.trimEnd().split("\n").at(-1)?.split(" · ") ?? [];
   check(
     "the masked export replays: every step is found again",
@@ -301,7 +233,4 @@ try {
   await rm(profile, { recursive: true, force: true });
 }
 
-if (failures.length > 0) {
-  console.error(`\n${String(failures.length)} check(s) failed.`);
-  process.exit(1);
-}
+finish();

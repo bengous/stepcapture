@@ -29,7 +29,7 @@ An entry is appended in this form, and set `SOLVED` with the date, the model and
 - Model / harness: Claude Opus 5.5, Claude Code cloud session
 - Goal: run the lint rules that read types (`oxlint --type-aware`) on the unit tests, `e2e/`, `bench/` and `scripts/` too, not only on the runtime.
 - Context: oxlint finds the `tsconfig.json` beside each file, and only a file of that name; `tsconfig.json` holds the runtime, `tsconfig.tools.json` the rest.
-- Failing check: `oxlint --type-aware` on the whole tree reports 699 findings outside the runtime (the readonly-parameter rule aside), most on a value typed `error`, such as `chrome.storage` in `e2e/typing.e2e.ts`: the globals `tsconfig.tools.json` declares are unknown there, so the findings are not true.
+- Failing check: `oxlint --type-aware` on the whole tree reports 699 findings outside the runtime (the readonly-parameter rule aside), most on a value typed `error`, such as `chrome.storage` in `e2e/checks.ts`: the globals `tsconfig.tools.json` declares are unknown there, so the findings are not true.
 - Next time: a `tsconfig.json` that oxlint finds for the tools (one per folder, or project references, if `oxlint-tsgolint` follows them), checked first by a finding that must disappear, such as `no-unsafe-member-access` on `Bun.file(...).text()`.
 
 ## 2026-12-11 A check that the widget comes back from the state a page asks for as it opens

@@ -21,7 +21,7 @@ import { join } from "node:path";
 import type { Page } from "playwright";
 import { z } from "zod";
 
-import { SessionSchema } from "../src/export/session.ts";
+import { checks, exported, recordingOf, replayed } from "./checks.ts";
 import { launch, popupDriver, readExport, startApp } from "./kit.ts";
 import { coveredIn, inkIn } from "./pixels.ts";
 import type { Box } from "./pixels.ts";
@@ -85,51 +85,8 @@ const ExportedSteps = z.object({
 const { server, origin } = startApp();
 const { context, worker, port, profile } = await launch({ headless: true });
 const popup = popupDriver(worker, port);
-const failures: string[] = [];
-
-function check(name: string, passed: boolean, detail = ""): void {
-  console.log(`${passed ? "ok  " : "FAIL"} ${name}${passed || detail === "" ? "" : `\n${detail}`}`);
-  if (!passed) {
-    failures.push(name);
-  }
-}
-
-async function stepCount(): Promise<number> {
-  const stored: unknown = await worker.evaluate(async () => {
-    const { session } = await chrome.storage.local.get("session");
-    return session ?? null;
-  });
-  return SessionSchema.nullable().parse(stored)?.steps.length ?? 0;
-}
-
-/** Waits until the recording holds `count` steps, so that the page does not move on before their screenshots. */
-async function stepsReach(count: number): Promise<void> {
-  for (let attempt = 0; attempt < 100 && (await stepCount()) < count; attempt += 1) {
-    await Bun.sleep(200);
-  }
-}
-
-async function lastDownload(): Promise<
-  { id: number; filename: string; state: string } | undefined
-> {
-  const [last] = await worker.evaluate(async () =>
-    (await chrome.downloads.search({ orderBy: ["-startTime"], limit: 1 })).map(
-      ({ id, filename, state }) => ({ id, filename, state }),
-    ),
-  );
-  return last;
-}
-
-async function exported(before: number | undefined): Promise<string> {
-  for (let attempt = 0; attempt < 100; attempt += 1) {
-    const last = await lastDownload();
-    if (last !== undefined && last.id !== before && last.state === "complete") {
-      return last.filename;
-    }
-    await Bun.sleep(200);
-  }
-  throw new Error("The export download did not complete.");
-}
+const { stepsReach } = recordingOf(worker);
+const { check, finish } = checks();
 
 /** Where the page draws `text` in the element `selector` holds it in, a little taller than its glyphs. */
 function textBox(app: Page, selector: string, text: string): Promise<Box | null> {
@@ -154,16 +111,7 @@ function textBox(app: Page, selector: string, text: string): Promise<Box | null>
 }
 
 async function replay(zipPath: string): Promise<void> {
-  const child = Bun.spawn(
-    ["bun", join(import.meta.dir, "../scripts/replay.ts"), zipPath, "--base-url", origin],
-    { stdout: "pipe", stderr: "pipe" },
-  );
-  const [stdout, stderr, exitCode] = await Promise.all([
-    new Response(child.stdout).text(),
-    new Response(child.stderr).text(),
-    child.exited,
-  ]);
-  const output = `${stdout}${stderr}`;
+  const { exitCode, output } = await replayed(zipPath, origin);
   const summary = output.trimEnd().split("\n").at(-1)?.split(" · ") ?? [];
   // An XPath does not enter a shadow root (README, Limits): the two steps on the editor in one are lost, and only they.
   const lost = output.split("\n").filter((line) => line.startsWith("✗"));
@@ -255,9 +203,7 @@ async function record(maskValues: boolean): Promise<void> {
   await popup.open();
   await popup.click("#stop");
   await popup.waitText("#summary", (text) => text.startsWith("Terminé ·"));
-  const before = (await lastDownload())?.id;
-  await popup.click("#export");
-  const zipPath = await exported(before);
+  const zipPath = await exported(worker, popup);
   const zip = await readExport(zipPath);
   const steps = ExportedSteps.parse(JSON.parse(zip.json)).steps;
   const said = steps.map(({ kind, target }) =>
@@ -339,7 +285,4 @@ try {
   await rm(profile, { recursive: true, force: true });
 }
 
-if (failures.length > 0) {
-  console.error(`\n${String(failures.length)} check(s) failed.`);
-  process.exit(1);
-}
+finish();

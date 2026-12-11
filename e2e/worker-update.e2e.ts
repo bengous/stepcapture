@@ -10,6 +10,7 @@ import { z } from "zod";
 
 import { workerBuild } from "../scripts/worker-file.ts";
 import { manifestFor } from "../src/manifest.ts";
+import { checks } from "./checks.ts";
 import { launch } from "./kit.ts";
 
 const ManifestSchema = z.looseObject({
@@ -17,14 +18,7 @@ const ManifestSchema = z.looseObject({
   background: z.looseObject({ service_worker: z.string() }),
 });
 
-const failures: string[] = [];
-
-function check(name: string, passed: boolean, detail = ""): void {
-  console.log(`${passed ? "ok  " : "FAIL"} ${name}${passed || detail === "" ? "" : `\n${detail}`}`);
-  if (!passed) {
-    failures.push(name);
-  }
-}
+const { check, finish } = checks();
 
 /** Whether the browser stored the worker's registration in the profile: closed before that, it registers it anew. */
 async function registrationStored(profile: string, workerFile: string): Promise<boolean> {
@@ -90,8 +84,5 @@ try {
 await rm(first.profile, { recursive: true, force: true });
 await rm(installed, { recursive: true, force: true });
 
-if (failures.length > 0) {
-  console.error(`\n${String(failures.length)} check(s) failed.`);
-}
 // A launch that found no worker leaves its browser open: the exit closes it.
-process.exit(failures.length > 0 ? 1 : 0);
+finish();
