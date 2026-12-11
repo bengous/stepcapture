@@ -407,12 +407,12 @@ check(
 );
 // The popup closes as the settings open; the side panel stays.
 await panel.click("#settings");
-check(
-  "the side panel stays open as the settings open",
-  (await until("the settings page", async () =>
-    context.pages().some((page) => page.url().endsWith("/options.html")),
-  )) && !panel.isClosed(),
-);
+const settingsOpen = (): Promise<boolean> =>
+  Promise.resolve(context.pages().some((page) => page.url().endsWith("/options.html")));
+const settingsOpened = await until("the settings page", settingsOpen);
+// The popup closes once the settings page has opened: the panel is read a moment after.
+await Bun.sleep(300);
+check("the side panel stays open as the settings open", settingsOpened && !panel.isClosed());
 await panel.click("#clear");
 await Bun.sleep(300);
 check(
