@@ -96,7 +96,9 @@ const JPEG_QUALITY = 0.9;
 function framedImage(dataUrl: string, highlight: Highlight): Promise<string> {
   const jpeg = dataUrl.startsWith("data:image/jpeg");
   return redrawn(dataUrl, ({ width }) => ({
-    ...(jpeg ? { type: "image/jpeg", quality: JPEG_QUALITY } : { type: "image/png" }),
+    ...(jpeg
+      ? { type: "image/jpeg", quality: JPEG_QUALITY }
+      : { type: "image/png", compact: true }),
     draw: highlightDrawing(highlight, width / highlight.viewport.width),
   }));
 }
