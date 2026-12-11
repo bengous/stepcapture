@@ -119,12 +119,16 @@ export async function writeInFolder(
       await writable.write(data);
       await writable.close();
     } catch (error) {
-      await writable.abort().catch(() => {});
+      await writable.abort().catch(() => {
+        // The write's own error is the one to throw: an abort that fails leaves only the temporary file.
+      });
       throw error;
     }
   } catch (error) {
     if (created) {
-      await folder.removeEntry(file).catch(() => {});
+      await folder.removeEntry(file).catch(() => {
+        // The write's own error is the one to throw: the empty file left behind is the lesser harm.
+      });
     }
     throw error;
   }

@@ -21,8 +21,9 @@ export const widgetTab = (): number | null => shownIn;
 
 /** What a capture waits for before it reads where the widget shows: the service worker working it out as it starts. */
 export function widgetKnownOnce(working: Promise<unknown>): void {
-  // Failing to work it out leaves it shown nowhere: a capture then waits on no widget, as before any was sent.
-  known = working.catch(() => {});
+  known = working.catch(() => {
+    // Failing to work it out leaves it shown nowhere: a capture then waits on no widget, as before any was sent.
+  });
 }
 
 function tell(tabId: number, on: boolean): Promise<unknown> {
@@ -37,7 +38,9 @@ function tell(tabId: number, on: boolean): Promise<unknown> {
 export async function widgetOff(tabId: number | undefined): Promise<() => void> {
   await known;
   if (tabId === undefined || tabId !== shownIn) {
-    return () => {};
+    return () => {
+      // No widget was taken off: none to bring back.
+    };
   }
   const off = await Promise.race([
     // No recorder in the page answers (it is loading, or gone): nothing there draws the widget either.
@@ -49,8 +52,9 @@ export async function widgetOff(tabId: number | undefined): Promise<() => void> 
     }),
   ]);
   const back = (): void => {
-    // The page went away meanwhile: there is nothing to bring back.
-    tell(tabId, false).catch(() => {});
+    tell(tabId, false).catch(() => {
+      // The page went away meanwhile: there is nothing to bring back.
+    });
   };
   if (off === "late") {
     back();

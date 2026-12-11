@@ -9,7 +9,9 @@ let chain: Promise<unknown> = Promise.resolve();
 /** Runs tasks one after another: steps arrive faster than a screenshot and a storage write complete. */
 export function serial<T>(task: () => Promise<T>): Promise<T> {
   const run = chain.then(task);
-  chain = run.catch(() => {});
+  chain = run.catch(() => {
+    // The caller of `serial` reads the failure: the chain only waits for its turn.
+  });
   return run;
 }
 

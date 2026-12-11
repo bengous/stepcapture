@@ -74,6 +74,15 @@ const MOVED_ON =
 const TRANSITION_WAIT_MS = 3000;
 const TRANSITION_POLL_MS = 100;
 
+/** Lets each promise fail before it is awaited, later, where its failure is read: until then, it is not unhandled. */
+function awaitedLater(...promises: readonly (Promise<unknown> | null)[]): void {
+  for (const promise of promises) {
+    promise?.catch(() => {
+      // Read where it is awaited.
+    });
+  }
+}
+
 /** Whether a frame said, at one of `moments`, that its page was in a view transition. */
 function inTransition(moments: readonly Measured[]): boolean {
   return moments.some(({ top, others }) =>
@@ -139,7 +148,7 @@ function pastTransition(tabId: number, take: () => Promise<Capture>): Promise<Re
     return { taken, address: await addressOf(tabId) };
   })();
   retaking.set(tabId, retaken);
-  retaken.catch(() => {});
+  awaitedLater(retaken);
   return retaken;
 }
 
@@ -188,26 +197,26 @@ export function capture(
     // The widget in the page is taken off before anything is measured or captured (`src/widget/out-of-shot.ts`).
     const widgetBack = await widgetOff(tab.id);
     const during = tab.id === undefined ? null : measure(tab.id);
-    during?.catch(() => {});
+    awaitedLater(during);
     // Asked with the fields, as the capture starts: the element is placed where the image shows it.
     const located = tab.id === undefined || spot === null ? null : askWhereIs(tab.id, spot);
-    located?.catch(() => {});
+    awaitedLater(located);
     const png = await chrome.tabs
       .captureVisibleTab(tab.windowId, { format: "png" })
       .finally(widgetBack);
     const after = tab.id === undefined ? null : measure(tab.id);
-    after?.catch(() => {});
+    awaitedLater(after);
     const measured = Promise.all([during, after]).then((moments) =>
       moments.filter((one) => one !== null),
     );
-    measured.catch(() => {});
+    awaitedLater(measured);
     const highlight =
       spot === null || located === null
         ? Promise.resolve(null)
         : Promise.all([located, during?.catch(() => null) ?? null]).then(([found, moment]) =>
             highlightOf(found, spot.sent, moment),
           );
-    highlight.catch(() => {});
+    awaitedLater(highlight);
     return { png, measured, sent, highlight };
   };
   return pastTransitions(tab.id, () => once().catch(once));
@@ -274,7 +283,7 @@ export function captureFor(
       ? capture(tab, sent, spot)
       : sleep(SHOT_DELAY_MS).then(async () => capture(await chrome.tabs.get(tabId), [], spot));
   // Awaited by `stored`, later: a step waits its turn behind the ones before it.
-  capturing.catch(() => {});
+  awaitedLater(capturing);
   return capturing;
 }
 

@@ -1,7 +1,7 @@
 import { prettifyError } from "zod";
 
 import { saveCard } from "../card/card-files.ts";
-import { cardMasks, renderCard } from "../card/element-card.ts";
+import { cardMasks, renderCard, warnOnIcon } from "../card/element-card.ts";
 import { exportSession, exportState, forgetExport } from "../export/export.ts";
 import type { Session, StepDraft } from "../export/session.ts";
 import { done, RequestSchema } from "../messages.ts";
@@ -27,7 +27,9 @@ async function broadcast(session: Session, recording: boolean): Promise<void> {
     type: "state",
     recording,
     maskValues: session.maskValues,
-  }).catch(() => {});
+  }).catch(() => {
+    // A tab closed, or a page without the recorder yet: a recorder asks its state as it starts (`status`).
+  });
 }
 
 /** Adds a step to the recording, with the capture started for it when it arrived. */
@@ -49,6 +51,20 @@ function addStep(draft: StepDraft, capturing: Promise<Capture>): Promise<void> {
     });
   });
 }
+
+/**
+ * Adds a step that a page or a navigation of tab `tabId` sent: nothing there can tell the tester that it was not kept,
+ * so the toolbar icon says it, until the next shortcut clears it.
+ */
+const addHeardStep = (
+  tabId: number,
+  draft: StepDraft,
+  capturing: Promise<Capture>,
+): Promise<void> =>
+  addStep(draft, capturing).catch(async (error: unknown) => {
+    await warnOnIcon(tabId, `une étape n'a pas pu être enregistrée (${messageOf(error)}).`);
+    throw error;
+  });
 
 async function start(name: string, maskValues: boolean): Promise<void> {
   // Every screenshot and the export read the settings: a recording that could keep neither does not start.
@@ -178,7 +194,7 @@ async function handlePage(
       return done(message.type, await saveCard(message, sender));
     case "step": {
       if (heard && session.recording && capturing !== null) {
-        await addStep(message.step, capturing);
+        await addHeardStep(session.tabId, message.step, capturing);
       }
       return done(message.type, null);
     }
@@ -286,7 +302,7 @@ chrome.tabs.onUpdated.addListener((tabId, change, tab) => {
   }
   void load().then(async (session) => {
     if (session !== null && session.recording && session.tabId === tabId) {
-      await addStep(navigation(tab), captureFor("navigate", tabId, tab));
+      await addHeardStep(tabId, navigation(tab), captureFor("navigate", tabId, tab));
     }
   });
 });
