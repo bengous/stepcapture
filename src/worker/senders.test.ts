@@ -27,6 +27,7 @@ test("only the extension's pages start, stop, export, clear or change the settin
     "stop",
     "resume",
     "pick",
+    "unpick",
     "delete",
     "export",
     "clear",

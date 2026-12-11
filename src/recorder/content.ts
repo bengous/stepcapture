@@ -23,6 +23,7 @@ import { showWidget, widgetCapturing } from "../widget/widget.ts";
 import { locator } from "../xpath/locate.ts";
 import { clickTargetOf, isField, isTyped, typedValueOf } from "./controls.ts";
 import { editableText, editingHostOf, isEditingHost } from "./editable.ts";
+import { askExpected, cancelCard } from "./expect-card.ts";
 import { pageAddress, shownAddress } from "./frame-address.ts";
 import { watchKeyChoices } from "./key-choice.ts";
 import { listen } from "./listen.ts";
@@ -231,11 +232,11 @@ function onChosen(pointing: Pointing, element: Element): void {
     return;
   }
   const { name, text, tag } = descriptionOf(element, maskValues);
-  // oxlint-disable-next-line no-alert -- the page's own prompt is the one input that works on any site without injecting UI
-  const note = globalThis.prompt(`Résultat attendu pour ${name || text.slice(0, 60) || tag} :`);
-  if (note !== null && note.trim() !== "") {
-    send("expect", element, note.trim());
-  }
+  void askExpected(element, name || text.slice(0, 60) || tag).then((note) => {
+    if (note !== null && recording) {
+      send("expect", element, note);
+    }
+  });
 }
 
 // A "show password" button turns the field into one of type `text`: what was a password field stays one, in a step
@@ -305,6 +306,10 @@ chrome.runtime.onMessage.addListener(
       if (!recording && currentPointing() === "expect") {
         stopPointing();
       }
+      // An expected result written once the recording stopped would make no step.
+      if (!recording) {
+        cancelCard();
+      }
     } else if (message.type === "copy") {
       copyMasks = null;
       ask({ type: "status" }).then(
@@ -321,6 +326,9 @@ chrome.runtime.onMessage.addListener(
       if (currentPointing() === null) {
         showNotice(cardSavedNotice(message.files));
       }
+    } else if (message.type === "unpick") {
+      stopPointing();
+      cancelCard();
     } else if (recording) {
       startPointing("expect", onChosen);
     }

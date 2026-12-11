@@ -109,7 +109,7 @@ async function record(maskValues: boolean, pinShownFirst = false): Promise<void>
   await popup.open();
   await popup.run(`document.querySelector('#mask').checked = ${String(maskValues)}, 1`);
   await popup.start(maskValues ? "Connexion masquée" : "Connexion");
-  await popup.waitText("#summary", (text) => text.startsWith("Enregistre ·"));
+  await popup.waitText("#summary", (text) => text.startsWith("En cours ·"));
   await settled();
 
   await app.getByLabel("Nom d'utilisateur").fill(USER);

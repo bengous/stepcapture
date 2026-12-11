@@ -204,7 +204,7 @@ async function record(maskValues: boolean, zoom: number): Promise<void> {
   await popup.open();
   await popup.run(`document.querySelector('#mask').checked = ${String(maskValues)}, 1`);
   await popup.start(`Saisie ${how}`);
-  await popup.waitText("#summary", (text) => text.startsWith("Enregistre ·"));
+  await popup.waitText("#summary", (text) => text.startsWith("En cours ·"));
   await settled();
 
   await app.locator("#nom").fill(VALUES.nom);
@@ -408,7 +408,7 @@ async function recordDrawn(maskValues: boolean): Promise<void> {
   await popup.open();
   await popup.run(`document.querySelector('#mask').checked = ${String(maskValues)}, 1`);
   await popup.start(`Cadres ${how}`);
-  await popup.waitText("#summary", (text) => text.startsWith("Enregistre ·"));
+  await popup.waitText("#summary", (text) => text.startsWith("En cours ·"));
   await settled();
   // Playwright's clicks miss in a frame enlarged by `zoom`: the fields are focused, then typed in.
   for (const [frame, [code, tag]] of Object.entries(DRAWN_VALUES)) {
@@ -591,7 +591,7 @@ async function recordTurned(maskValues: boolean): Promise<void> {
   await popup.open();
   await popup.run(`document.querySelector('#mask').checked = ${String(maskValues)}, 1`);
   await popup.start(`Cadres ${how}`);
-  await popup.waitText("#summary", (text) => text.startsWith("Enregistre ·"));
+  await popup.waitText("#summary", (text) => text.startsWith("En cours ·"));
   await settled();
   for (const [frame, [code, tag]] of Object.entries(TURNED_VALUES)) {
     await app.frameLocator(`#${frame}`).locator("#code").focus();

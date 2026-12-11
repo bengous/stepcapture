@@ -11,6 +11,7 @@ import { z } from "zod";
 import { SessionSchema } from "../src/export/session.ts";
 import type { Session, Step } from "../src/export/session.ts";
 import {
+  answerExpected,
   exportMismatch,
   openReport,
   launch,
@@ -178,7 +179,7 @@ try {
     (await popup.visible("#start-form")) && !(await popup.visible("#session")),
   );
   await popup.start("Créer un employé");
-  const started = await popup.waitText("#summary", (text) => text.startsWith("Enregistre ·"));
+  const started = await popup.waitText("#summary", (text) => text.startsWith("En cours ·"));
   const heading = await popup.text("#title");
   check(
     "starting from the popup records the active tab, under the scenario's name",
@@ -213,8 +214,8 @@ try {
   await settled();
 
   await pickExpectation();
-  app.once("dialog", (dialog) => void dialog.accept("Un message confirme la création"));
   await app.locator(".toast").click();
+  await answerExpected(app, "Un message confirme la création");
   await settled();
 
   await pickExpectation();
@@ -224,8 +225,8 @@ try {
   await settled();
 
   await pickExpectation();
-  app.once("dialog", (dialog) => void dialog.dismiss());
   await app.locator("h6").first().click();
+  await answerExpected(app, null);
   const recorded = await settled();
 
   const expected =
@@ -411,7 +412,7 @@ try {
   await app.getByLabel("Canton").selectOption("Genève");
   check("nothing is recorded while stopped", (await settled())?.steps.length === total);
   await popup.click("#resume");
-  await popup.waitText("#summary", (text) => text.startsWith("Enregistre ·"));
+  await popup.waitText("#summary", (text) => text.startsWith("En cours ·"));
   await app.getByLabel("Canton").selectOption("Fribourg");
   const resumed = await settled();
   check(
@@ -435,6 +436,16 @@ try {
     "the popup says the export is written, with the path the browser wrote it to",
     exported === `Exporté : ${zipPath}`,
     exported,
+  );
+  const exportedAt = String(
+    await popup.run(
+      `(() => { const box = document.querySelector("#exported").getBoundingClientRect(); return JSON.stringify({ bottom: Math.round(box.bottom), height: innerHeight, steps: document.querySelectorAll("#steps li").length }); })()`,
+    ),
+  );
+  check(
+    "the popup shows its export line without a scroll, below many steps",
+    JSON.parse(exportedAt).bottom <= JSON.parse(exportedAt).height,
+    exportedAt,
   );
   check(
     "the export lands in the test profile, never in the user Downloads",
@@ -738,7 +749,7 @@ try {
   await closing.bringToFront();
   await popup.open();
   await popup.start("Onglet fermé");
-  await popup.waitText("#summary", (text) => text.startsWith("Enregistre ·"));
+  await popup.waitText("#summary", (text) => text.startsWith("En cours ·"));
   await settled();
   await closing.close();
   await app.bringToFront();
@@ -757,7 +768,7 @@ try {
     `recording: ${String(ended?.recording)} · summary: ${endedSummary} · #resume shown: ${String(resumeShown)} · #pick shown: ${String(pickShown)}`,
   );
   await popup.click("#resume");
-  await popup.waitText("#summary", (text) => text.startsWith("Enregistre ·"));
+  await popup.waitText("#summary", (text) => text.startsWith("En cours ·"));
   await app.getByLabel("Canton").selectOption("Fribourg");
   const moved = await settled();
   const activeTab = await worker.evaluate(

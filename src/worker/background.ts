@@ -12,10 +12,10 @@ import type { Capture } from "../screenshots/shots.ts";
 import { loadSettings, readSettings, saveSettings } from "../settings/settings.ts";
 import { endIfTabGone, navigation, tabExists } from "./recorded-tab.ts";
 import "../export/settle-downloads.ts";
-import { copyInActiveTab, runShortcut, tellPage } from "./run-command.ts";
+import { copyInActiveTab, pick, runShortcut, tellPage, unpick } from "./run-command.ts";
 import { fromExtensionPage, isPageRequest } from "./senders.ts";
 import type { PageRequest } from "./senders.ts";
-import { forgetStepLost, saidIfLost, warnAgain } from "./step-lost.ts";
+import { forgetStepLost, lostWarning, saidIfLost, warnAgain } from "./step-lost.ts";
 import { load, removeShots, save, serial } from "./storage.ts";
 import "./surface.ts";
 import { widgetAction, widgetFor, widgetPlace } from "./widget.ts";
@@ -149,15 +149,6 @@ async function clear(): Promise<void> {
   });
 }
 
-async function pick(): Promise<void> {
-  const session = await endIfTabGone();
-  if (session === null || !session.recording) {
-    throw new Error("Start a recording first.");
-  }
-  await chrome.tabs.update(session.tabId, { active: true });
-  await tellPage(session.tabId, { type: "pick" }, 0);
-}
-
 /** What the recorder of a page asks: only the frames of the recorded tab are heard; a card, only a top frame. */
 async function handlePage(
   message: PageRequest,
@@ -223,8 +214,9 @@ async function handleExtensionPage(
       await resume();
       return done(message.type, null);
     }
-    case "pick": {
-      await pick();
+    case "pick":
+    case "unpick": {
+      await (message.type === "pick" ? pick() : unpick());
       return done(message.type, null);
     }
     case "copy":
@@ -235,6 +227,8 @@ async function handleExtensionPage(
     }
     case "get":
       return done(message.type, await endIfTabGone());
+    case "step-lost":
+      return done(message.type, await lostWarning());
     case "export":
       return done(message.type, await serial(exportSession));
     case "export-state":

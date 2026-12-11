@@ -9,7 +9,7 @@ import { mkdir, mkdtemp, readdir, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 
-import type { Dialog, Locator } from "playwright";
+import type { Locator } from "playwright";
 
 import {
   definedEnv,
@@ -181,7 +181,7 @@ try {
   await popup.click("#mask");
   await sleep(1300);
   await seat.press("Return");
-  await popup.waitText("#summary", (text) => text.startsWith("Enregistre ·"));
+  await popup.waitText("#summary", (text) => text.startsWith("En cours ·"));
   await sleep(1500);
   await seat.press("Escape");
   await sleep(800);
@@ -209,18 +209,12 @@ try {
   await sleep(800);
   await pointWith("e");
   await sleep(800);
-  const prompted = new Promise<Dialog>((settle) => {
-    page.once("dialog", settle);
-  });
   await clickOn(corner, page.locator(".toast"), 300);
-  const dialog = await prompted;
+  // The card asking the expected result opens under the element, with the keyboard.
   await sleep(900);
   await typeSlowly(NOTE);
   await sleep(700);
   await seat.press("Return");
-  await sleep(600);
-  // Where the native Return did not reach the prompt, it is answered with the same words.
-  await dialog.accept(NOTE).catch(() => null);
   await sleep(1500);
 
   caption("The popup lists the steps; typed and chosen values are masked");

@@ -113,7 +113,7 @@ try {
   const popup = popupDriver(browser.worker, browser.port);
   await popup.open();
   await popup.start("Dossier choisi");
-  await popup.waitText("#summary", (text) => text.startsWith("Enregistre ·"));
+  await popup.waitText("#summary", (text) => text.startsWith("En cours ·"));
   await app.getByLabel("Canton").selectOption("Valais");
   await popup.waitText("#summary", (text) => text.includes("2 étapes"));
   await popup.click("#stop");

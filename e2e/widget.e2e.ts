@@ -9,7 +9,7 @@ import type { Page } from "playwright";
 import { z } from "zod";
 
 import { DARK } from "../src/theme/palette.ts";
-import { launch, popupDriver, readExport, rgbOf, startApp } from "./kit.ts";
+import { answerExpected, launch, popupDriver, readExport, rgbOf, startApp } from "./kit.ts";
 import { colourIn } from "./pixels.ts";
 import type { Box } from "./pixels.ts";
 import { checker, clickPart, partOf, storeOf, until, widgetShown } from "./widget-kit.ts";
@@ -247,10 +247,8 @@ check(
 );
 await clickPart(app, cdp, "data-act", "pick");
 await until("the widget to go", async () => !(await widgetShown(app)));
-app.once("dialog", (dialog) => {
-  void dialog.accept("L'employé est créé");
-});
 await app.locator(".toast").click();
+await answerExpected(app, "L'employé est créé");
 await until("the expected result", async () => (await stepCount()) > expecting);
 const expected = (await session())?.steps.find((step) => step.kind === "expect");
 check(
@@ -399,6 +397,16 @@ check(
   await panel
     .locator("#last-shot img")
     .evaluate((image) => image instanceof HTMLImageElement && image.naturalWidth > 0),
+);
+// A narrow panel of a laptop's height: the steps keep a third of it at least, the screenshot shrinking for them.
+await panel.setViewportSize({ width: 320, height: 640 });
+const listShare = await panel.evaluate(
+  () => (document.querySelector("#steps")?.getBoundingClientRect().height ?? 0) / innerHeight,
+);
+check(
+  "in a narrow side panel of a laptop's height the steps keep a third of it",
+  listShare >= 1 / 3,
+  listShare.toFixed(2),
 );
 // A narrow, short panel: the buttons stay in view, the steps alone scroll.
 await panel.setViewportSize({ width: 320, height: 420 });

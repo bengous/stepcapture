@@ -3,6 +3,7 @@
 // meanwhile, since it must neither hide an element nor be chosen.
 import { PAGE } from "../theme/palette.ts";
 import { widgetPointing } from "../widget/widget.ts";
+import { cancelCard } from "./expect-card.ts";
 import { hideNotice, showNotice } from "./notice.ts";
 
 export type Pointing = "expect" | "copy";
@@ -183,7 +184,7 @@ export function currentPointing(): Pointing | null {
   return pointing;
 }
 
-/** Starts pointing in the top frame; a pointing of the other kind gives way to it. */
+/** Starts pointing in the top frame; a pointing of the other kind, or the card an expected result opened, gives way to it. */
 export function startPointing(
   next: Pointing,
   onChosen: (pointing: Pointing, element: Element) => void,
@@ -192,6 +193,7 @@ export function startPointing(
     return;
   }
   stopPointing();
+  cancelCard();
   pointing = next;
   widgetPointing(true);
   chosen = onChosen;

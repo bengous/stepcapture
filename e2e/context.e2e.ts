@@ -261,7 +261,7 @@ try {
   await popup.open();
   await popup.run(`document.querySelector('#mask').checked = true, 1`);
   await popup.start("Dossier Material");
-  await popup.waitText("#summary", (text) => text.startsWith("Enregistre ·"));
+  await popup.waitText("#summary", (text) => text.startsWith("En cours ·"));
   await settled();
 
   await app.getByRole("tab", { name: "Pièces" }).click();
@@ -489,7 +489,7 @@ try {
   await app.bringToFront();
   await popup.open();
   await popup.start("Réglages");
-  await popup.waitText("#summary", (text) => text.startsWith("Enregistre ·"));
+  await popup.waitText("#summary", (text) => text.startsWith("En cours ·"));
   await settled();
   await app.getByRole("listitem").nth(1).getByRole("button", { name: "Ouvrir" }).click();
   await app.getByRole("button", { name: "Langue" }).click();

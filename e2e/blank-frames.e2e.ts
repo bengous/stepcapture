@@ -107,7 +107,7 @@ try {
     await popup.run(`document.querySelector('#clear')?.click(), 1`);
     await popup.run(`document.querySelector('#mask').checked = ${String(maskValues)}, 1`);
     await popup.start(maskValues ? "Cadres masqués" : "Cadres");
-    await popup.waitText("#summary", (text) => text.startsWith("Enregistre ·"));
+    await popup.waitText("#summary", (text) => text.startsWith("En cours ·"));
     await settled();
     for (const [frame, note] of NOTES) {
       await app.frameLocator(frame).locator("body").click();

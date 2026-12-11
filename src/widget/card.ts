@@ -40,6 +40,11 @@ function pillOf(view: WidgetView): HTMLButtonElement {
     "pill",
   );
   pill.append(element("span", "dot"), String(view.count));
+  // Folded, it still says that a step was lost.
+  if (view.lost !== null) {
+    pill.append(element("span", "lost-mark", "!"));
+    pill.title = view.lost;
+  }
   return pill;
 }
 
@@ -55,11 +60,7 @@ function gripOf(): HTMLElement {
 
 function headOf(view: WidgetView): HTMLElement {
   const head = element("div", "head");
-  const status = element(
-    "span",
-    "status",
-    `${view.recording ? "Enregistre" : "Terminé"} · ${view.counted}`,
-  );
+  const status = element("span", "status", view.state);
   status.title = view.name === "" ? "Scénario sans nom" : view.name;
   head.append(element("span", "dot"), status, button("fold", "–", "Replier en pastille", "icon"));
   if (!view.recording) {
@@ -105,6 +106,8 @@ export function drawnParts(view: WidgetView, seen: number): readonly HTMLElement
   );
   exported.setAttribute("role", "status");
   const card = element("div", "card");
-  card.append(gripOf(), headOf(view), lines, actionsOf(view), exported);
+  const lost = element("p", "lost", view.lost ?? "");
+  lost.setAttribute("role", "alert");
+  card.append(gripOf(), headOf(view), lost, lines, actionsOf(view), exported);
   return [pillOf(view), card];
 }

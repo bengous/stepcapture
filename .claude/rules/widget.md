@@ -4,7 +4,12 @@ paths:
   - "src/worker/widget.ts"
   - "src/worker/surface.ts"
   - "src/pages/step-list.ts"
+  - "src/pages/step-line.ts"
+  - "src/worker/step-lost.ts"
+  - "src/recorder/expect-card.ts"
   - "e2e/widget*.ts"
+  - "e2e/step-lost.e2e.ts"
+  - "e2e/expect-card.e2e.ts"
 ---
 
 # Where the recording shows: side panel, popup, widget
@@ -17,6 +22,11 @@ paths:
 - The panel draws the phases the report guesses for a recording nobody edited (`phasesOf` and `isArrival` in `src/html-report/phases.ts`, the words of `phaseWords`): one guess for both. The panel stores none; the phase a person chooses lives in the report's story.
 - The toolbar icon and `_execute_action` open the side panel only while the action has no popup: `applySurface` (`src/worker/surface.ts`) sets both `setPanelBehavior` and `setPopup`, at load and at each change of the settings. Chrome opens a side panel only on a user gesture; the extension cannot choose its side, width or pin, which are Chrome's.
 
+## What all three say
+
+- They say the recording's state in the same words, `stateLine` in `src/pages/step-line.ts`.
+- A step the browser refused to store is said by the side panel, the popup and the widget as long as the icon's `!` stands, in one sentence, `lostWarning` (`src/worker/step-lost.ts`). The worker keeps its reason under `stepLost` in `chrome.storage.local`, and in its own memory when the storage refuses even that: the popup and the panel ask `step-lost` as they open and again on each change of `stepLost`, and the widget's view carries it as `lost`.
+
 ## The widget
 
 - It is drawn in the top frame only, which the worker alone decides: it sends `widget` and `capturing` to frame 0 and answers `status` with a widget for that frame only (`widgetFor` in `src/worker/widget.ts`), and the content script does not check again. Chromium fires `chrome.tabs.onZoomChange` as a tab loads a page, zoomed or not, and the worker sends the widget again on it: a page that opens gets the widget from its `status` answer and again a moment later, and no check can tell the first path is lost (`IMPOSSIBLE.md`). It lives in a closed shadow root on a custom element under `<html>` (`src/widget/dom.ts`), styled by a constructed stylesheet: a page's style-src policy refuses a `<style>` or a `<link>` from the content script, not `adoptedStyleSheets`. The host's own style is set with `!important`, since the page's CSS reaches the host; a `MutationObserver` (`keeper`) puts the host back when the page removes it, from a timer and `PUT_BACK_TRIES` times at most until the worker sends the widget again: put back in its callback, it meets a page's own observer that removes it, both forever in the same microtask checkpoint, and the tab freezes.
@@ -25,3 +35,10 @@ paths:
 - The content script stays zod-free: the widget takes only types from `src/messages.ts`, its actions from `src/widget/actions.ts`, and asks through `src/ask.ts`. The worker sends it a `WidgetView` (`src/widget/view.ts`) whenever the session, the export, the settings or the recording it was dismissed for change (`widgetPlace` changes as it is dragged, and is read at the next page), and honours its requests (`widget`, `widget-place`) only from the top frame of the recorded tab while the settings choose the widget (`fromWidget` in `src/worker/widget.ts`).
 - Its place is kept as fractions of the room the viewport leaves it (`src/widget/snap.ts`), so it lands at the same edge whatever the window's size.
 - It keeps its size on the screen at any browser zoom: the worker sends the tab's zoom (`chrome.tabs.getZoom`, again on `onZoomChange`) and the host's CSS `zoom` undoes it. Inside the host every length is the widget's own, the page's larger by that zoom: what it measures (`size`) and where it moves (`moveTo`, `at`) are converted at that edge, and the drag and the snap work in the page's pixels.
+
+## The card that asks an expected result
+
+- Once the element of **Pointer un résultat attendu** is clicked, the top frame draws a card under it (`askExpected` in `src/recorder/expect-card.ts`), built as the widget is: a closed shadow root on its own custom element, a constructed stylesheet, so that a page's strict policy does not refuse it.
+- Its guard is the widget's kind: a capture listener on `window`, registered through `listen`, that stops every event whose path holds the card's host and acts on trusted ones only. The card covers the page with its backdrop, so while it is open the page hears no key, click or focus of the tester. A click on the backdrop cancels, except within `OPENING_MS` of opening, the second click of a double click on the element.
+- The card is taken out of the page, then two frames pass, before the step is sent: its screenshot is taken after the page has drawn without it.
+- It is cancelled when the page navigates (the Navigation API's `navigate`), when another pointing starts, when the recording ends, and by `unpick`: Esc in the side panel, which keeps the keyboard until the page is clicked, sends it through the worker to the recorded tab.

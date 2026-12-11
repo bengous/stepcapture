@@ -334,7 +334,7 @@ try {
   );
   const pickCommand = assigned.find(({ name }) => name === "pick-expectation")?.shortcut ?? "";
   await popup.start("Recette dossiers");
-  await popup.waitText("#summary", (text) => text.startsWith("Enregistre ·"));
+  await popup.waitText("#summary", (text) => text.startsWith("En cours ·"));
   const pickKeys = String(
     await popup.run(
       `[...document.querySelectorAll('#pick-key kbd')].map((kbd) => kbd.textContent).join('+')`,

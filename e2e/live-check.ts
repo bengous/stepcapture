@@ -14,6 +14,7 @@ import {
   browserVersion,
   definedEnv,
   exportMismatch,
+  expectCardOpen,
   launch,
   POINTING_BORDER,
   popupDriver,
@@ -307,7 +308,7 @@ try {
   await type("Créer un employé");
   await seat.press("Return");
   const started = await popup
-    .waitText("#summary", (text) => text.startsWith("Enregistre ·"))
+    .waitText("#summary", (text) => text.startsWith("En cours ·"))
     .catch(() => "");
   check("Enter in the popup starts the recording", started !== "", started);
   await seat.press("Escape");
@@ -338,11 +339,13 @@ try {
     await sleep(800);
   }
   check("Alt+Shift+E starts pointing", await picking(), `${String(presses)} press(es)`);
-  page.once("dialog", (dialog) => {
-    void sleep(1500).then(() => dialog.accept(NOTE));
-  });
   await clickOn(corner, page.locator(".toast"));
-  await sleep(3000);
+  // The card asking the expected result takes the keyboard as it opens: native keys write the note and add it.
+  await sleep(800);
+  check("the card asking the expected result opens", await expectCardOpen(page));
+  await type(NOTE);
+  await seat.press("Return");
+  await sleep(2000);
 
   await shortcut("s");
   await popup.attach();
