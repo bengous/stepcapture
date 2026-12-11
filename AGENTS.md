@@ -1,6 +1,6 @@
 # Stepcapture: a manual browser test recorded for agents
 
-A Chrome, Edge and Brave extension: what it records, the export format and the permissions are in `README.md` and the pages under `docs/` it links to. Whoever installs it loads the built folder as is, on Windows as elsewhere, with no Node or Bun, and may read the README and that folder before letting the browser load it.
+A Chrome extension, which Brave loads too: what it records, the export format and the permissions are in `README.md` and the pages under `docs/` it links to. Whoever installs it loads the built folder as is, on Windows as elsewhere, with no Node or Bun, and may read the README and that folder before letting the browser load it.
 
 `src/` has one folder per subject, each with its unit tests; its root holds only what every context imports: the manifest, the command names, the requests (`messages.ts`, `ask.ts`) and `zod.ts`.
 

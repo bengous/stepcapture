@@ -87,14 +87,20 @@ async function originOf(
   await evaluate(
     `document.addEventListener("mousemove", (event) => { document.documentElement.dataset.pointer = event.clientX + "," + event.clientY; }), 1`,
   );
-  await seat.move(probe.x - 20, probe.y - 20);
-  await sleep(100);
-  await seat.move(probe.x, probe.y);
-  await sleep(300);
-  const [x = 0, y = 0] = String(await evaluate('document.documentElement.dataset.pointer ?? "0,0"'))
-    .split(",")
-    .map(Number);
-  return { x: probe.x - x * SCALE, y: probe.y - y * SCALE };
+  // The document may hear the pointer late, or not at once: only a position heard after the last move counts.
+  for (let attempt = 0; attempt < 10; attempt += 1) {
+    await seat.move(probe.x - 20, probe.y - 20);
+    await sleep(150);
+    await evaluate("delete document.documentElement.dataset.pointer, 1");
+    await seat.move(probe.x, probe.y);
+    await sleep(300);
+    const heard = await evaluate("document.documentElement.dataset.pointer ?? null");
+    if (typeof heard === "string") {
+      const [x = 0, y = 0] = heard.split(",").map(Number);
+      return { x: probe.x - x * SCALE, y: probe.y - y * SCALE };
+    }
+  }
+  throw new Error("The document never heard the pointer.");
 }
 
 /** Moves the pointer to the middle of `box` (CSS pixels of the document at `corner`) as a hand does, and clicks. */
@@ -186,17 +192,23 @@ try {
     }
     await sleep(100);
   }
-  await sleep(400);
+  // The panel stands at the window's right edge, whatever width the page has yet.
+  const side = await originOf((expression) => panel.run(expression), {
+    x: shop.x + (WINDOW.width - 150) * SCALE,
+    y: 500,
+  });
+  const panelWidth = Number(await panel.run("window.innerWidth"));
+  /** Enlarges the side panel around `middle`, a height in its CSS pixels, so that its text reads in the GIF. */
+  const zoomPanel = (middle: number): void => {
+    zoom(onScreen(side, { x: 0, y: middle - 1, width: panelWidth, height: 2 }), 1.9);
+  };
+  zoomPanel(150);
   await typeSlowly("Acheter un sac à dos");
   await sleep(500);
   await seat.press("Return");
   await panel.waitText("#summary", (text) => text.startsWith("En cours"));
-  await sleep(1200);
-  const inner = await page.evaluate(() => window.innerWidth);
-  const side = await originOf((expression) => panel.run(expression), {
-    x: shop.x + (inner + 60) * SCALE,
-    y: 500,
-  });
+  await sleep(1500);
+  zoom(null);
 
   caption("Test by hand: each click, field and page becomes a step, its element framed");
   await clickAt(shop, await boxOf(page.locator("#user-name")), 300);
@@ -205,8 +217,11 @@ try {
   await typeSlowly("secret_sauce", 35);
   await clickAt(shop, await boxOf(page.locator("#login-button")), 1500);
   await clickAt(shop, await boxOf(page.locator("#add-to-cart-sauce-labs-backpack")), 1300);
-  await clickAt(shop, await boxOf(page.locator(".shopping_cart_link")), 1600);
+  await clickAt(shop, await boxOf(page.locator(".shopping_cart_link")), 600);
+  zoomPanel((await panelBox("#steps")).y + 100);
   await recording.settled();
+  await sleep(800);
+  zoom(null);
 
   caption("Alt+Shift+E: point at what proves the result, write it in the card");
   await pointWith("e");
@@ -219,8 +234,11 @@ try {
   await sleep(500);
   await seat.press("Return");
   await recording.stepsReach(before + 1);
+  await sleep(300);
+  const last = await panelBox("#steps > li:last-child");
+  zoomPanel(last.y + last.height / 2 - 80);
+  await sleep(2200);
   zoom(null);
-  await sleep(2000);
 
   caption("Terminer, then Valider et exporter: one zip with steps.md, steps.json, steps.html");
   await clickAt(side, await panelBox("#stop"), 1200);
@@ -230,17 +248,20 @@ try {
   await sleep(400);
   const zip = await readExport(await exported(worker, panel));
   await panel.waitText("#exported", (text) => text.startsWith("Exporté"), 30);
+  const said = await panelBox("#exported");
+  zoomPanel(said.y + said.height / 2 + 60);
   await sleep(2500);
+  zoom(null);
   await seat.shortcut("s");
-  await sleep(600);
+  await sleep(400);
 
+  caption("steps.html, the report for people: every step, its screenshot framed");
   const folder = join(work, "export");
   await mkdir(folder, { recursive: true });
   await writeFile(join(folder, "steps.html"), zip.entries.get("steps.html") ?? "");
   await page.goto(`file://${folder}/steps.html`);
   await sleep(500);
   const report = await originOf((expression) => page.evaluate(expression), { x: 600, y: 400 });
-  caption("steps.html, the report for people: every step, its screenshot framed");
   const added = page.locator("article.step", { hasText: "Add to cart" }).first();
   await sleep(1500);
   await added.locator("figure.shot").evaluate((node) => {
