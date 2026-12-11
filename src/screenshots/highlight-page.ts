@@ -17,14 +17,64 @@ const PROBES = [
 ] as const;
 // Frames of the same origin climbed at most, to place the box in the top frame's viewport.
 const MAX_DEPTH = 8;
+// Ancestors of the element found at the old place tried as the step's element redrawn.
+const MAX_CLIMB = 8;
+// How much of the old box and of the element found there must be the same area, for the one to stand for the other.
+const SAME_PLACE = 0.6;
+// How long after a step the nodes the page adds are noted, to tell an element it redrew from one that was there.
+const WATCH_MS = 5000;
 
 interface Kept {
   readonly element: WeakRef<Element>;
   /** Where the click landed, in fractions of the framed box as it was then; `null` for a step no click made. */
   readonly at: { readonly fx: number; readonly fy: number } | null;
+  /** The element's tag, its box and the page's scroll as the step was sent, to find it again once redrawn. */
+  readonly tag: string;
+  readonly rect: Rect;
+  readonly scroll: { readonly x: number; readonly y: number };
+  readonly root: WeakRef<Document | ShadowRoot>;
 }
 
 const kept = new Map<string, Kept>();
+
+// The nodes the page added since a step was sent: an element found at the step's element's place stands for it only
+// when the page drew it since, never when it was there already (a sibling moved into the place of one removed).
+let added = new WeakSet<Node>();
+let watcher: MutationObserver | null = null;
+let stopWatching: ReturnType<typeof setTimeout> | undefined;
+
+function noteAdded(records: readonly MutationRecord[]): void {
+  for (const record of records) {
+    for (const node of record.addedNodes) {
+      added.add(node);
+    }
+  }
+}
+
+function watch(root: Document | ShadowRoot): void {
+  if (watcher === null) {
+    added = new WeakSet();
+    watcher = new MutationObserver(noteAdded);
+  }
+  watcher.observe(root, { childList: true, subtree: true });
+  clearTimeout(stopWatching);
+  stopWatching = setTimeout(() => {
+    watcher?.disconnect();
+    watcher = null;
+  }, WATCH_MS);
+}
+
+function isNew(element: Element): boolean {
+  if (watcher !== null) {
+    noteAdded(watcher.takeRecords());
+  }
+  for (let node: Node | null = element; node !== null; node = node.parentNode) {
+    if (added.has(node)) {
+      return true;
+    }
+  }
+  return false;
+}
 
 function isChoice(element: Element): element is HTMLInputElement {
   return (
@@ -93,7 +143,17 @@ export function markStep(element: Element, point: { x: number; y: number } | nul
           fx: clamp((point.x - box.left) / box.width),
           fy: clamp((point.y - box.top) / box.height),
         };
-  kept.set(mark, { element: new WeakRef(element), at });
+  const { left, top, width, height } = element.getBoundingClientRect();
+  const root = element.getRootNode();
+  watch(root instanceof ShadowRoot ? root : document);
+  kept.set(mark, {
+    element: new WeakRef(element),
+    at,
+    tag: element.tagName,
+    rect: { left, top, width, height },
+    scroll: { x: scrollX, y: scrollY },
+    root: new WeakRef(root instanceof ShadowRoot ? root : document),
+  });
   for (const old of kept.keys()) {
     if (kept.size <= KEPT) {
       break;
@@ -162,12 +222,55 @@ function outermost(): { x: number; y: number; viewport: Located["viewport"]; pla
 }
 
 /** Where the element of the step `mark` names is now, as the screenshot is taken. */
+/** How much of `one` and `other` is common, from 0 to 1: their intersection over their union. */
+function overlap(one: Rect, other: Rect): number {
+  const common = intersect(one, other);
+  if (common === null) {
+    return 0;
+  }
+  const shared = common.width * common.height;
+  return shared / (one.width * one.height + other.width * other.height - shared);
+}
+
+/**
+ * The element that stands where the step's element stood, when the page replaced it: a framework redraws a button
+ * as a new node after its click (React's "Add to cart" becomes "Remove"). It must be a node the page added since the
+ * step, of the same tag and about the same box, moved by the page's scroll since; an element the page closed or
+ * moved away has none, nor one removed whose place a sibling took.
+ */
+function redrawn(step: Kept): Element | null {
+  const was: Rect = {
+    ...step.rect,
+    left: step.rect.left - (scrollX - step.scroll.x),
+    top: step.rect.top - (scrollY - step.scroll.y),
+  };
+  const [x, y] = [was.left + was.width / 2, was.top + was.height / 2];
+  if (was.width <= 0 || was.height <= 0 || x < 0 || y < 0 || x >= innerWidth || y >= innerHeight) {
+    return null;
+  }
+  const root = step.root.deref();
+  const finder = root instanceof ShadowRoot && root.host.isConnected ? root : document;
+  let found = finder.elementFromPoint(x, y);
+  for (let depth = 0; found !== null && depth < MAX_CLIMB; depth += 1) {
+    if (
+      found.tagName === step.tag &&
+      overlap(found.getBoundingClientRect(), was) >= SAME_PLACE &&
+      isNew(found)
+    ) {
+      return found;
+    }
+    found = found.parentElement;
+  }
+  return null;
+}
+
 export function locate(mark: string): Located {
   const { x, y, viewport, placed } = outermost();
   const gone: Located = { seen: "gone", box: null, point: null, viewport, placed };
   const step = kept.get(mark);
-  const element = step?.element.deref();
-  if (step === undefined || element === undefined) {
+  const own = step?.element.deref();
+  const element = own?.isConnected === true ? own : step === undefined ? null : redrawn(step);
+  if (step === undefined || element === null) {
     return gone;
   }
   const box = framedBox(element);
@@ -176,8 +279,8 @@ export function locate(mark: string): Located {
   if (box === null || visible === null) {
     return gone;
   }
-  const own = shown(element);
-  const probed = own === null ? null : intersect(own, screen);
+  const drawn = shown(element);
+  const probed = drawn === null ? null : intersect(drawn, screen);
   const seen = covered(partsOf(element), probed ?? visible) ? "covered" : "visible";
   return {
     seen,

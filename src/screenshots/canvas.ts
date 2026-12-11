@@ -11,6 +11,7 @@ import {
   isFramed,
   showsRing,
 } from "./highlight.ts";
+import { pngOf } from "./png.ts";
 
 export interface Region {
   readonly left: number;
@@ -27,6 +28,11 @@ export interface Redraw<T extends ImageType> {
   /** The part of the capture kept, in its pixels; all of it by default. */
   readonly region?: Region;
   readonly draw?: (context: OffscreenCanvasRenderingContext2D) => void;
+  /**
+   * A PNG written by `png.ts` rather than the canvas, about two thirds its size, in a fraction of a second more per
+   * screen: for the images an export adds, not for a capture a step waits on.
+   */
+  readonly compact?: boolean;
 }
 
 function bytesOf(dataUrl: string): Uint8Array<ArrayBuffer> {
@@ -53,6 +59,7 @@ export async function redrawn<T extends ImageType>(
     type: encoded,
     quality,
     draw,
+    compact = false,
     region = { left: 0, top: 0, width: bitmap.width, height: bitmap.height },
   } = plan(bitmap);
   const canvas = new OffscreenCanvas(region.width, region.height);
@@ -73,6 +80,10 @@ export async function redrawn<T extends ImageType>(
   );
   bitmap.close();
   draw?.(context);
+  if (compact && encoded === "image/png") {
+    const { data } = context.getImageData(0, 0, region.width, region.height);
+    return `data:${encoded};base64,${base64Of(await pngOf(data, region.width, region.height))}`;
+  }
   const blob = await canvas.convertToBlob(
     quality === undefined ? { type: encoded } : { type: encoded, quality },
   );
