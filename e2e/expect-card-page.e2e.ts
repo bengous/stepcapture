@@ -256,7 +256,7 @@ await app.evaluate(() => {
 await heardByPage(app);
 await app.keyboard.type("secret");
 // Raising the card again under a still mouse makes the page see the mouse leave its element: that is all it may hear.
-const heardBlurred = (await heardByPage(app)).filter((type) => !/^(pointer|mouse)/.test(type));
+const heardBlurred = (await heardByPage(app)).filter((type) => !/^(pointer|mouse)/u.test(type));
 const blurred = await answer("");
 check(
   "a page that blurs the card: the page hears none of the keys and the note is whole",
