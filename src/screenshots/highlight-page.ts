@@ -56,11 +56,9 @@ function unwatch(): void {
 }
 
 function watch(root: Document | ShadowRoot, mark: string): void {
-  if (watcher === null) {
-    watcher = new MutationObserver((noted) => {
-      records.push(noted);
-    });
-  }
+  watcher ??= new MutationObserver((noted) => {
+    records.push(noted);
+  });
   watcher.observe(root, { childList: true, subtree: true });
   awaited.add(mark);
   clearTimeout(stopWatching);

@@ -121,7 +121,7 @@ const PointSchema = z.object({ x: z.number(), y: z.number() });
  * whether it is `visible` there, `covered` by another element, `gone` (removed, hidden or out of view), or
  * `unplaced` (in a frame whose place in the tab is unknown). `box` is `null` when it is gone or unplaced.
  */
-export const HighlightSchema = z.object({
+const HighlightSchema = z.object({
   seen: z.enum(["visible", "covered", "gone", "unplaced"]),
   box: z
     .object({
