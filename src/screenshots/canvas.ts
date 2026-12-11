@@ -1,16 +1,9 @@
 // A capture redrawn in the service worker: decoded, cut, drawn on and encoded again. A step's JPEG, its covered
 // fields and an element card's image all go through it.
-import type { Highlight } from "../export/session.ts";
 import { PAGE } from "../theme/palette.ts";
 import type { Covers } from "./covers.ts";
-import {
-  FRAME_EDGE_PX,
-  FRAME_LINE_PX,
-  RING_RADIUS_PX,
-  frameBox,
-  isFramed,
-  showsRing,
-} from "./highlight.ts";
+import { FRAME_EDGE_PX, FRAME_LINE_PX, RING_RADIUS_PX, frameBox, showsRing } from "./highlight.ts";
+import type { Framed } from "./highlight.ts";
 import { pngOf } from "./png.ts";
 
 export interface Region {
@@ -38,24 +31,33 @@ export interface Redraw<T extends ImageType> {
   readonly compact?: boolean;
 }
 
-function bytesOf(dataUrl: string): Uint8Array<ArrayBuffer> {
+/** The bytes of a data URL in base64. */
+export function bytesOf(dataUrl: string): Uint8Array<ArrayBuffer> {
   const binary = atob(dataUrl.slice(dataUrl.indexOf(",") + 1));
-  return Uint8Array.from(binary, (char) => char.codePointAt(0) ?? 0);
+  const bytes = new Uint8Array(binary.length);
+  for (let index = 0; index < binary.length; index += 1) {
+    bytes[index] = binary.codePointAt(index) ?? 0;
+  }
+  return bytes;
 }
 
-function base64Of(bytes: Uint8Array): string {
+/** A data URL of `type` holding `bytes`. */
+export function dataUrlOf<T extends ImageType>(
+  type: T,
+  bytes: Uint8Array,
+): `data:${T};base64,${string}` {
   const chunks: string[] = [];
   for (let at = 0; at < bytes.length; at += 0x80_00) {
     chunks.push(String.fromCodePoint(...bytes.subarray(at, at + 0x80_00)));
   }
-  return btoa(chunks.join(""));
+  return `data:${type};base64,${btoa(chunks.join(""))}`;
 }
 
-/** A capture, PNG or JPEG, redrawn as `plan` says once the capture's size is known. */
-export async function redrawn<T extends ImageType>(
+/** A capture, PNG or JPEG, redrawn as `plan` says once the capture's size is known: the image's file. */
+export async function redrawnFile<T extends ImageType>(
   image: string,
   plan: (size: { readonly width: number; readonly height: number }) => Redraw<T>,
-): Promise<`data:${T};base64,${string}`> {
+): Promise<{ readonly type: T; readonly bytes: Uint8Array<ArrayBuffer> }> {
   const type = image.startsWith("data:image/jpeg") ? "image/jpeg" : "image/png";
   const bitmap = await createImageBitmap(new Blob([bytesOf(image)], { type }));
   const {
@@ -85,12 +87,21 @@ export async function redrawn<T extends ImageType>(
   draw?.(context);
   if (compact && encoded === "image/png") {
     const { data } = context.getImageData(0, 0, region.width, region.height);
-    return `data:${encoded};base64,${base64Of(await pngOf(data, region.width, region.height))}`;
+    return { type: encoded, bytes: await pngOf(data, region.width, region.height) };
   }
   const blob = await canvas.convertToBlob(
     quality === undefined ? { type: encoded } : { type: encoded, quality },
   );
-  return `data:${encoded};base64,${base64Of(new Uint8Array(await blob.arrayBuffer()))}`;
+  return { type: encoded, bytes: new Uint8Array(await blob.arrayBuffer()) };
+}
+
+/** A capture, PNG or JPEG, redrawn as `plan` says once the capture's size is known, as a data URL. */
+export async function redrawn<T extends ImageType>(
+  image: string,
+  plan: (size: { readonly width: number; readonly height: number }) => Redraw<T>,
+): Promise<`data:${T};base64,${string}`> {
+  const { type, bytes } = await redrawnFile(image, plan);
+  return dataUrlOf(type, bytes);
 }
 
 const COVER_FILL = "#dee2e6";
@@ -159,13 +170,10 @@ export function outlined(
  * landed on a large element (`highlight.ts`). `scale` turns the top frame's CSS pixels into the capture's.
  */
 export function highlightDrawing(
-  highlight: Highlight,
+  highlight: Framed,
   scale: number,
 ): (context: OffscreenCanvasRenderingContext2D) => void {
   return (context) => {
-    if (!isFramed(highlight)) {
-      return;
-    }
     const box = frameBox(highlight.box);
     context.lineJoin = "round";
     context.setLineDash(highlight.seen === "covered" ? [8 * scale, 5 * scale] : []);
@@ -175,8 +183,8 @@ export function highlightDrawing(
       scale,
     );
     context.setLineDash([]);
-    const { point } = highlight;
-    if (showsRing(highlight) && point !== null) {
+    if (showsRing(highlight)) {
+      const { point } = highlight;
       outlined(
         context,
         (path) =>

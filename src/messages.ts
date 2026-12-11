@@ -3,7 +3,7 @@
 
 import type { Followed } from "./export/downloads.ts";
 import type { Exported, ExportState } from "./export/export.ts";
-import { StepDraftSchema, TargetSchema } from "./export/session.ts";
+import { PointSchema, StepDraftSchema, TargetSchema, ViewportSchema } from "./export/session.ts";
 import type { Immutable, Session, ShotKey, Step } from "./export/session.ts";
 import type { Settings, SettingsRead } from "./settings/defaults.ts";
 import { SettingsSchema } from "./settings/settings.ts";
@@ -42,7 +42,7 @@ export type Rect = z.infer<typeof RectSchema>;
  * transition, whose snapshot of the old view the screen may show over a document that no longer holds it.
  */
 export const FieldsReportSchema = z.object({
-  viewport: z.object({ width: z.number().nonnegative(), height: z.number().nonnegative() }),
+  viewport: ViewportSchema,
   fields: z.array(RectSchema.extend({ secret: z.boolean() })).max(20_000),
   frames: z
     .array(
@@ -65,8 +65,8 @@ export type FieldsReport = Immutable<z.infer<typeof FieldsReportSchema>>;
 export const LocatedSchema = z.object({
   seen: z.enum(["visible", "covered", "gone"]),
   box: RectSchema.nullable(),
-  point: z.object({ x: z.number(), y: z.number() }).nullable(),
-  viewport: z.object({ width: z.number().nonnegative(), height: z.number().nonnegative() }),
+  point: PointSchema.nullable(),
+  viewport: ViewportSchema,
   placed: z.boolean(),
 });
 export type Located = Immutable<z.infer<typeof LocatedSchema>>;
