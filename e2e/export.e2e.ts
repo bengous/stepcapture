@@ -1,8 +1,9 @@
 // The export's one download, followed to its end, in Playwright's Chromium with the unpacked extension.
 // - A profile that asks where to save each download (Chrome's `PromptForDownloadLocation`): headless, the browser
 //   cancels what it would ask about, as a tester's Cancel does. The export is then one download, reported cancelled
-//   in the popup, and the recording is kept; a popup opened again while a long recording's zip builds says it is
-//   being prepared, not that the last export was cancelled; an element card's two files are reported not saved.
+//   in the popup, and the recording is kept; a popup opened again while a long recording's zip builds (held there by
+//   the test) says it is being prepared, not that the last export was cancelled; an element card's two files are
+//   reported not saved.
 // - A recording of 100 steps, each with a full-size screenshot (1920 × 1080, part of it photo-like noise): one zip
 //   that completes, holds every image steps.md cites, and passes `unzip -t`.
 // Usage: bun e2e/export.e2e.ts, after bun run build.
@@ -124,6 +125,37 @@ async function enlarge(browser: Launched, app: Page): Promise<number> {
   }, LARGE_STEPS);
 }
 
+/**
+ * Holds the export of the recording `enlarge` made at its second screenshot, once it has stored that it read the first,
+ * until the function it gives back is called: a popup opened meanwhile meets the zip being built, however fast the
+ * machine builds it. The export reads each screenshot from storage, and the hold is a wrapper of that read in the
+ * service worker.
+ */
+async function holdExport(browser: Launched): Promise<() => Promise<void>> {
+  await browser.worker.evaluate(() => {
+    const local = chrome.storage.local;
+    const { get } = local;
+    const { promise: held, resolve: release } = Promise.withResolvers<void>();
+    Object.assign(globalThis, {
+      releaseExport: () => {
+        release();
+        Object.assign(local, { get });
+      },
+    });
+    // Every other read, the worker's own, goes through as it came.
+    const read = (keys: unknown, ...rest: unknown[]): unknown =>
+      Reflect.apply(get, local, [keys, ...rest]);
+    Object.assign(local, {
+      get: (keys: unknown, ...rest: unknown[]) =>
+        keys === "shot:large-1" ? held.then(() => read(keys, ...rest)) : read(keys, ...rest),
+    });
+  });
+  return () =>
+    browser.worker.evaluate(() => {
+      (globalThis as unknown as { releaseExport: () => void }).releaseExport();
+    });
+}
+
 /** Lets the popup close and opens it again, as a tester who clicked elsewhere then on the icon. */
 async function reopen(popup: PopupDriver, app: Page): Promise<void> {
   await popup.run("setTimeout(() => close(), 0), 1");
@@ -194,6 +226,7 @@ try {
   await app.bringToFront();
   await popup.open();
   await popup.waitText("#summary", (text) => text.includes(`${String(LARGE_STEPS)} étapes`));
+  const release = await holdExport(asking);
   await popup.click("#export");
   await reopen(popup, app);
   const building = await popup.waitText("#exported", (text) => text !== "");
@@ -205,9 +238,10 @@ try {
   const counted = await popup.waitText("#exported", (text) => /image \d+ sur \d+…$/u.test(text));
   check(
     "it then counts the screenshots ready as the zip builds",
-    /^Préparation de l'export : image \d+ sur \d+…$/u.test(counted),
+    counted === `Préparation de l'export : image 1 sur ${String(LARGE_STEPS)}…`,
     counted,
   );
+  await release();
   // The zip of a hundred full-size screenshots takes some seconds to build, more on a loaded machine (issue #53).
   const again = await popup.waitText(
     "#exported",
