@@ -328,10 +328,10 @@ async function record(maskValues: boolean, zoom: number): Promise<void> {
     (value) => value !== VALUES.nom && value !== VALUES.pw,
   );
   const leaked = unrepeated.filter(
-    (value) => zip.markdown.includes(value) || zip.json.includes(value),
+    (value) => zip.markdown.includes(value) || zip.json.includes(value) || zip.html.includes(value),
   );
   check(
-    `${how}: steps.md and steps.json ${maskValues ? "hold no value typed" : "hold the values typed"}`,
+    `${how}: steps.md, steps.json and steps.html ${maskValues ? "hold no value typed" : "hold the values typed"}`,
     maskValues ? leaked.length === 0 : leaked.includes(VALUES.note),
     leaked.join(", "),
   );

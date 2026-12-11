@@ -12,6 +12,7 @@ import { SessionSchema } from "../src/export/session.ts";
 import type { Session, Step } from "../src/export/session.ts";
 import {
   exportMismatch,
+  openReport,
   launch,
   popupDriver,
   readExport,
@@ -444,14 +445,26 @@ try {
   const zip = await readExport(zipPath);
   const shots = [...zip.entries.keys()].filter((name) => name.endsWith(".png"));
   check(
-    "the zip holds steps.md, steps.json and one image per step at its root",
-    zip.entries.size === total + 3 && shots.length === total + 1,
+    "the zip holds steps.html, steps.md, steps.json and one image per step at its root",
+    zip.entries.size === total + 4 && shots.length === total + 1,
     [...zip.entries.keys()].join("\n"),
   );
   check(
     "the zip's images are exactly those steps.md cites and steps.json names",
     exportMismatch(zip) === "",
     exportMismatch(zip),
+  );
+  const report = await openReport(context, zip, false);
+  check(
+    "steps.html, opened alone from the disk, shows every step and its screenshot, and asks nothing of the network",
+    report.steps === total + 1 &&
+      report.images === total + 1 &&
+      report.loaded === report.images &&
+      report.elsewhere.length === 0 &&
+      report.console.length === 0 &&
+      report.text.includes("Créer un employé") &&
+      report.text.includes("Un message confirme la création"),
+    JSON.stringify({ ...report, text: report.text.slice(0, 300) }),
   );
   check(
     "the zip passes unzip's integrity test",

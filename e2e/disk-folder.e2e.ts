@@ -154,13 +154,13 @@ try {
   await writeFile(zipPath, Buffer.from(files[zipName] ?? "", "base64"));
   const zip = await readExport(zipPath);
   check(
-    "that zip holds steps.md, steps.json and the images they cite, and passes unzip's test",
-    zip.entries.size === 4 && exportMismatch(zip) === "" && unzipProblem(zipPath) === "",
+    "that zip holds steps.html, steps.md, steps.json and the images they cite, and passes unzip's test",
+    zip.entries.size === 5 && exportMismatch(zip) === "" && unzipProblem(zipPath) === "",
     `${exportMismatch(zip)} ${unzipProblem(zipPath)}`,
   );
   check(
     "the export does not name the chosen folder",
-    !zip.markdown.includes(FOLDER) && !zip.json.includes(FOLDER),
+    !zip.markdown.includes(FOLDER) && !zip.json.includes(FOLDER) && !zip.html.includes(FOLDER),
   );
   check(
     "the popup's step list does not name the chosen folder",
@@ -186,7 +186,8 @@ try {
     "that zip is a whole export too, and does not name the folder",
     exportMismatch(fallbackZip) === "" &&
       !fallbackZip.markdown.includes(FOLDER) &&
-      !fallbackZip.json.includes(FOLDER),
+      !fallbackZip.json.includes(FOLDER) &&
+      !fallbackZip.html.includes(FOLDER),
     exportMismatch(fallbackZip),
   );
 

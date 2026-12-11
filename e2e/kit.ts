@@ -1,6 +1,6 @@
 // What the end-to-end check and the demo recording share: a local application to test, Chromium with the unpacked
 // extension, and a driver for the toolbar popup, which Playwright does not see as a page.
-import { mkdir, mkdtemp, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
@@ -992,10 +992,11 @@ export function popupDriver(worker: Worker, port: number): PopupDriver {
   return { open, attach, run, click, text, visible, waitText, start, screenshot };
 }
 
-/** An export zip as read from disk: its entries in order, and its `steps.md` and `steps.json`. */
+/** An export zip as read from disk: its entries in order, and its `steps.html`, `steps.md` and `steps.json`. */
 export interface ExportZip {
   readonly path: string;
   readonly entries: ReadonlyMap<string, Uint8Array>;
+  readonly html: string;
   readonly markdown: string;
   readonly json: string;
 }
@@ -1003,21 +1004,64 @@ export interface ExportZip {
 export async function readExport(path: string): Promise<ExportZip> {
   const entries = readZip(await Bun.file(path).bytes());
   const text = (name: string): string => new TextDecoder().decode(entries.get(name));
-  return { path, entries, markdown: text("steps.md"), json: text("steps.json") };
+  return {
+    path,
+    entries,
+    html: text("steps.html"),
+    markdown: text("steps.md"),
+    json: text("steps.json"),
+  };
 }
 
 const ExportShots = z.object({ steps: z.array(z.object({ shot: z.string().nullable() })) });
 
 /**
- * What the zip holds beyond what it should, or lacks: `steps.md` and `steps.json` at its root, then exactly the
- * images `steps.md` cites, which `steps.json` names too. Empty when they match.
+ * How `steps.html` departs from the rest of the zip: the data it holds is not `steps.json`, or its images, in order,
+ * are not the zip's, each the file itself or its data URL. Empty when they match.
  */
-export function exportMismatch({ entries, markdown, json }: ExportZip): string {
-  const cited = [...markdown.matchAll(/!\[step \d+\]\(([^)]+)\)/gu)].map((match) => match[1]);
+function reportMismatch({ entries, html, json }: ExportZip, cited: readonly string[]): string {
+  const data = /<script type="application\/json" id="stepcapture-steps">([^<]*)<\/script>/u.exec(
+    html,
+  )?.[1];
+  const problems: string[] = [];
+  if (data === undefined || JSON.stringify(JSON.parse(data)) !== JSON.stringify(JSON.parse(json))) {
+    problems.push("steps.html does not hold steps.json");
+  }
+  const sources = [...html.matchAll(/<img src="([^"]*)"/gu)].map((match) => match[1] ?? "");
+  const shown = sources.map((source, index) => {
+    const file = cited[index] ?? "";
+    const bytes = entries.get(file);
+    if (source === file) {
+      return true;
+    }
+    const type = file.endsWith(".png") ? "png" : "jpeg";
+    return (
+      bytes !== undefined &&
+      source === `data:image/${type};base64,${Buffer.from(bytes).toString("base64")}`
+    );
+  });
+  if (sources.length !== cited.length || shown.includes(false)) {
+    problems.push(
+      `steps.html shows ${String(sources.length)} images, ${String(shown.filter(Boolean).length)} of them the zip's, for ${String(cited.length)} cited`,
+    );
+  }
+  return problems.join("; ");
+}
+
+/**
+ * What the zip holds beyond what it should, or lacks: `steps.html`, `steps.md` and `steps.json` at its root, then
+ * exactly the images `steps.md` cites, which `steps.json` names too and `steps.html` shows, the same bytes. Empty
+ * when they match.
+ */
+export function exportMismatch(zip: ExportZip): string {
+  const { entries, markdown, json } = zip;
+  const cited = [...markdown.matchAll(/!\[step \d+\]\(([^)]+)\)/gu)].flatMap((match) =>
+    match[1] === undefined ? [] : [match[1]],
+  );
   const named = ExportShots.parse(JSON.parse(json)).steps.flatMap(({ shot }) =>
     shot === null ? [] : [shot],
   );
-  const expected = ["steps.md", "steps.json", ...cited];
+  const expected = ["steps.html", "steps.md", "steps.json", ...cited];
   const held = [...entries.keys()];
   return [
     ...(JSON.stringify(held) === JSON.stringify(expected)
@@ -1026,7 +1070,70 @@ export function exportMismatch({ entries, markdown, json }: ExportZip): string {
     ...(JSON.stringify(named) === JSON.stringify(cited)
       ? []
       : [`steps.json names ${named.join(",")}, steps.md cites ${cited.join(",")}`]),
-  ].join("; ");
+    reportMismatch(zip, cited),
+  ]
+    .filter((problem) => problem !== "")
+    .join("; ");
+}
+
+/** What a browser shows of a `steps.html` opened from the disk. */
+export interface OpenedReport {
+  /** The step sections. */
+  readonly steps: number;
+  readonly images: number;
+  /** Images the browser decoded. */
+  readonly loaded: number;
+  /** Every request the page made but for itself and the files beside it. */
+  readonly elsewhere: readonly string[];
+  /** The page's console messages, a refusal of its Content-Security-Policy included. */
+  readonly console: readonly string[];
+  readonly text: string;
+}
+
+/**
+ * Writes the export's `steps.html` in a new folder, alone or with every file of the zip, opens it from `file://` in a
+ * page of `context`, and reads what it shows once its images are decoded.
+ */
+export async function openReport(
+  context: BrowserContext,
+  zip: ExportZip,
+  withFiles: boolean,
+): Promise<OpenedReport> {
+  const folder = await mkdtemp(join(tmpdir(), "stepcapture-report-"));
+  for (const [name, data] of zip.entries) {
+    if (withFiles || name === "steps.html") {
+      await writeFile(join(folder, name), data);
+    }
+  }
+  const page = await context.newPage();
+  const requests: string[] = [];
+  const messages: string[] = [];
+  page.on("request", (request) => requests.push(request.url()));
+  page.on("console", (message) => messages.push(`${message.type()}: ${message.text()}`));
+  try {
+    await page.goto(`file://${folder}/steps.html`);
+    const shown = await page.evaluate(async () => {
+      const images = [...document.images];
+      for (const image of images) {
+        image.loading = "eager";
+      }
+      await Promise.all(images.map((image) => image.decode().catch(() => null)));
+      return {
+        steps: document.querySelectorAll("article.step").length,
+        images: images.length,
+        loaded: images.filter((image) => image.naturalWidth > 0).length,
+        text: document.body.innerText,
+      };
+    });
+    return {
+      ...shown,
+      elsewhere: requests.filter((url) => !url.startsWith(`file://${folder}/`)),
+      console: messages,
+    };
+  } finally {
+    await page.close();
+    await rm(folder, { recursive: true, force: true });
+  }
 }
 
 /** `unzip -t` on the file, the zip as an unzip tool reads it: empty when it passes. */

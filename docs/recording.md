@@ -20,6 +20,7 @@ The popup shows the scenario's name, its state and step count, and each step on 
 
 The export is one file, `Downloads/<export folder>/<date>_<scenario>.zip`, `Downloads/stepcapture/...` by default, or `<date>_<scenario>.zip` in the folder chosen on disk, when there is one ([below](#a-folder-chosen-on-disk)). Its files sit at its root, so that Windows' **Extract All**, which proposes a folder named after the zip, gives one folder `<date>_<scenario>` holding them:
 
+- `steps.html`: the scenario for a person, a page that opens in any browser with a double click, straight from the zip too: the screenshots are inside it while they weigh at most 64 MiB together; past that it shows the image files beside it, and says to open it from the extracted folder ([The report](report.md)).
 - `steps.md`: the scenario for an agent, one section per step.
 - `steps.json`: the same data, structured.
 - `step-NN.png` or `step-NN.jpg`: the screenshot after step NN, in the format set when it was taken; `steps.md` and `steps.json` name each file as it is in the zip.

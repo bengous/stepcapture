@@ -1,7 +1,10 @@
-// The recording as the one zip a tester exports, `steps.md`, `steps.json` and one image per step at its root, and
+// The recording as the one zip a tester exports, `steps.html`, `steps.md`, `steps.json` and one image per step at its
+// root, and
 // what became of it, kept under `export` until the recording changes, starts again or is cleared. The zip is written
 // in the folder the tester chose on disk when there is one and the browser gives access to it, else downloaded under
 // Downloads, the chosen folder's failure said with it.
+import { encodeHtml } from "../html-report/html.ts";
+import { EMBEDDED_SHOTS_MAX, reportShot, sessionHtml } from "../html-report/render.ts";
 import type { ImageFormat } from "../settings/defaults.ts";
 import { chosenFolder, unreachableReason, writeInFolder } from "../settings/disk-folder.ts";
 import { loadSettings } from "../settings/settings.ts";
@@ -60,9 +63,14 @@ function bytesOf(dataUrl: string): Uint8Array<ArrayBuffer> {
   return bytes;
 }
 
+interface Shot {
+  readonly entry: ZipEntry;
+  readonly dataUrl: string;
+}
+
 /** Each step's image, read from storage one at a time: a long recording holds hundreds of megabytes of them. */
-async function images(session: Session): Promise<(ZipEntry | null)[]> {
-  const read: (ZipEntry | null)[] = [];
+async function images(session: Session): Promise<(Shot | null)[]> {
+  const read: (Shot | null)[] = [];
   for (const [index, { shot }] of session.steps.entries()) {
     if (shot === null) {
       read.push(null);
@@ -72,7 +80,10 @@ async function images(session: Session): Promise<(ZipEntry | null)[]> {
     if (dataUrl === undefined) {
       throw new Error(`The screenshot of step ${String(index + 1)} is missing from storage.`);
     }
-    read.push({ name: shotFile(index, formatOf(dataUrl, index)), data: bytesOf(dataUrl) });
+    read.push({
+      entry: { name: shotFile(index, formatOf(dataUrl, index)), data: bytesOf(dataUrl) },
+      dataUrl,
+    });
   }
   return read;
 }
@@ -111,14 +122,36 @@ function store(state: ExportState): Promise<void> {
   return chrome.storage.local.set({ export: state });
 }
 
+/** `steps.html`, with the screenshots inside it while they weigh at most `EMBEDDED_SHOTS_MAX`, else beside it. */
+function reportOf(
+  session: Session,
+  shots: readonly (Shot | null)[],
+  json: string,
+): Uint8Array<ArrayBuffer> {
+  const weight = shots.reduce((total, shot) => total + (shot?.entry.data.length ?? 0), 0);
+  const embed = weight <= EMBEDDED_SHOTS_MAX;
+  return encodeHtml(
+    sessionHtml({
+      session,
+      shots: shots.map((shot) =>
+        shot === null ? null : reportShot(shot.entry.name, embed ? shot.dataUrl : null),
+      ),
+      json,
+      version: chrome.runtime.getManifest().version,
+    }),
+  );
+}
+
 async function zipOf(session: Session): Promise<Blob> {
   const shots = await images(session);
-  const names = shots.map((image) => image?.name ?? null);
+  const names = shots.map((shot) => shot?.entry.name ?? null);
+  const json = sessionJson(session, names);
   const encoder = new TextEncoder();
   const entries: ZipEntry[] = [
+    { name: "steps.html", data: reportOf(session, shots, json) },
     { name: "steps.md", data: encoder.encode(sessionMarkdown(session, names)) },
-    { name: "steps.json", data: encoder.encode(sessionJson(session, names)) },
-    ...shots.flatMap((image) => (image === null ? [] : [image])),
+    { name: "steps.json", data: encoder.encode(json) },
+    ...shots.flatMap((shot) => (shot === null ? [] : [shot.entry])),
   ];
   return new Blob(zipParts(entries, new Date()), { type: "application/zip" });
 }

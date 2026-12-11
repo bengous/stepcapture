@@ -265,10 +265,11 @@ async function record(maskValues: boolean): Promise<void> {
     const written = chosenOrTyped.filter(
       (value) =>
         zip.markdown.toLowerCase().includes(value.toLowerCase()) ||
-        zip.json.toLowerCase().includes(value.toLowerCase()),
+        zip.json.toLowerCase().includes(value.toLowerCase()) ||
+        zip.html.toLowerCase().includes(value.toLowerCase()),
     );
     check(
-      `${how}: steps.md and steps.json hold no value typed or chosen, a chip typed included`,
+      `${how}: steps.md, steps.json and steps.html hold no value typed or chosen, a chip typed included`,
       written.length === 0,
       written.join(", "),
     );
