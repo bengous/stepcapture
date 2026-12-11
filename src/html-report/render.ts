@@ -14,7 +14,6 @@ import { storyOf } from "./story.ts";
 import editorStyles from "./editor.css" with { type: "text" };
 import styles from "./report.css" with { type: "text" };
 
-export type { ReportShot } from "./step.ts";
 export { reportShot } from "./step.ts";
 
 const FONTS = fontDataUrls();

@@ -31,7 +31,7 @@ export interface StorySection {
   readonly title: string;
 }
 
-export type StoryItem = StoryStep | StorySection;
+type StoryItem = StoryStep | StorySection;
 
 export interface Story {
   /** The scenario's name as the person wrote it; `null` keeps the recorded one. */

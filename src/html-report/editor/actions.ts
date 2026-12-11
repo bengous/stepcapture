@@ -38,7 +38,7 @@ export interface Editor {
 }
 
 /** The index in the story's items of the step or the part `control` is in; -1 for none. */
-export function itemAt(story: Story, control: Element): number {
+function itemAt(story: Story, control: Element): number {
   const owner = control.closest<HTMLElement>("[data-ref], [data-section]");
   const section = owner?.dataset["section"];
   if (section !== undefined) {

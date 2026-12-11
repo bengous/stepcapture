@@ -7,7 +7,7 @@ import { placementsOf } from "./covers.ts";
 import type { Measured } from "./covers.ts";
 
 /** How far outside the element the frame is drawn, in CSS pixels, so that it hides none of it. */
-export const FRAME_OUTSET_PX = 5;
+const FRAME_OUTSET_PX = 5;
 /** The frame's yellow line, and the graphite line on each side of it that makes it show on any page. */
 export const FRAME_LINE_PX = 3;
 export const FRAME_EDGE_PX = 1;

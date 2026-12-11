@@ -8,7 +8,7 @@ import { EDIT } from "./labels.ts";
 import type { Story } from "./story.ts";
 
 /** What an export is made from. */
-export interface ExportInput {
+interface ExportInput {
   /** `steps.json` as the export wrote it, with any field the page does not read. */
   readonly recorded: Readonly<Record<string, unknown>>;
   readonly session: Session;
@@ -17,7 +17,7 @@ export interface ExportInput {
   readonly files: readonly (StepFiles | null)[];
 }
 
-export interface ExportFile {
+interface ExportFile {
   readonly name: string;
   readonly text: string;
   readonly type: string;

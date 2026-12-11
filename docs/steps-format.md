@@ -53,3 +53,13 @@ The step's `context`: the structures it sits in, outermost first, each with its 
   - `unplaced`: it is inside a frame of another origin whose place in the tab could not be told (no frame box of its size, or several); no frame is drawn.
 
 The element is measured as the screenshot is taken, not at the click: an action that scrolls the page or moves the element is framed where the screenshot shows it. The click's point is kept as a position inside the element and placed again on it. A checkbox or a radio button is framed with its label when the label is beside it. The frame is drawn a few pixels outside the element, so that it hides none of it; the ring where the click landed only on an element at least `RING_MIN_SIDE_PX` (80) CSS pixels wide and tall (`src/screenshots/highlight.ts`), where the frame alone would not say where the click was. `steps.md` writes it as `- element on the screenshot: 109 × 39 at (300, 310) of a 1280 × 800 view, clicked at (340, 330)`, and cites the framed image: `- screenshot, the element framed: ![step 2](step-02-framed.png) (as taken: step-02.png)`.
+
+## The edited `steps.json`
+
+**Exporter → JSON** in the report ([Editing it](report.md#editing-it)) writes the recording as the person shaped it. It is still a `steps.json`: every field above is kept, and `bun run replay` reads its `steps` in this order. It adds:
+
+- `name`: the scenario's name as the person wrote it, else the recorded one; `summary`: what the scenario checks, in the person's words, `""` when none.
+- `steps`: the steps shown, in the person's order. Each adds `recordedIndex`, its number in the recording (from 1, which names its image files, `step-NN.png`); `phase`, `given`, `when` or `then`, and `phaseGuessed`, `true` when the report guessed it and the person did not choose it; `part`, the title of the part it sits in, `null` before the first; `stepTitle` and `comment`, the person's title and comment, `null` when none. A step's own `note` stays the tester's words while recording.
+- `removedSteps`: the steps the person set aside, each with its `recordedIndex`.
+
+The edited `steps.md` (**Exporter → Markdown**) numbers the steps in that order, writes each part as `## Part: Boutique`, and adds under each step's heading `- phase: then (guessed)`, `- title (person): …`, `- comment (person): …`, and `- recorded as step 7` when its place changed. The zip's own `steps.json` and `steps.md` are the recording as it was.

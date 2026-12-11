@@ -11,7 +11,7 @@ import { isArrival, phasesOf } from "./story.ts";
 import type { Phase, Story, StorySection } from "./story.ts";
 
 /** A part's title, as it reads and as it is edited. */
-export function sectionBlock(item: StorySection): Html {
+function sectionBlock(item: StorySection): Html {
   return html`<div class="section" data-section="${item.id}">
     <h2 class="section-title read-only" id="part-${item.id}">${item.title}</h2>
     <div class="section-edit edit-only">
@@ -31,7 +31,7 @@ export function sectionBlock(item: StorySection): Html {
 }
 
 /** The band where the phase changes; dashed while the phase is the report's guess. */
-export function phaseBand(phase: Phase, chosen: boolean): Html {
+function phaseBand(phase: Phase, chosen: boolean): Html {
   return html`<div class="phase-band${chosen ? "" : " guessed"}" data-phase="${phase}">
     <span class="phase-word">${phaseWords(phase).word}</span>
     <span class="phase-hint"
@@ -41,7 +41,7 @@ export function phaseBand(phase: Phase, chosen: boolean): Html {
 }
 
 /** Where a title may be put, between two items, while editing. */
-export function insertPoint(at: number): Html {
+function insertPoint(at: number): Html {
   return html`<div class="insert edit-only">
     <button type="button" class="linkish" data-action="section" data-at="${at}">
       ${EDIT.addSection}

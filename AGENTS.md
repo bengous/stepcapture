@@ -13,7 +13,7 @@ A Chrome, Edge and Brave extension: what it records, the export format and the p
 | `src/screenshots/` | the capture of each step and the covers drawn on masked values |
 | `src/card/` | the element card, on the page's side and the service worker's |
 | `src/export/` | the recording's format (`session.ts`), `steps.md`, the zip, the downloads |
-| `src/html-report/` | `steps.html`, the report a person opens: its engine, its template, its stylesheet and its words |
+| `src/html-report/` | `steps.html`, the report a person opens and edits: its engine, its templates, its stylesheets, its words, and the page's script (`editor/`) |
 | `src/worker/` | the service worker (`background.ts`, its entry), who may ask what, storage, the shortcuts |
 | `src/settings/` | the settings' shape, defaults and schema, the export folder |
 | `src/pages/` | the popup and the settings page, with their html and css |
@@ -31,7 +31,7 @@ This file holds what every change needs. What concerns some files only is a rule
 | `element-card.md` | the element card and its clipboard write |
 | `settings.md` | the settings, the popup and options pages, who may ask what |
 | `recorder.md` | the frames the recorder runs in, its window listeners, a frame's address in a step, what frames share of the mask |
-| `html-report.md` | `steps.html`, its template, its stylesheet, its engine |
+| `html-report.md` | `steps.html`, its templates, its stylesheets, its engine, its script |
 | `theme.md` | a colour, a font, a stylesheet of the popup, the settings page or the report, what the extension draws in a page |
 | `masking.md` | what a step reads from the page (its name, its XPath candidates, the DOM block), and how a value is masked there |
 | `screenshot-covers.md` | the grey covers drawn on screenshots |

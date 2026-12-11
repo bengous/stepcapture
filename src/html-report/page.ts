@@ -44,7 +44,7 @@ export interface PageInput {
  * What the page may load: no network, its own script only, its fonts from itself, images from itself, or from the
  * files beside it when they are not inside it. `'self'` on a page opened from the disk reaches the disk only.
  */
-export function policy(linked: boolean, scriptHash: string): string {
+function policy(linked: boolean, scriptHash: string): string {
   return [
     "default-src 'none'",
     `script-src 'sha256-${scriptHash}'`,

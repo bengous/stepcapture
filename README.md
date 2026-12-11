@@ -34,7 +34,7 @@ The extension needs Chrome or Edge 126 or later. It is checked in Chromium, on t
 
 The export is one file, `Downloads/stepcapture/<date>_<scenario>.zip`, or `<date>_<scenario>.zip` in a folder chosen anywhere on disk (both are settings). Windows' **Extract All** gives one folder holding:
 
-- `steps.html`: the scenario for a person, to open with a double click in any browser: each step with what was done, on what, the expected result, its screenshot, and, folded, what automating it needs ([The report](docs/report.md));
+- `steps.html`: the scenario for a person, to open with a double click in any browser: each step with what was done, on what, the expected result, its screenshot, and, folded, what automating it needs. **Modifier** reshapes it there, with no extension: rename and reorder the steps, set some aside, title the parts, comment, mark each step **Étant donné**, **Quand** or **Alors** (guessed, to correct); **Enregistrer** writes it as a new file that opens and edits the same way, and **Exporter** gives the edited `steps.md`, `steps.json` or a PDF ([The report](docs/report.md));
 - `steps.md`: the scenario for an agent, one section per step;
 - `steps.json`: the same data, structured ([What a step holds](docs/steps-format.md));
 - `step-NN.png` or `step-NN.jpg`: the screenshot after step NN;
@@ -82,7 +82,7 @@ The export folder chosen on disk adds no permission to the manifest. It goes thr
 
 ### Network
 
-The extension sends nothing over the network. Its pages and service worker run under `connect-src 'none'` (`content_security_policy` in the manifest), which the browser enforces: any request from them fails. The pages' fonts come from the extension's own folder (`font-src 'self'`). The content script (`content.js`, one self-contained file) runs under the page's own policy instead; it makes no request and loads nothing. The extension exposes no web-accessible resource, so a page cannot probe for its files. The build refuses an output that holds a network call (`fetch`, `XMLHttpRequest`, `WebSocket`, `EventSource`, `sendBeacon`).
+The extension sends nothing over the network. Its pages and service worker run under `connect-src 'none'` (`content_security_policy` in the manifest), which the browser enforces: any request from them fails. The pages' fonts come from the extension's own folder (`font-src 'self'`). `steps.html` carries its own policy, `default-src 'none'`, which runs only the script written in it, named by its hash, and refuses any request: saving and exporting from it write local files. The content script (`content.js`, one self-contained file) runs under the page's own policy instead; it makes no request and loads nothing. The extension exposes no web-accessible resource, so a page cannot probe for its files. The build refuses an output that holds a network call (`fetch`, `XMLHttpRequest`, `WebSocket`, `EventSource`, `sendBeacon`).
 
 The service worker bundles one library, zod, to check every message a page sends it and every recording it reads back from storage. zod can compile its checks with `new Function`; Stepcapture turns that off (`jitless`), the browser's policy for extensions refuses it in any case, and the end-to-end check fails if the service worker reports such a refusal. The content script, the popup and the settings page hold no library: the settings they show are read and saved through the service worker, which checks them with zod. Recording starts only when the tester presses **Démarrer**, and only in the tab where they pressed it. The element card asks for no clipboard permission: the content script writes it with the page's own `navigator.clipboard`, in the user activation of the click that chose the element.
 
@@ -143,7 +143,7 @@ What else the mask is measured to leave:
 - [What a step holds](docs/steps-format.md): every field of `steps.json`, the XPath kinds, the context of a step.
 - [Masking](docs/masking.md): what the mask covers, in the text and in the screenshots, field by field.
 - [Recording, the export and the element card in detail](docs/recording.md).
-- [The report](docs/report.md): `steps.html`, what it shows, what it loads, and how to change it.
+- [The report](docs/report.md): `steps.html`, what it shows, how it is edited and saved, what it loads, and how to change it.
 - [The theme](docs/theme.md): the colours and the font of every screen, and where to change them.
 - [Replay an export](docs/replay.md), a developer's check that an export finds its elements again.
 - Developing: `AGENTS.md` gives the layout, the commands and the checks. `bun run check` runs the typecheck, the lint, the format check, the unit tests and the headless end-to-end flow, which the CI also runs on every pull request (`.github/workflows/`); `bun run verify:live` presses the shortcuts with native keys in a shown Chromium; `bun run verify:site` records on two third-party pages, needs the network and stays outside `bun run check`; it does not read the screenshots, which are read by eye on a recording of one's own. `bun run bench` (`bench/`) records trap pages and third-party pages with main's build and a change's and reports what differs, before the change is merged; none of it reaches `dist/`. `bun run install:brave` builds `origin/main` into `~/.local/share/stepcapture`, which the maintainer's Brave loads at launch (`--load-extension`).
