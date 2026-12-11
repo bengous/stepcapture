@@ -119,6 +119,12 @@ q {
   letter-spacing: -0.025em;
   overflow-wrap: anywhere;
 }
+/* A recording not masked is the everyday case: one quiet line, no banner. */
+.clear {
+  margin: -0.75rem 0 1rem;
+  font-size: 0.9375rem;
+  color: var(--muted);
+}
 .when {
   margin: 0 0 1rem;
   font-size: 1.125rem;
@@ -132,12 +138,11 @@ q {
   border-radius: 6px;
   font-size: 0.9375rem;
 }
-.mask.masked {
+.mask {
   color: var(--ink);
   background: var(--masked-soft);
   box-shadow: inset 3px 0 0 var(--masked);
 }
-.mask.clear,
 .linked {
   color: var(--ink);
   background: var(--clear-soft);

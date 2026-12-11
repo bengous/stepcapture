@@ -86,13 +86,14 @@ function key(session: Session): Html {
 }
 
 function header(session: Session, linked: boolean, timeZone: string | undefined): Html {
-  const mask = session.maskValues
-    ? { kind: "masked", short: WORDS.masked, long: WORDS.maskedLong }
-    : { kind: "clear", short: WORDS.passwordsOnly, long: WORDS.passwordsOnlyLong };
   return html`<header class="cover">
     <h1>${session.name === "" ? WORDS.unnamed : session.name}</h1>
     <p class="when">${dates(session, timeZone)} ${WORDS.steps(session.steps.length)}.</p>
-    <p class="mask ${mask.kind}"><strong>${mask.short}.</strong> ${mask.long}</p>
+    ${
+      session.maskValues
+        ? html`<p class="mask"><strong>${WORDS.masked}.</strong> ${WORDS.maskedLong}</p>`
+        : html`<p class="clear">${WORDS.clear}</p>`
+    }
     ${linked ? html`<p class="linked">${WORDS.linked}</p>` : null}
     <ol class="strip" aria-hidden="true">
       ${session.steps.map(

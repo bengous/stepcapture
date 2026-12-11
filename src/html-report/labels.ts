@@ -63,9 +63,7 @@ export const WORDS = {
   masked: "Valeurs saisies masquées",
   maskedLong:
     "Ce que le testeur a tapé ou choisi dans une liste est remplacé par •••• dans ce rapport et couvert d'un cadre gris sur les captures, là où la page le répète aussi. Restent visibles, comme dans steps.md : le libellé d'une case cochée ou d'un bouton radio, ce que la page affichait avant la saisie (une valeur par défaut), et les autres cas que la documentation de Stepcapture liste sous « What stays visible ».",
-  passwordsOnly: "Mots de passe masqués",
-  passwordsOnlyLong:
-    "Les mots de passe sont masqués ; les autres valeurs sont telles que le testeur les a saisies.",
+  clear: "Valeurs telles que saisies, mots de passe masqués.",
   linked:
     "Les captures ne sont pas incluses dans ce fichier, trop lourdes : il les montre depuis les fichiers step-NN posés à côté de lui. Ouvrez-le depuis le dossier extrait du zip.",
   index: "Étapes",

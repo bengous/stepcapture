@@ -167,6 +167,23 @@ describe("sessionHtml", () => {
     expect(page.match(/<article /gu)).toHaveLength(4);
   });
 
+  test("says in one quiet line that a recording without the mask keeps the values", () => {
+    const clear = flat(
+      htmlText(
+        sessionHtml({
+          session: { ...SESSION, maskValues: false },
+          shots: [],
+          json: JSON_TEXT,
+          version: "1.2.3",
+          timeZone: "UTC",
+        }),
+      ),
+    );
+    has(clear, '<p class="clear">Valeurs telles que saisies, mots de passe masqués.</p>');
+    expect(clear).not.toContain('<p class="mask">');
+    expect(page).not.toContain('<p class="clear">');
+  });
+
   test("keys the strip's colours to the kinds of step held, with their counts", () => {
     has(
       page,
