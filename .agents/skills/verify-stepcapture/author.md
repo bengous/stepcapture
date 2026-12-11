@@ -8,7 +8,7 @@ Read this before you open a pull request. You prove the change; the re-tester re
 2. `bun run check:fast` while iterating; `bun run test:e2e NAME` for the files the change touches.
 3. The proofs of `SKILL.md` your row asks for: the change in a check seen red without it, `bun run verify:live` when it goes through a shortcut or native typing, a tester's try on a third-party page.
 4. `bun run bench compare` (`bench.md`): answer each `diff` and `FIND` line, what the change meant and what it did not.
-5. Read [checklist.md](checklist.md) for the items your diff triggers, and do each one now: a re-tester applies the same ones.
+5. Read [checklist.md](checklist.md) for the items your diff triggers, and do each one now: a re-tester applies the same ones. Read your diff as [review.md](review.md) says, as your reviewer will.
 6. For a promise:
    - Attack around your fix: the same leak in the forms next to it (the value as a number, in an attribute, in a frame, in a shadow root, in another script, a text long enough to break a `RegExp`), each kept as a trap (`bench.md`, "A new trap").
    - `bun run bench mutate` on each protection, with the check that holds it: a protection only another one covers is untested.
