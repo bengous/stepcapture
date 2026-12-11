@@ -255,19 +255,27 @@ startForm.addEventListener("submit", (event) => {
   }
   void run({ type: "start", name: nameInput.value.trim(), maskValues: maskInput.checked });
 });
-buttons.pick.addEventListener("click", () => {
-  void run({ type: "pick" }).then((started) => {
-    if (started !== undefined && !inPanel) {
-      globalThis.close();
+/** Closes the popup once the tester turns to the page or to the settings; the side panel stays open. */
+function closePopup(): void {
+  if (!inPanel) {
+    globalThis.close();
+  }
+}
+
+/** Starts pointing at an element of the page, for an expected result or for an element card. */
+function pointInPage(type: "pick" | "copy"): void {
+  void run({ type }).then((started) => {
+    if (started !== undefined) {
+      closePopup();
     }
   });
+}
+
+buttons.pick.addEventListener("click", () => {
+  pointInPage("pick");
 });
 copyButton.addEventListener("click", () => {
-  void run({ type: "copy" }).then((started) => {
-    if (started !== undefined && !inPanel) {
-      globalThis.close();
-    }
-  });
+  pointInPage("copy");
 });
 buttons.stop.addEventListener("click", () => void run({ type: "stop" }));
 buttons.resume.addEventListener("click", () => void run({ type: "resume" }));
@@ -288,11 +296,7 @@ for (const opener of [
   find("#fix-settings", HTMLButtonElement),
 ]) {
   opener.addEventListener("click", () => {
-    void chrome.runtime.openOptionsPage().then(() => {
-      if (!inPanel) {
-        globalThis.close();
-      }
-    });
+    void chrome.runtime.openOptionsPage().then(closePopup);
   });
 }
 chrome.storage.onChanged.addListener((changes) => {

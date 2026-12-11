@@ -8,8 +8,7 @@
 import { ask } from "../ask.ts";
 import type { WidgetPlace, WidgetView } from "../messages.ts";
 import { listen } from "../recorder/listen.ts";
-import { WIDGET_ACTIONS } from "./actions.ts";
-import { drawnParts } from "./card.ts";
+import { drawnParts, isAct } from "./card.ts";
 import type { Act } from "./card.ts";
 import { box, dress, host, hostStyle, onScreen, root } from "./dom.ts";
 import { Drag } from "./drag.ts";
@@ -82,6 +81,11 @@ const viewport = (): Size => ({
 
 /** What undoes the tab's zoom (`hostStyle`): the widget's own lengths are its, the page's are this much larger. */
 const scale = (): number => 1 / (view?.zoom ?? 1);
+
+/** Shows the host or hides it as the widget's state says, at the tab's zoom. */
+function restyle(): void {
+  hostStyle(shows(), scale());
+}
 
 const size = (): Size => ({
   width: box.offsetWidth * scale(),
@@ -209,7 +213,7 @@ function render(): void {
   place ??= view.place;
   draw(view, place.open);
   settle();
-  hostStyle(shows(), scale());
+  restyle();
 }
 
 /** Shows the widget as the service worker sends it, or takes it off with `null`. */
@@ -242,17 +246,17 @@ export function widgetCapturing(on: boolean): Promise<true> {
   if (capturing > 0) {
     safety = setTimeout(() => {
       capturing = 0;
-      hostStyle(shows(), scale());
+      restyle();
     }, CAPTURE_SAFETY_MS);
   }
-  hostStyle(shows(), scale());
+  restyle();
   return on && wasShown ? drawn() : Promise.resolve(true);
 }
 
 /** Takes the widget off while the tester points at an element, which it must neither hide nor be. */
 export function widgetPointing(on: boolean): void {
   pointing = on;
-  hostStyle(shows(), scale());
+  restyle();
 }
 
 function act(asked: Act): void {
@@ -268,9 +272,6 @@ function act(asked: Act): void {
     console.warn("stepcapture:", error);
   });
 }
-
-const isAct = (name: string | undefined): name is Act =>
-  name === "fold" || name === "unfold" || WIDGET_ACTIONS.some((one) => one === name);
 
 /** A click on a button, by the pointer or by the key that pressed the focused one. */
 function onClick(event: MouseEvent): void {

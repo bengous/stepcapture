@@ -43,7 +43,8 @@ export async function widgetOff(tabId: number | undefined): Promise<() => void> 
     };
   }
   const off = await Promise.race([
-    // No recorder in the page answers (it is loading, or gone): nothing there draws the widget either.
+    // No recorder in the page answers (a page of the browser, a page still loading, a tab gone): nothing there draws
+    // the widget either, and the capture goes on.
     tell(tabId, true).catch(() => "absent" as const),
     new Promise<"late">((resolve) => {
       setTimeout(() => {
@@ -62,6 +63,5 @@ export async function widgetOff(tabId: number | undefined): Promise<() => void> 
       "the page did not take the Stepcapture widget off in time: the screenshot would show it",
     );
   }
-  // `"absent"`: no page answered, so no widget is drawn there either (a page of the browser, a page still loading).
   return back;
 }

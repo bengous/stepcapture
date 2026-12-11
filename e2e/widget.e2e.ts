@@ -354,6 +354,12 @@ check(
   `${String(files.length)} screenshots, widget pixels: ${counts.join(", ")}`,
 );
 
+// Nothing the recording keeps changes as its page reloads, and the widget comes back.
+await app.reload();
+check(
+  "an ended recording's widget shows again as its page reloads",
+  await until("the widget", () => widgetShown(app)),
+);
 await chooseSurface("popup");
 check(
   "choosing the popup takes the widget off the page",
@@ -405,6 +411,14 @@ check(
     }),
   ),
 );
+// The popup closes as the settings open; the side panel stays.
+await panel.click("#settings");
+const settingsOpen = (): Promise<boolean> =>
+  Promise.resolve(context.pages().some((page) => page.url().endsWith("/options.html")));
+const settingsOpened = await until("the settings page", settingsOpen);
+// The popup closes once the settings page has opened: the panel is read a moment after.
+await Bun.sleep(300);
+check("the side panel stays open as the settings open", settingsOpened && !panel.isClosed());
 await panel.click("#clear");
 await Bun.sleep(300);
 check(
