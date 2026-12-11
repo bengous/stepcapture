@@ -7,10 +7,12 @@ import { coverDrawing, redrawn } from "../screenshots/canvas.ts";
 import type { Covers } from "../screenshots/covers.ts";
 import { capture, coversFor } from "../screenshots/shots.ts";
 import { loadSettings } from "../settings/settings.ts";
+import { PAGE } from "../theme/palette.ts";
 import { contextRegion, topFrameTab } from "./card-region.ts";
 
 const OUTLINE_PX = 3;
-const OUTLINE = "#e03131";
+/** The thin line around the outline, so that it shows on a light page as on a dark one. */
+const EDGE_PX = 1;
 
 /**
  * The screenshot cut to the element's surroundings, the fields that show a masked value covered, the element
@@ -41,14 +43,18 @@ export function crop(
       },
       draw: (context) => {
         cover?.(context);
-        context.strokeStyle = OUTLINE;
-        context.lineWidth = OUTLINE_PX * scale;
-        context.strokeRect(
+        const rect = [
           (box.left - region.left) * scale,
           (box.top - region.top) * scale,
           box.width * scale,
           box.height * scale,
-        );
+        ] as const;
+        context.strokeStyle = PAGE.cardOutlineEdge;
+        context.lineWidth = (OUTLINE_PX + 2 * EDGE_PX) * scale;
+        context.strokeRect(...rect);
+        context.strokeStyle = PAGE.cardOutline;
+        context.lineWidth = OUTLINE_PX * scale;
+        context.strokeRect(...rect);
       },
     };
   });
@@ -97,7 +103,8 @@ export async function warnOnIcon(tabId: number, why: string | null): Promise<voi
   if (why !== null) {
     console.warn("stepcapture:", why);
   }
-  await chrome.action.setBadgeBackgroundColor({ tabId, color: "#d9480f" });
+  await chrome.action.setBadgeBackgroundColor({ tabId, color: PAGE.badge });
+  await chrome.action.setBadgeTextColor({ tabId, color: PAGE.badgeText });
   await chrome.action.setBadgeText({ tabId, text: why === null ? "" : "!" });
   await chrome.action.setTitle({
     tabId,

@@ -3,6 +3,8 @@
 // recording as `steps.json` exports it, after masking; it loads nothing from the network, which its own
 // Content-Security-Policy forbids too.
 import type { Session, Step } from "../export/session.ts";
+import { fontDataUrls } from "../theme/font-data.js" with { type: "macro" };
+import { themeSheet } from "../theme/sheet.ts";
 import { html, imageDataUrl, scriptJson, trusted } from "./html.ts";
 import type { Html } from "./html.ts";
 import { KINDS, WORDS } from "./labels.ts";
@@ -12,6 +14,10 @@ import type { ReportShot } from "./step.ts";
 import styles from "./report.css" with { type: "text" };
 
 export type { ReportShot } from "./step.ts";
+
+const FONTS = fontDataUrls();
+/** The theme the extension's pages share (`src/theme/`), its fonts inside it: the report loads no file. */
+const THEME = themeSheet((file) => FONTS[file] ?? "");
 
 /**
  * The most screenshot bytes the export puts inside `steps.html`. Past them the page shows the image files beside it,
@@ -39,13 +45,14 @@ export function reportShot(file: string, dataUrl: string | null): ReportShot {
 }
 
 /**
- * What the page may load: no network, no script, images from itself, or from the files beside it when they are not
- * inside it. `'self'` on a page opened from the disk reaches the disk only.
+ * What the page may load: no network, no script, its fonts from itself, images from itself, or from the files beside
+ * it when they are not inside it. `'self'` on a page opened from the disk reaches the disk only.
  */
 function policy(linked: boolean): string {
   return [
     "default-src 'none'",
     `img-src data:${linked ? " 'self'" : ""}`,
+    "font-src data:",
     "style-src 'unsafe-inline'",
     "base-uri 'none'",
     "form-action 'none'",
@@ -142,6 +149,9 @@ export function sessionHtml({ session, shots, json, version, timeZone }: ReportI
         <meta name="viewport" content="width=device-width, initial-scale=1" />
         <meta name="generator" content="Stepcapture ${version}" />
         <title>${title} — ${WORDS.title}</title>
+        <style>
+          ${trusted(THEME)}
+        </style>
         <style>
           ${trusted(styles)}
         </style>

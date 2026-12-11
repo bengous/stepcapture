@@ -14,6 +14,7 @@ import type { Dialog, Locator } from "playwright";
 import {
   definedEnv,
   launch,
+  POINTING_BORDER,
   popupDriver,
   readExport,
   startApp,
@@ -125,10 +126,12 @@ async function typeSlowly(text: string): Promise<void> {
 }
 
 const picking = () =>
-  page.evaluate(() =>
-    [...document.documentElement.children].some(
-      (node) => node instanceof HTMLDivElement && node.style.borderColor === "rgb(217, 72, 15)",
-    ),
+  page.evaluate(
+    (border) =>
+      [...document.documentElement.children].some(
+        (node) => node instanceof HTMLDivElement && node.style.borderColor === border,
+      ),
+    POINTING_BORDER,
   );
 
 async function pointWith(letter: string): Promise<void> {

@@ -9,6 +9,7 @@ import type { BrowserContext, Worker } from "playwright";
 import { z } from "zod";
 
 import { readZip } from "../scripts/read-zip.ts";
+import { PAGE } from "../src/theme/palette.ts";
 import { DOSSIER, SIGN_IN } from "./material-app.ts";
 
 const BrowserVersion = z.object({ webSocketDebuggerUrl: z.string() });
@@ -61,6 +62,13 @@ const FORM = `<!doctype html><html lang="fr"><head><title>Ajouter un employé</t
  * Chromium (`iframe[name="votingFrame"]`, which nothing here writes), and a locator that matches two elements throws.
  */
 export const VALIDATION_FRAME = 'iframe[title="Validation"]';
+
+/** A `#rrggbb` colour of the theme as its three channels. */
+export const rgbOf = (hex: string): readonly number[] =>
+  [1, 3, 5].map((at) => Number.parseInt(hex.slice(at, at + 2), 16));
+
+/** The border of the highlight that follows the pointer while pointing, as a page reads its style back. */
+export const POINTING_BORDER = `rgb(${rgbOf(PAGE.pointBorder).join(", ")})`;
 
 const FRAME = `<!doctype html><html lang="fr"><head><title>Validation</title>${STYLE}</head><body style="background:#fff;padding:12px">
 <button type="button" id="confirm">Confirmer la validation</button> <span id="state"></span>

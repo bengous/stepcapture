@@ -142,12 +142,9 @@ try {
   // The navigation's line names the page by its title, as the tab does.
   const lines = String(
     await popup.run(
-      `Array.from(document.querySelectorAll('#steps li'), (one) => one.textContent).join('\\n')`,
+      `Array.from(document.querySelectorAll('#steps li:not(:has([data-kind="navigate"]))'), (one) => one.textContent).join('\\n')`,
     ),
-  )
-    .split("\n")
-    .filter((line) => !line.startsWith("navigate"))
-    .join("\n");
+  );
   check(
     "the popup's lines of the clicks hold none of what the head or a script holds",
     lines !== "" && undrawnIn(lines).length === 0,

@@ -1,41 +1,11 @@
-:root {
-  --ink: #18232d;
-  --muted: #5d6975;
-  --line: #d5dae0;
-  --surface: #fff;
-  --soft: #eef0f3;
-  --accent: #d9480f;
-  --accent-ink: #fff;
-  --accent-soft: #fdebe2;
-  --ok: #1f7a4d;
-  --ok-soft: #e3f3ea;
-  --bad: #c92a2a;
-  --mono: ui-monospace, "Cascadia Mono", Consolas, monospace;
-  color-scheme: light dark;
-}
-@media (prefers-color-scheme: dark) {
-  :root {
-    --ink: #e6eaee;
-    --muted: #9aa5b0;
-    --line: #313b45;
-    --surface: #1b2229;
-    --soft: #232c34;
-    --accent: #ff8a4c;
-    --accent-ink: #1b1009;
-    --accent-soft: #3a2518;
-    --ok: #5fc48f;
-    --ok-soft: #17302a;
-    --bad: #ff7b7b;
-  }
-}
+/* What the popup and the settings page share. Their colours and fonts are the theme's variables (dist/theme.css,
+   written from src/theme/palette.ts), loaded before this sheet. */
 * {
   box-sizing: border-box;
 }
 body {
   margin: 0;
-  font:
-    14px/1.45 system-ui,
-    sans-serif;
+  font: 14px/1.45 var(--sans);
   color: var(--ink);
   background: var(--surface);
 }
@@ -60,7 +30,7 @@ button:hover {
 }
 button:focus-visible,
 input:focus-visible {
-  outline: 2px solid var(--accent);
+  outline: 2px solid var(--accent-text);
   outline-offset: 1px;
 }
 button.primary {
@@ -87,7 +57,7 @@ kbd {
   background: var(--surface);
 }
 .primary kbd {
-  border-color: rgb(255 255 255 / 0.5);
+  border-color: color-mix(in srgb, var(--accent-ink) 45%, transparent);
   color: inherit;
   background: transparent;
 }

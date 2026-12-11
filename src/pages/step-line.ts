@@ -2,6 +2,20 @@
 import { cut as cutTo, quoted } from "../element/describe.ts";
 import { pathOf } from "../export/report.ts";
 import type { Step } from "../export/session.ts";
+import { ACTIONS } from "../html-report/labels.ts";
+
+/** A navigation's verb in the popup's narrow column; every other kind says what the report says. */
+const OPEN = "Ouvrir";
+
+/** The verb at the head of a step's line, in its kind's colour (`data-kind`): the report's own words. */
+export function verbOf(step: Step): string {
+  if (step.kind === "navigate") {
+    return OPEN;
+  }
+  return step.kind === "check" && step.target.state.checked === false
+    ? ACTIONS.uncheck
+    : ACTIONS[step.kind];
+}
 
 const CUT = 60;
 const SHORT = 30;
