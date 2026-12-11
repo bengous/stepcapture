@@ -8,7 +8,7 @@ import type { Measured } from "./covers.ts";
 
 /** How far outside the element the frame is drawn, in CSS pixels, so that it hides none of it. */
 const FRAME_OUTSET_PX = 5;
-/** The frame's yellow line, and the graphite line on each side of it that makes it show on any page. */
+/** The outline's yellow line, and the graphite line on each side of it that makes it show on any page (`outlined`). */
 export const FRAME_LINE_PX = 3;
 export const FRAME_EDGE_PX = 1;
 /** The ring where the click landed, its radius to the middle of its line. */
@@ -19,11 +19,20 @@ export const RING_RADIUS_PX = 7.5;
  */
 export const RING_MIN_SIDE_PX = 80;
 
-/** Whether a frame is drawn: the element is on the screenshot, seen or covered. */
+/**
+ * Whether a frame is drawn: the element is on the screenshot, seen or covered, and the viewport it is placed in has a
+ * size to scale it by.
+ */
 export function isFramed(
   highlight: Highlight | null,
 ): highlight is Highlight & { readonly box: Rect } {
-  return highlight !== null && highlight.box !== null && highlight.seen !== "gone";
+  return (
+    highlight !== null &&
+    highlight.box !== null &&
+    highlight.seen !== "gone" &&
+    highlight.viewport.width > 0 &&
+    highlight.viewport.height > 0
+  );
 }
 
 /** Whether the ring where the click landed is drawn: on a framed element large enough. */

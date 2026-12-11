@@ -5,7 +5,7 @@
 // Downloads, the chosen folder's failure said with it.
 import { encodeHtml } from "../html-report/html.ts";
 import { EMBEDDED_SHOTS_MAX, reportShot, sessionHtml } from "../html-report/render.ts";
-import { highlightDrawing, redrawn } from "../screenshots/canvas.ts";
+import { JPEG_QUALITY, highlightDrawing, redrawn } from "../screenshots/canvas.ts";
 import { isFramed } from "../screenshots/highlight.ts";
 import type { ImageFormat } from "../settings/defaults.ts";
 import { chosenFolder, unreachableReason, writeInFolder } from "../settings/disk-folder.ts";
@@ -33,8 +33,10 @@ const DownloadedSchema = FollowedSchema.extend({
 const ExportedSchema = z.union([WrittenSchema, DownloadedSchema]);
 export type Exported = z.infer<typeof ExportedSchema>;
 export type Downloaded = z.infer<typeof DownloadedSchema>;
+/** How many of the recording's screenshots are read, and framed, as its zip builds: the longest part of a long one. */
+const ProgressSchema = z.object({ images: z.number(), of: z.number() });
 /** The zip being built, before it is written or its download starts, or where it went. */
-const ExportStateSchema = z.union([z.literal(PREPARING), ExportedSchema]);
+const ExportStateSchema = z.union([z.literal(PREPARING), ProgressSchema, ExportedSchema]);
 export type ExportState = z.infer<typeof ExportStateSchema>;
 
 /** Whether this worker is building the zip `export` says is being prepared: a worker started since has lost it. */
@@ -82,15 +84,13 @@ interface Shot {
 interface StepImages {
   /** The step's `shot`: the screenshot as taken, or the framed one when only that one is kept. */
   readonly shown: Shot;
-  /** The framed screenshot beside it, when both are kept. */
-  readonly framed: Shot | null;
+  /** The framed screenshot's file beside it, when both are kept: the report shows `shown` only. */
+  readonly framed: ZipEntry | null;
   /** The name of the framed screenshot's file, `shown`'s when only it is kept; `null` with no frame drawn. */
   readonly framedName: string | null;
   /** What the report draws over `shown`: the highlight, when `shown` is the screenshot as taken. */
   readonly overlay: Highlight | null;
 }
-
-const JPEG_QUALITY = 0.9;
 
 /** The screenshot with the step's element framed on it, in its own format. */
 function framedImage(dataUrl: string, highlight: Highlight): Promise<string> {
@@ -117,7 +117,7 @@ async function imagesOf(
   const format = formatOf(dataUrl, index);
   const highlight = step.highlight;
   const shown = shotOf(shotFile(index, format), dataUrl);
-  if (!isFramed(highlight) || highlight.viewport.width <= 0) {
+  if (!isFramed(highlight)) {
     return { shown, framed: null, framedName: null, overlay: null };
   }
   const framed = await framedImage(dataUrl, highlight);
@@ -125,13 +125,18 @@ async function imagesOf(
     const only = shotOf(shotFile(index, format), framed);
     return { shown: only, framed: null, framedName: only.entry.name, overlay: null };
   }
-  const beside = shotOf(framedFile(index, format), framed);
-  return { shown, framed: beside, framedName: beside.entry.name, overlay: highlight };
+  const beside = { name: framedFile(index, format), data: bytesOf(framed) };
+  return { shown, framed: beside, framedName: beside.name, overlay: highlight };
 }
 
-/** Each step's images, read from storage one at a time: a long recording holds hundreds of megabytes of them. */
+/**
+ * Each step's images, read from storage one at a time: a long recording holds hundreds of megabytes of them. How many
+ * are read is stored as `export`, for a popup open meanwhile.
+ */
 async function images(session: Session, cleanShots: boolean): Promise<(StepImages | null)[]> {
   const read: (StepImages | null)[] = [];
+  const of = session.steps.filter(({ shot }) => shot !== null).length;
+  let done = 0;
   for (const [index, step] of session.steps.entries()) {
     const { shot } = step;
     if (shot === null) {
@@ -143,6 +148,9 @@ async function images(session: Session, cleanShots: boolean): Promise<(StepImage
       throw new Error(`The screenshot of step ${String(index + 1)} is missing from storage.`);
     }
     read.push(await imagesOf(step, index, dataUrl, cleanShots));
+    done += 1;
+    const progress = { images: done, of };
+    await inTurn(() => store(progress));
   }
   return read;
 }
@@ -215,7 +223,7 @@ async function zipOf(session: Session, cleanShots: boolean): Promise<Blob> {
     { name: "steps.md", data: encoder.encode(sessionMarkdown(session, files)) },
     { name: "steps.json", data: encoder.encode(json) },
     ...shots.flatMap((shot) =>
-      shot === null ? [] : [shot.shown.entry, ...(shot.framed === null ? [] : [shot.framed.entry])],
+      shot === null ? [] : [shot.shown.entry, ...(shot.framed === null ? [] : [shot.framed])],
     ),
   ];
   return new Blob(zipParts(entries, new Date()), { type: "application/zip" });
@@ -294,15 +302,15 @@ export function exportState(): Promise<ExportState | null> {
       return null;
     }
     const followed = ExportStateSchema.parse(stored);
-    if (followed !== PREPARING && !("id" in followed)) {
-      return followed;
-    }
-    if (followed === PREPARING) {
+    if (followed === PREPARING || "images" in followed) {
       if (building) {
-        return PREPARING;
+        return followed;
       }
       await chrome.storage.local.remove("export");
       return null;
+    }
+    if (!("id" in followed)) {
+      return followed;
     }
     if (!isSaving(followed)) {
       return followed;

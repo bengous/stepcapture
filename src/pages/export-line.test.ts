@@ -27,4 +27,5 @@ test("an export under Downloads with no folder chosen reads as before", () => {
   expect(exportFailed(complete)).toBe(false);
   expect(exportLine(null)).toBe("");
   expect(exportLine("preparing")).toBe("Préparation de l'export…");
+  expect(exportLine({ images: 12, of: 48 })).toBe("Préparation de l'export : image 12 sur 48…");
 });

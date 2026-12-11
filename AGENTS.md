@@ -10,7 +10,7 @@ A Chrome, Edge and Brave extension: what it records, the export format and the p
 | `src/mask/` | what the mask hides and the values it remembers |
 | `src/element/` | what a step says of its element: role, name, label, context, DOM block |
 | `src/xpath/` | the XPath candidates and their ranking |
-| `src/screenshots/` | the capture of each step and the covers drawn on masked values |
+| `src/screenshots/` | the capture of each step, the covers drawn on masked values, the frame around the step's element (and where the page finds that element at capture), the PNG writer of the images an export adds |
 | `src/card/` | the element card, on the page's side and the service worker's |
 | `src/export/` | the recording's format (`session.ts`), `steps.md`, the zip, the downloads |
 | `src/html-report/` | `steps.html`, the report a person opens and edits: its engine, its templates, its stylesheets, its words, and the page's script (`editor/`) |

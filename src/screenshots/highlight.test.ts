@@ -36,6 +36,11 @@ describe("isFramed and showsRing", () => {
     expect(isFramed(null)).toBe(false);
   });
 
+  test("frames nothing in a viewport with no size to scale by", () => {
+    expect(isFramed({ ...framed(10, 10), viewport: { width: 0, height: 600 } })).toBe(false);
+    expect(isFramed({ ...framed(10, 10), viewport: { width: 800, height: 0 } })).toBe(false);
+  });
+
   test("rings the click only on an element large on both sides", () => {
     expect(showsRing(framed(RING_MIN_SIDE_PX, RING_MIN_SIDE_PX))).toBe(true);
     expect(showsRing(framed(RING_MIN_SIDE_PX - 1, 500))).toBe(false);

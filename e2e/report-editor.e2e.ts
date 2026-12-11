@@ -110,6 +110,16 @@ const order = (page: Page): Promise<string> =>
 const shown = (page: Page, selector: string): Promise<boolean> =>
   page.locator(selector).first().isVisible();
 
+/** Whether a click on the frames' switch hides the frame, and a second shows it again. */
+async function framesSwitch(page: Page): Promise<boolean> {
+  const frame = page.locator("#step-6 .frame");
+  const before = await frame.isVisible();
+  await page.click(".frames-switch");
+  const hidden = await frame.isHidden();
+  await page.click(".frames-switch");
+  return before && hidden && (await frame.isVisible());
+}
+
 /** A field clicked with the mouse and typed into, as a person does; it is left by the next click or key. */
 async function type(page: Page, selector: string, text: string): Promise<void> {
   await page.locator(selector).click();
@@ -267,9 +277,8 @@ await page.keyboard.press("Control+Z");
 check("Ctrl+Z undoes the drag", (await order(page)) === "1 3 4 5 6 7", await order(page));
 
 check(
-  "the framed step keeps its frame over its screenshot after it is drawn again",
-  (await page.locator("#step-6 .frame").count()) === 1 &&
-    (await page.locator("#frames").count()) === 1,
+  "the framed step keeps its frame over its screenshot after it is drawn again, and the switch hides and shows it",
+  (await page.locator("#step-6 .frame").count()) === 1 && (await framesSwitch(page)),
 );
 check(
   "nothing was asked of the network, and nothing logged",
@@ -313,6 +322,7 @@ check(
     (await again.locator("#step-6").getAttribute("data-phase")) === "then" &&
     (await again.locator("h1").textContent()) === "Achat d'un sac à dos" &&
     (await again.locator("#step-6 .frame").count()) === 1 &&
+    (await framesSwitch(again)) &&
     (await allDecoded(again)),
 );
 await again.click("[data-action=edit]");

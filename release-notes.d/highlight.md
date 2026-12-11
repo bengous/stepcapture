@@ -6,4 +6,5 @@ bump: minor
 - `steps.html` draws the frame over each screenshot, with a switch at the top that hides every frame.
 - New setting **Garder aussi chaque capture sans cadre** (on by default): off, the export holds only the framed image of each step, under the screenshot's name.
 - `steps.json` gives each step `highlight` (where its element is on the screenshot, the click's point, whether it was seen, covered or gone) and `framedShot`; `steps.md` cites the framed image and says where the element is.
+- While a long export builds, the popup counts the screenshots ready: `Préparation de l'export : image 12 sur 48…`.
 Not measured: the frame of a step inside a frame of another origin, on a real site (checked on the test pages only).

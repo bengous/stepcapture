@@ -22,6 +22,9 @@ export interface Region {
 
 export type ImageType = "image/png" | "image/jpeg";
 
+/** The quality a JPEG is encoded at: a step's screenshot, and its framed copy encoded again from it. */
+export const JPEG_QUALITY = 0.9;
+
 export interface Redraw<T extends ImageType> {
   readonly type: T;
   readonly quality?: number;
@@ -29,8 +32,8 @@ export interface Redraw<T extends ImageType> {
   readonly region?: Region;
   readonly draw?: (context: OffscreenCanvasRenderingContext2D) => void;
   /**
-   * A PNG written by `png.ts` rather than the canvas, about two thirds its size, in a fraction of a second more per
-   * screen: for the images an export adds, not for a capture a step waits on.
+   * A PNG written by `png.ts` rather than the canvas: markedly lighter, but slower to write, so for the images an
+   * export adds, not for a capture a step waits on.
    */
   readonly compact?: boolean;
 }
@@ -131,6 +134,27 @@ export function coverDrawing(
 }
 
 /**
+ * Strokes `trace` (a rectangle or a path) in the outline's yellow with a graphite line on each side, as an element
+ * card's element and a step's frame are drawn; `scale` turns CSS pixels into the image's.
+ */
+export function outlined(
+  context: OffscreenCanvasRenderingContext2D,
+  trace: (context: OffscreenCanvasRenderingContext2D) => void,
+  scale: number,
+): void {
+  for (const [colour, width] of [
+    [PAGE.highlightEdge, FRAME_LINE_PX + 2 * FRAME_EDGE_PX],
+    [PAGE.highlight, FRAME_LINE_PX],
+  ] as const) {
+    context.strokeStyle = colour;
+    context.lineWidth = width * scale;
+    context.beginPath();
+    trace(context);
+    context.stroke();
+  }
+}
+
+/**
  * Draws the frame around the step's element, dashed when another element covers it, and the ring where the click
  * landed on a large element (`highlight.ts`). `scale` turns the top frame's CSS pixels into the capture's.
  */
@@ -143,36 +167,22 @@ export function highlightDrawing(
       return;
     }
     const box = frameBox(highlight.box);
-    const rect = [
-      box.left * scale,
-      box.top * scale,
-      box.width * scale,
-      box.height * scale,
-    ] as const;
     context.lineJoin = "round";
     context.setLineDash(highlight.seen === "covered" ? [8 * scale, 5 * scale] : []);
-    context.strokeStyle = PAGE.highlightEdge;
-    context.lineWidth = (FRAME_LINE_PX + 2 * FRAME_EDGE_PX) * scale;
-    context.strokeRect(...rect);
-    context.strokeStyle = PAGE.highlight;
-    context.lineWidth = FRAME_LINE_PX * scale;
-    context.strokeRect(...rect);
+    outlined(
+      context,
+      (path) => path.rect(box.left * scale, box.top * scale, box.width * scale, box.height * scale),
+      scale,
+    );
     context.setLineDash([]);
-    if (showsRing(highlight) && highlight.point !== null) {
-      context.beginPath();
-      context.arc(
-        highlight.point.x * scale,
-        highlight.point.y * scale,
-        RING_RADIUS_PX * scale,
-        0,
-        2 * Math.PI,
+    const { point } = highlight;
+    if (showsRing(highlight) && point !== null) {
+      outlined(
+        context,
+        (path) =>
+          path.arc(point.x * scale, point.y * scale, RING_RADIUS_PX * scale, 0, 2 * Math.PI),
+        scale,
       );
-      context.strokeStyle = PAGE.highlightEdge;
-      context.lineWidth = (FRAME_LINE_PX + 2 * FRAME_EDGE_PX) * scale;
-      context.stroke();
-      context.strokeStyle = PAGE.highlight;
-      context.lineWidth = FRAME_LINE_PX * scale;
-      context.stroke();
     }
   };
 }

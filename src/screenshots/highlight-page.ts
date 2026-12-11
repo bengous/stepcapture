@@ -1,7 +1,8 @@
 // The recorder's side of a step's highlight: the element of each step it sends, kept under the step's `mark`, and
-// where that element is when the service worker takes the step's screenshot and asks (`locate`). It only reads the
+// where that element is when the service worker takes the step's screenshot and asks (`whereIs`). It only reads the
 // page. A box or a radio button is framed with the labels beside it, which the tester clicks and which say what it is.
 import type { Located, Rect } from "../messages.ts";
+import { contentInset, intersect } from "./visible.ts";
 
 // The steps a recorder answers for: the screenshot of a step is taken within a second or two of it.
 const KEPT = 32;
@@ -21,7 +22,7 @@ const MAX_DEPTH = 8;
 const MAX_CLIMB = 8;
 // How much of the old box and of the element found there must be the same area, for the one to stand for the other.
 const SAME_PLACE = 0.6;
-// How long after a step the nodes the page adds are noted, to tell an element it redrew from one that was there.
+// How long after a step the nodes the page adds are noted at most, when its capture does not ask where it is first.
 const WATCH_MS = 5000;
 
 interface Kept {
@@ -38,36 +39,50 @@ interface Kept {
 const kept = new Map<string, Kept>();
 
 // The nodes the page added since a step was sent: an element found at the step's element's place stands for it only
-// when the page drew it since, never when it was there already (a sibling moved into the place of one removed).
-let added = new WeakSet<Node>();
+// when the page drew it since, never when it was there already (a sibling moved into the place of one removed). They
+// are noted from each step until its capture has asked where its element is (`whereIs`), and read only when a node
+// stands where the step's element stood: a page that redraws thousands of nodes pays for little more than the records.
 let watcher: MutationObserver | null = null;
+let records: (readonly MutationRecord[])[] = [];
+const awaited = new Set<string>();
 let stopWatching: ReturnType<typeof setTimeout> | undefined;
 
-function noteAdded(records: readonly MutationRecord[]): void {
-  for (const record of records) {
-    for (const node of record.addedNodes) {
-      added.add(node);
+function unwatch(): void {
+  watcher?.disconnect();
+  watcher = null;
+  records = [];
+  awaited.clear();
+  clearTimeout(stopWatching);
+}
+
+function watch(root: Document | ShadowRoot, mark: string): void {
+  watcher ??= new MutationObserver((noted) => {
+    records.push(noted);
+  });
+  watcher.observe(root, { childList: true, subtree: true });
+  awaited.add(mark);
+  clearTimeout(stopWatching);
+  stopWatching = setTimeout(unwatch, WATCH_MS);
+}
+
+/** The nodes the page added since the first step still awaited. */
+function addedNodes(): Set<Node> {
+  if (watcher !== null) {
+    records.push(watcher.takeRecords());
+  }
+  const added = new Set<Node>();
+  for (const batch of records) {
+    for (const record of batch) {
+      for (const node of record.addedNodes) {
+        added.add(node);
+      }
     }
   }
+  return added;
 }
 
-function watch(root: Document | ShadowRoot): void {
-  if (watcher === null) {
-    added = new WeakSet();
-    watcher = new MutationObserver(noteAdded);
-  }
-  watcher.observe(root, { childList: true, subtree: true });
-  clearTimeout(stopWatching);
-  stopWatching = setTimeout(() => {
-    watcher?.disconnect();
-    watcher = null;
-  }, WATCH_MS);
-}
-
-function isNew(element: Element): boolean {
-  if (watcher !== null) {
-    noteAdded(watcher.takeRecords());
-  }
+/** Whether the page added `element`, or one of its ancestors, since the step. */
+function isNew(element: Element, added: ReadonlySet<Node>): boolean {
   for (let node: Node | null = element; node !== null; node = node.parentNode) {
     if (added.has(node)) {
       return true;
@@ -145,7 +160,7 @@ export function markStep(element: Element, point: { x: number; y: number } | nul
         };
   const { left, top, width, height } = element.getBoundingClientRect();
   const root = element.getRootNode();
-  watch(root instanceof ShadowRoot ? root : document);
+  watch(root instanceof ShadowRoot ? root : document, mark);
   kept.set(mark, {
     element: new WeakRef(element),
     at,
@@ -178,16 +193,6 @@ function covered(parts: readonly Element[], rect: Rect): boolean {
   return hidden.length > PROBES.length / 2;
 }
 
-function intersect(one: Rect, other: Rect): Rect | null {
-  const left = Math.max(one.left, other.left);
-  const top = Math.max(one.top, other.top);
-  const right = Math.min(one.left + one.width, other.left + other.width);
-  const bottom = Math.min(one.top + one.height, other.top + other.height);
-  return right > left && bottom > top
-    ? { left, top, width: right - left, height: bottom - top }
-    : null;
-}
-
 /**
  * Where this frame's viewport sits in the outermost frame of its origin around it, and that frame's viewport: the top
  * frame's when every frame up to it is of this origin (`placed`).
@@ -208,9 +213,9 @@ function outermost(): { x: number; y: number; viewport: Located["viewport"]; pla
       break;
     }
     const rect = host.getBoundingClientRect();
-    const style = parent.getComputedStyle(host);
-    x += rect.left + host.clientLeft + Number.parseFloat(style.paddingLeft || "0");
-    y += rect.top + host.clientTop + Number.parseFloat(style.paddingTop || "0");
+    const inset = contentInset(host, parent);
+    x += rect.left + inset.x;
+    y += rect.top + inset.y;
     view = parent;
   }
   return {
@@ -221,7 +226,6 @@ function outermost(): { x: number; y: number; viewport: Located["viewport"]; pla
   };
 }
 
-/** Where the element of the step `mark` names is now, as the screenshot is taken. */
 /** How much of `one` and `other` is common, from 0 to 1: their intersection over their union. */
 function overlap(one: Rect, other: Rect): number {
   const common = intersect(one, other);
@@ -238,7 +242,7 @@ function overlap(one: Rect, other: Rect): number {
  * step, of the same tag and about the same box, moved by the page's scroll since; an element the page closed or
  * moved away has none, nor one removed whose place a sibling took.
  */
-function redrawn(step: Kept): Element | null {
+function standIn(step: Kept): Element | null {
   const was: Rect = {
     ...step.rect,
     left: step.rect.left - (scrollX - step.scroll.x),
@@ -250,12 +254,13 @@ function redrawn(step: Kept): Element | null {
   }
   const root = step.root.deref();
   const finder = root instanceof ShadowRoot && root.host.isConnected ? root : document;
+  let added: Set<Node> | null = null;
   let found = finder.elementFromPoint(x, y);
   for (let depth = 0; found !== null && depth < MAX_CLIMB; depth += 1) {
     if (
       found.tagName === step.tag &&
       overlap(found.getBoundingClientRect(), was) >= SAME_PLACE &&
-      isNew(found)
+      isNew(found, (added ??= addedNodes()))
     ) {
       return found;
     }
@@ -264,13 +269,21 @@ function redrawn(step: Kept): Element | null {
   return null;
 }
 
-export function locate(mark: string): Located {
+/** Where the element of the step `mark` names is now, as the screenshot is taken. */
+export function whereIs(mark: string): Located {
   const { x, y, viewport, placed } = outermost();
   const gone: Located = { seen: "gone", box: null, point: null, viewport, placed };
   const step = kept.get(mark);
-  const own = step?.element.deref();
-  const element = own?.isConnected === true ? own : step === undefined ? null : redrawn(step);
-  if (step === undefined || element === null) {
+  if (step === undefined) {
+    return gone;
+  }
+  const own = step.element.deref();
+  const element = own?.isConnected === true ? own : standIn(step);
+  awaited.delete(mark);
+  if (awaited.size === 0) {
+    unwatch();
+  }
+  if (element === null) {
     return gone;
   }
   const box = framedBox(element);

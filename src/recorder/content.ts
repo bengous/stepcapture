@@ -17,7 +17,7 @@ import { rememberStep, rememberText } from "../mask/remember.ts";
 import type { FieldsReport, Located, PageMessage } from "../messages.ts";
 import { answerFields, fieldsReport, inViewTransition } from "../screenshots/fields-report.ts";
 import { rememberedAround, shareRemembered } from "../screenshots/frame-memory.ts";
-import { locate, markStep } from "../screenshots/highlight-page.ts";
+import { markStep, whereIs } from "../screenshots/highlight-page.ts";
 import { watchScrolls } from "../screenshots/scrolled.ts";
 import { locator } from "../xpath/locate.ts";
 import { clickTargetOf, isField, isTyped, typedValueOf } from "./controls.ts";
@@ -72,7 +72,7 @@ function emit(kind: ElementStepKind, element: Element, note: string, point: Poin
     mark,
     // A field is left often by what changes the page: where the fields were then is kept for its screenshot, and
     // where the field was, for when its frame is gone by the time the screenshot is taken.
-    ...(kind === "fill" ? { located: locate(mark) } : {}),
+    ...(kind === "fill" ? { located: whereIs(mark) } : {}),
     ...(kind === "fill" && top ? { fields: fieldsReport() } : {}),
   }).catch(() => {});
 }
@@ -282,8 +282,8 @@ chrome.runtime.onMessage.addListener(
   (message: PageMessage, _sender, respond: (reply: FieldsReport | Located | true) => void) => {
     if (message.type === "fields") {
       answerFields(message.round, respond);
-    } else if (message.type === "locate") {
-      respond(locate(message.mark));
+    } else if (message.type === "whereIs") {
+      respond(whereIs(message.mark));
     } else if (message.type === "transition") {
       // Asked often while a transition runs: a frame outside one stays silent rather than answer for the others.
       if (inViewTransition()) {

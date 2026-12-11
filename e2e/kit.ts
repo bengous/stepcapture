@@ -669,13 +669,16 @@ const BACKGROUND = `<!doctype html><html lang="fr"><head><title>Titre de l'ongle
 </body></html>`;
 
 // Each kind of place a step's element can be in as its screenshot is taken (`e2e/highlight.e2e.ts`): a small button, a
-// large canvas clicked off its middle, a button the page replaces by a new one as a framework redraws it, a button that
+// large canvas clicked off its middle, a button the page replaces by a new one as a framework redraws it, a button it
+// replaces by a much smaller one, and one it replaces by an element of another kind at the same place, a button that
 // scrolls the page, one that removes itself, one that opens a layer over the whole page.
 const HIGHLIGHT = `<!doctype html><html lang="fr"><head><title>Surlignage</title>${STYLE}</head><body>
 <header>Gestion du personnel · Plan</header>
 <main><div class="card"><h6>Actions</h6><button type="button" id="send">Envoyer</button></div>
   <div class="card"><h6>Plan</h6><canvas id="map" width="420" height="220" style="display:block;background:#e9eef3"></canvas></div>
   <div class="card"><button type="button" id="add" onclick="const next = document.createElement('button'); next.type = 'button'; next.id = 'added'; next.textContent = 'Retirer'; this.replaceWith(next)">Ajouter</button></div>
+  <div class="card"><button type="button" id="shrink" style="width:120px;height:40px" onclick="const next = document.createElement('button'); next.type = 'button'; next.textContent = '-'; next.style.cssText = 'width:40px;height:40px;margin-left:40px'; this.replaceWith(next)">Réduire</button></div>
+  <div class="card"><button type="button" id="swap" style="width:120px;height:40px" onclick="const next = document.createElement('span'); next.textContent = 'Échangé'; next.style.cssText = 'display:inline-block;width:120px;height:40px'; this.replaceWith(next)">Échanger</button></div>
   <div class="card"><button type="button" id="down" onclick="window.scrollBy(0, 200)">Descendre</button>
     <button type="button" id="remove" onclick="this.remove()">Retirer</button>
     <button type="button" id="open" onclick="document.querySelector('#layer').hidden = false">Ouvrir</button></div>
