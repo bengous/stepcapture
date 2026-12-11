@@ -5,7 +5,7 @@
 import type { PageMessage } from "../messages.ts";
 
 /** How long a capture waits for the page to say the widget is off; past that, the page is not drawing anything. */
-export const WIDGET_OFF_WAIT_MS = 1000;
+const WIDGET_OFF_WAIT_MS = 1000;
 
 const shown = new Set<number>();
 let known: Promise<unknown> = Promise.resolve();
@@ -21,6 +21,7 @@ export function markWidget(tabId: number, showing: boolean): void {
 
 /** What a capture waits for before it reads `shown`: the service worker working it out as it starts. */
 export function widgetKnownOnce(working: Promise<unknown>): void {
+  // Failing to work it out leaves `shown` empty: a capture then waits on no widget, as before any was sent.
   known = working.catch(() => {});
 }
 
@@ -39,6 +40,7 @@ export async function widgetOff(tabId: number | undefined): Promise<() => void> 
     return () => {};
   }
   const off = await Promise.race([
+    // No recorder in the page answers (it is loading, or gone): nothing there draws the widget either.
     tell(tabId, true).catch(() => false),
     new Promise<"late">((resolve) => {
       setTimeout(() => {
@@ -47,6 +49,7 @@ export async function widgetOff(tabId: number | undefined): Promise<() => void> 
     }),
   ]);
   const back = (): void => {
+    // The page went away meanwhile: there is nothing to bring back.
     tell(tabId, false).catch(() => {});
   };
   if (off === "late") {

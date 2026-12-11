@@ -32,6 +32,7 @@ async function keep(next: Kept): Promise<void> {
 
 /** The tab and what its top frame shows, or `null` when no tab shows the widget. */
 async function shownNow(): Promise<{ readonly tabId: number; readonly view: WidgetView } | null> {
+  // Unreadable settings or recording show no widget: the popup and the side panel say why.
   const [settings, session, widget] = await Promise.all([
     loadSettings().catch(() => null),
     load().catch((): Session | null => null),
@@ -176,6 +177,6 @@ async function learnWhereShown(): Promise<void> {
   }
 }
 
-// A capture waits until it is known. A service worker has no top-level await.
-// oxlint-disable-next-line unicorn/prefer-top-level-await -- see above
+// A capture waits until it is known.
+// oxlint-disable-next-line unicorn/prefer-top-level-await -- a service worker refuses a module with top-level await
 widgetKnownOnce(learnWhereShown());

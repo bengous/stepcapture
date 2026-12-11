@@ -69,7 +69,7 @@ export const WidgetPlaceSchema = z.object({
 export type WidgetPlace = z.infer<typeof WidgetPlaceSchema>;
 
 /** What the widget's buttons ask: point an expected result, stop, record again, export, or leave this recording. */
-export const WIDGET_ACTIONS = ["pick", "stop", "resume", "export", "dismiss"] as const;
+const WIDGET_ACTIONS = ["pick", "stop", "resume", "export", "dismiss"] as const;
 export type WidgetAction = (typeof WIDGET_ACTIONS)[number];
 
 export const RequestSchema = z.discriminatedUnion("type", [

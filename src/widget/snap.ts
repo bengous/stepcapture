@@ -18,9 +18,9 @@ export const EDGE_GAP_PX = 12;
 /** Within this distance of a corner along its edge, a widget dropped on that edge goes into the corner. */
 export const CORNER_PX = 64;
 /** A throw carries the widget as far as it would go in this time at the speed it was released at. */
-export const THROW_MS = 140;
+const THROW_MS = 140;
 /** The farthest a throw carries it, in CSS pixels. */
-export const THROW_MAX_PX = 600;
+const THROW_MAX_PX = 600;
 
 const clamp = (value: number, low: number, high: number): number =>
   Math.min(high, Math.max(low, value));
