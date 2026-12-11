@@ -18,8 +18,8 @@ The bench records with main's scenarios whatever `--head` builds. Read this skil
 ## A round
 
 1. The head: note its sha; every verdict names it. Read the CI's status on it (`tests.md`): do not run again what it ran.
-2. The depth: the row of `SKILL.md` the diff reaches. Docs and tooling end here: the `release notes` job's line on the head, or `bun run release check-pr --head origin/BRANCH` (without `--head` it compares your checkout, main, with itself, and always says "leaves the build as it is"), and the CI green, then merge.
-3. The diff, read whole, then the items of `checklist.md` whose trigger it matches.
+2. The depth: the row of `SKILL.md` the diff reaches. Docs and tooling end here: the `release notes` job's line on the head, or `bun run release check-pr --head origin/BRANCH` (without `--head` it compares your checkout, main, with itself, and always says "leaves the build as it is"), and the CI green, then the diff read as step 3 says, then merge.
+3. The diff, read whole as a reviewer of its code ([review.md](review.md)), then the items of `checklist.md` whose trigger it matches.
 4. The proof sheet, replayed: each try's gestures on its page with the branch's build, and what it says to read in `steps.md` and see in the images, read there. A result other than the sheet's is a finding.
 5. A promise: a few attacks of your own beside the fix, in forms the author did not list (`bench.md`, "What the bench does not judge"). Each one that finds something becomes a trap or a checklist item, in the author's next commit.
 6. The protections: `bun run bench mutate` on the ones the sheet does not show red.
@@ -29,6 +29,7 @@ The bench records with main's scenarios whatever `--head` builds. Read this skil
 
 - **IMPORTANT** blocks the merge: a promise broken (a value the mask hides shows in the export, the popup, an element card or an image; a network call; a permission or an export format changed without agreement), the branch worse than main on what main did (a leak, a step lost, a locator a replay no longer follows, a text main kept readable and a tester needs, such as a heading or the next button's name, now masked), a claim of the proof sheet that does not hold, or the README or `docs/masking.md` saying something false about what is masked.
 - **NIT** does not block: wording, a protection no check turns red (`GREEN` in `mutate`), a test that could be tighter, a case worse than main that is narrow and that you name with why. The author fixes it or answers in a line.
+- **SIMPLIFY** does not block: a smaller design that does the same, proposed as `review.md` says.
 - **PRE-EXISTING** does not block: what main does too (shown with main's build) or what the README already declares as a limit. You open an issue with the facts observed, and name it in your comment.
 
 ## The next rounds

@@ -8,7 +8,7 @@ import { showNotice } from "../recorder/notice.ts";
 import type { LocateXPath } from "../xpath/locators.ts";
 import { SAVING_CARD } from "./card-saved.ts";
 
-export const COPIED = "Élément copié. Collez-le dans votre conversation.";
+const COPIED = "Élément copié. Collez-le dans votre conversation.";
 
 const withoutImage = (why: string): string =>
   `Élément copié, sans image (${why}). Collez-le dans votre conversation.`;

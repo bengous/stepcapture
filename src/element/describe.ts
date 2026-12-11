@@ -246,7 +246,7 @@ function labelText(label: Element, control: Element): string {
   return quoted(`${before} ${range.toString()}`);
 }
 
-export function labelOf(element: Element): string {
+function labelOf(element: Element): string {
   if (
     element instanceof HTMLInputElement ||
     element instanceof HTMLSelectElement ||

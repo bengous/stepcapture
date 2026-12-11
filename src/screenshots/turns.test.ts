@@ -20,7 +20,8 @@ describe("turnsSpaced", () => {
     const slot = turnsSpaced(40);
     const at: number[] = [];
     await Promise.all([1, 2, 3].map((asked) => slot(asked).then(() => at.push(Date.now()))));
-    expect(at[1]! - at[0]!).toBeGreaterThanOrEqual(35);
-    expect(at[2]! - at[1]!).toBeGreaterThanOrEqual(35);
+    const [first = 0, second = 0, third = 0] = at;
+    expect(second - first).toBeGreaterThanOrEqual(35);
+    expect(third - second).toBeGreaterThanOrEqual(35);
   });
 });
