@@ -405,6 +405,14 @@ check(
     }),
   ),
 );
+// The popup closes as the settings open; the side panel stays.
+await panel.click("#settings");
+check(
+  "the side panel stays open as the settings open",
+  (await until("the settings page", async () =>
+    context.pages().some((page) => page.url().endsWith("/options.html")),
+  )) && !panel.isClosed(),
+);
 await panel.click("#clear");
 await Bun.sleep(300);
 check(
