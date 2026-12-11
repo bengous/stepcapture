@@ -4,6 +4,8 @@
 //
 // - a path written in backquotes (`src/mask/fold.ts`, `e2e/*.e2e.ts`) exists, or its pattern matches a file;
 // - a name said to be in a file (`SHOT_SPACING_MS` in `src/screenshots/shots.ts`) is written in that file;
+// - a link or an image of a doc's prose (`[Keys](recording.md#keys)`, `![demo](docs/demo.gif)`) reaches a tracked file,
+//   and the heading its anchor names when it is a doc;
 // - each rule's `paths:` matches a file, and AGENTS.md's table names each rule;
 // - the agent instructions (AGENTS.md, CLAUDE.md, `.claude/`, `.agents/`) hold no issue or pull request number, no
 //   version and no duration, as AGENTS.md's "Keeping these instructions true" asks.
@@ -50,6 +52,7 @@ export function problems(
       return [
         ...pathProblems(doc, text, tree),
         ...nameProblems(doc, text, tracked, read),
+        ...linkProblems(doc, text, tree, read),
         ...(isAgentDoc(doc) ? staleProblems(doc, text) : []),
       ];
     }),
@@ -85,6 +88,55 @@ function pathProblems(doc: string, text: string, tree: Tree): string[] {
       found.push(
         `${doc}: \`${written}\` ${path.includes("*") ? "matches no file" : "does not exist"}`,
       );
+    }
+  }
+  return found;
+}
+
+/** A link or an image in Markdown: `[text](target)` or `![text](target "title")`. */
+const LINK = /!?\[[^\]\n]*\]\(([^)\s]+)(?:\s+"[^"\n]*")?\)/gu;
+
+/** `text` without its fenced blocks, where a heading or a link is an example. */
+const unfenced = (text: string): string => text.replaceAll(/^```[^\n]*\n[\s\S]*?^```/gmu, "");
+
+/** `text` without its fenced blocks and code spans, where a link is an example and not a link. */
+const prose = (text: string): string => unfenced(text).replaceAll(/`[^`\n]*`/gu, "");
+
+/** The anchors GitHub gives the headings of `text`: lower case, punctuation dropped, spaces as hyphens. */
+function anchorsOf(text: string): ReadonlySet<string> {
+  return new Set(
+    unfenced(text)
+      .split("\n")
+      .filter((line) => /^#{1,6} /u.test(line))
+      .map((line) =>
+        line
+          .replace(/^#+ /u, "")
+          .trim()
+          .toLowerCase()
+          .replaceAll(/[^\p{L}\p{N}\s_-]/gu, "")
+          .replaceAll(" ", "-"),
+      ),
+  );
+}
+
+/** The links and images of `doc`'s prose whose file the tree does not hold, or whose doc has no such heading. */
+function linkProblems(
+  doc: string,
+  text: string,
+  tree: Tree,
+  read: (path: string) => string,
+): string[] {
+  const found: string[] = [];
+  for (const [, target = ""] of prose(text).matchAll(LINK)) {
+    if (/^[a-z]+:/u.test(target)) {
+      continue;
+    }
+    const [path = "", anchor] = target.split("#");
+    const file = path === "" ? doc : normalize(join(dirname(doc), path));
+    if (!tree.exists(file)) {
+      found.push(`${doc}: the link \`${target}\` reaches no file`);
+    } else if (anchor !== undefined && file.endsWith(".md") && !anchorsOf(read(file)).has(anchor)) {
+      found.push(`${doc}: the link \`${target}\` names no heading of \`${file}\``);
     }
   }
   return found;

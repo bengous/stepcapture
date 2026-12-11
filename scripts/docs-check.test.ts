@@ -64,4 +64,30 @@ describe("docs-check", () => {
       ".claude/rules/masking.md:7: `2 min` goes stale in agent docs",
     ]);
   });
+
+  test("a link or an image that reaches a tracked file and heading is no problem", () => {
+    expect(
+      of({
+        "README.md":
+          "![demo](docs/demo.gif) [Keys](docs/a.md#the-keys-stepsjson) [web](https://x.org/y)",
+        "docs/demo.gif": "",
+        "docs/a.md":
+          "# The keys, `steps.json`\n\n[back](../README.md) [here](#the-keys-stepsjson)\n\n" +
+          "An example: `![step 2](step-02.png)`.\n\n```md\n[gone](gone.md)\n```\n",
+      }),
+    ).toEqual([]);
+  });
+
+  test("a link or an image to a file or a heading the tree does not hold is a problem", () => {
+    expect(
+      of({
+        "README.md": "![demo](docs/gone.gif) [Keys](docs/a.md#keys) [back](#nowhere)",
+        "docs/a.md": "# Shortcuts\n",
+      }),
+    ).toEqual([
+      "README.md: the link `docs/gone.gif` reaches no file",
+      "README.md: the link `docs/a.md#keys` names no heading of `docs/a.md`",
+      "README.md: the link `#nowhere` names no heading of `README.md`",
+    ]);
+  });
 });
