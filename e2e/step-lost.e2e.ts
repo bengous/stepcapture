@@ -7,6 +7,7 @@
 // Usage: bun run test:e2e step-lost
 import { checks, recordingOf } from "./checks.ts";
 import { launch, popupDriver, startApp } from "./kit.ts";
+import { partText, storeOf } from "./widget-kit.ts";
 
 const REFUSED = "storage refused by the check";
 
@@ -14,7 +15,10 @@ const { server, origin } = startApp();
 const { context, worker, port } = await launch({ headless: true });
 const popup = popupDriver(worker, port);
 const { stepCount } = recordingOf(worker);
+const { chooseSurface } = storeOf(worker);
 const { check, finish } = checks();
+/** What the popup, the side panel and the widget say of the lost step, after its reason. */
+const MISSED = "Elle manquera à l'export.";
 
 /** What the toolbar icon of the recorded tab shows. */
 function icon(): Promise<{ badge: string; title: string }> {
@@ -42,15 +46,22 @@ async function until<T>(
 }
 
 try {
+  // The widget shows as the step is lost: the warning must reach it without another step.
+  await chooseSurface("widget");
   const app = await context.newPage();
   await app.goto(`${origin}/form`);
   await app.bringToFront();
   await popup.open();
   await popup.start("Étape perdue");
-  await popup.waitText("#summary", (text) => text.startsWith("Enregistre ·"));
+  await popup.waitText("#summary", (text) => text.startsWith("En cours ·"));
   const before = await until(stepCount, (count) => count >= 1);
   check("the recording starts with its first step", before === 1, `${String(before)} steps`);
   check("the icon says nothing before a step is lost", (await icon()).badge === "");
+  // The side panel is open as the step is lost: it is told.
+  const panel = await context.newPage();
+  await panel.goto(`chrome-extension://${new URL(worker.url()).host}/popup.html?surface=panel`);
+  await panel.waitForSelector("#session:not([hidden])");
+  await app.bringToFront();
 
   await worker.evaluate((reason) => {
     const local = chrome.storage.local;
@@ -72,6 +83,34 @@ try {
     lost.title,
   );
   check("the lost step is not in the recording", (await stepCount()) === before);
+
+  // Where the tester follows the recording says it too, for as long as the icon does.
+  const said = (text: string): boolean =>
+    text.startsWith("Une étape n'a pas pu être enregistrée") &&
+    text.includes(REFUSED) &&
+    text.endsWith(MISSED);
+  await panel
+    .locator("#lost")
+    .waitFor({ state: "visible", timeout: 5000 })
+    .catch(() => null);
+  const inPanel = await panel.locator("#lost").textContent();
+  check(
+    "the side panel open meanwhile says a step was lost, and why",
+    said(inPanel ?? "") && (await panel.locator("#lost").isVisible()),
+    inPanel ?? "",
+  );
+  await app.bringToFront();
+  const cdp = await context.newCDPSession(app);
+  const inWidget = await until(
+    () => partText(cdp, "class", "lost").then((text) => text ?? ""),
+    said,
+  );
+  check("so does the widget shown on the page, with no other step", said(inWidget), inWidget);
+  await popup.open();
+  const inPopup = await popup.waitText("#lost", said).catch(() => "");
+  check("and the popup", said(inPopup) && (await popup.visible("#lost")), inPopup);
+  await app.bringToFront();
+  await chooseSurface("panel");
 
   await worker.evaluate(() => {
     const write: unknown = Reflect.get(globalThis, "stepcaptureWrite");
@@ -130,17 +169,15 @@ try {
   );
 
   // A warning left in storage by a recording the new one replaces (`stepLost`, `src/worker/step-lost.ts`).
-  const why = "une étape n'a pas pu être enregistrée (an earlier recording).";
-  await worker.evaluate(
-    async ([url, text]) => {
-      const [tab] = await chrome.tabs.query({ url: `${url}/*` });
-      await chrome.storage.local.set({ stepLost: { tabId: tab?.id, why: text } });
-      await chrome.action.setBadgeText({ tabId: tab?.id, text: "!" });
-    },
-    [origin, why] as const,
-  );
+  await worker.evaluate(async (url) => {
+    const [tab] = await chrome.tabs.query({ url: `${url}/*` });
+    await chrome.storage.local.set({
+      stepLost: { tabId: tab?.id, reason: "an earlier recording" },
+    });
+    await chrome.action.setBadgeText({ tabId: tab?.id, text: "!" });
+  }, origin);
   await popup.start("Nouvel enregistrement");
-  await popup.waitText("#summary", (text) => text.startsWith("Enregistre ·"));
+  await popup.waitText("#summary", (text) => text.startsWith("En cours ·"));
   const fresh = await until(icon, ({ badge }) => badge === "");
   check(
     "a new recording in the tab starts without the warning of the one it replaces",
@@ -159,6 +196,15 @@ try {
     'a step lost while storage refuses every write still shows "!" on the icon',
     full.badge === "!" && full.title.includes(REFUSED),
     JSON.stringify(full),
+  );
+  await popup.open();
+  const keptByWorker = await popup
+    .waitText("#lost", (text) => text.includes(REFUSED))
+    .catch(() => "");
+  check(
+    "and the popup opened then says it, from the service worker",
+    keptByWorker.endsWith(MISSED),
+    keptByWorker,
   );
 } finally {
   await context.close();

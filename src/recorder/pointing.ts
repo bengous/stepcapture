@@ -3,6 +3,8 @@
 // meanwhile, since it must neither hide an element nor be chosen.
 import { PAGE } from "../theme/palette.ts";
 import { widgetPointing } from "../widget/widget.ts";
+import { cancelCard } from "./expect-card.ts";
+import { openShadowRoots } from "./in-page.ts";
 import { hideNotice, showNotice } from "./notice.ts";
 
 export type Pointing = "expect" | "copy";
@@ -41,12 +43,6 @@ const shield = document.createElement("style");
 shield.textContent = SHIELD;
 // A page's style does not reach into a shadow root: each open one gets the shield too. A closed one stays out of reach.
 let shadowShields: HTMLStyleElement[] = [];
-
-function openShadowRoots(root: Document | ShadowRoot): ShadowRoot[] {
-  return [...root.querySelectorAll("*")].flatMap((element) =>
-    element.shadowRoot === null ? [] : [element.shadowRoot, ...openShadowRoots(element.shadowRoot)],
-  );
-}
 
 function shieldShadowRoots(): void {
   shadowShields = openShadowRoots(document)
@@ -183,7 +179,7 @@ export function currentPointing(): Pointing | null {
   return pointing;
 }
 
-/** Starts pointing in the top frame; a pointing of the other kind gives way to it. */
+/** Starts pointing in the top frame; a pointing of the other kind, or the card an expected result opened, gives way to it. */
 export function startPointing(
   next: Pointing,
   onChosen: (pointing: Pointing, element: Element) => void,
@@ -192,6 +188,7 @@ export function startPointing(
     return;
   }
   stopPointing();
+  cancelCard();
   pointing = next;
   widgetPointing(true);
   chosen = onChosen;

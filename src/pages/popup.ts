@@ -7,7 +7,7 @@ import { exportFailed, exportLine, PREPARING } from "./export-line.ts";
 import { askAtLoad, NO_ANSWER } from "./page-load.ts";
 import { clearConfirmed } from "./panel.ts";
 import { assignedKeys, keyElements } from "./shortcuts.ts";
-import { stepsCount } from "./step-line.ts";
+import { stateLine } from "./step-line.ts";
 import { lastShotIn, phasedItems, stepItems } from "./step-list.ts";
 
 function find<T extends Element>(selector: string, type: new () => T): T {
@@ -28,6 +28,7 @@ const steps = find("#steps", HTMLOListElement);
 const empty = find("#empty", HTMLParagraphElement);
 const notice = find("#notice", HTMLParagraphElement);
 const exported = find("#exported", HTMLParagraphElement);
+const lostLine = find("#lost", HTMLParagraphElement);
 const errorLine = find("#error", HTMLParagraphElement);
 const tools = find("#tools", HTMLDivElement);
 const startButton = find("#start", HTMLButtonElement);
@@ -78,11 +79,7 @@ function render(session: Session | null): void {
   // A long name is cut to the popup's width: it reads whole under the pointer.
   title.title = title.textContent;
   const count = session.steps.length;
-  const counted = stepsCount(count);
-  showPill(
-    session.recording ? `Enregistre · ${counted}` : `Terminé · ${counted}`,
-    session.recording ? "recording" : "ended",
-  );
+  showPill(stateLine(session.recording, count), session.recording ? "recording" : "ended");
   buttons.pick.hidden = !session.recording;
   buttons.stop.hidden = !session.recording;
   buttons.resume.hidden = session.recording;
@@ -119,12 +116,23 @@ async function refresh(): Promise<void> {
   }
 }
 
+/** Says that a step of the recording was lost, for as long as the toolbar icon does. */
+async function showLost(): Promise<void> {
+  const lost = await ask({ type: "step-lost" }).catch((error: unknown) => {
+    // The icon still says it: the popup only adds to it.
+    console.warn("stepcapture: whether a step was lost does not read:", error);
+    return null;
+  });
+  lostLine.hidden = lost === null;
+  lostLine.textContent = lost ?? "";
+}
+
 /** The popup as it opens: the settings, then the recording, each asked again while the worker does not answer. */
 async function open(): Promise<void> {
   try {
     await applySettings();
     render(await askAtLoad({ type: "get" }));
-    await showExportState();
+    await Promise.all([showExportState(), showLost()]);
   } catch (error) {
     if (error instanceof NoAnswerError) {
       renderNoAnswer(error);
@@ -288,8 +296,17 @@ buttons.clear.addEventListener("click", () => {
   }
 });
 // The side panel stays open the whole test: Effacer goes to its foot, away from the buttons pressed during the test.
+// It keeps the keyboard after "Pointer un résultat attendu": Esc there cancels the pointing in the page.
 if (inPanel) {
   tools.append(buttons.clear);
+  document.addEventListener("keydown", (event) => {
+    // Only while a recording shows, during which it can point: the name field's Esc before a start asks nothing.
+    if (event.key === "Escape" && showsRecording && buttons.pick.hidden !== true) {
+      void ask({ type: "unpick" }).catch((error: unknown) => {
+        console.warn("stepcapture: the pointing could not be cancelled:", error);
+      });
+    }
+  });
 }
 for (const opener of [
   find("#settings", HTMLButtonElement),
@@ -305,6 +322,9 @@ chrome.storage.onChanged.addListener((changes) => {
   }
   if ("export" in changes) {
     void showExportState();
+  }
+  if ("stepLost" in changes) {
+    void showLost();
   }
 });
 find("#retry", HTMLButtonElement).addEventListener("click", () => {

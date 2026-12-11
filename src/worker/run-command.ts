@@ -4,6 +4,7 @@ import { warnOnIcon } from "../card/element-card.ts";
 import { COPY_COMMAND, PICK_COMMAND } from "../commands.ts";
 import type { Session } from "../export/session.ts";
 import type { PageMessage } from "../messages.ts";
+import { endIfTabGone } from "./recorded-tab.ts";
 import { standingWarning } from "./step-lost.ts";
 
 const NO_RECORDING = "aucun enregistrement en cours : démarrez-en un d'abord.";
@@ -48,6 +49,27 @@ async function pointToCopy(tabId: number): Promise<void> {
 export async function copyInActiveTab(): Promise<null> {
   await pointToCopy(await activeTabId());
   return null;
+}
+
+/** "Pointer un résultat attendu": the pointing starts in the recorded tab, brought to the front. */
+export async function pick(): Promise<void> {
+  const session = await endIfTabGone();
+  if (session === null || !session.recording) {
+    throw new Error("Start a recording first.");
+  }
+  await chrome.tabs.update(session.tabId, { active: true });
+  await tellPage(session.tabId, { type: "pick" }, 0);
+}
+
+/** Cancels a pointing in the recorded tab, or the card it opened; with no recording, there is none to cancel. */
+export async function unpick(): Promise<void> {
+  // No session to read is no pointing to cancel.
+  const session = await endIfTabGone().catch(() => null);
+  if (session !== null) {
+    await tellPage(session.tabId, { type: "unpick" }, 0).catch(() => {
+      // A page without the recorder has no pointing to cancel.
+    });
+  }
 }
 
 export async function runShortcut(command: string, work: ShortcutWork): Promise<void> {

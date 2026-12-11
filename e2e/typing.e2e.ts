@@ -135,7 +135,7 @@ async function record(maskValues: boolean): Promise<void> {
   await popup.open();
   await popup.run(`document.querySelector('#mask').checked = ${String(maskValues)}, 1`);
   await popup.start(`Saisie ${how}`);
-  await popup.waitText("#summary", (text) => text.startsWith("Enregistre ·"));
+  await popup.waitText("#summary", (text) => text.startsWith("En cours ·"));
   await stepsReach(1);
 
   // The note, on two lines, its second line made bold, then published: the editor's step comes with the bold button's,

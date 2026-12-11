@@ -36,7 +36,7 @@ try {
   await popup.open();
   await popup.run(`document.querySelector('#mask').checked = true, 1`);
   await popup.start("Fond de page");
-  await popup.waitText("#summary", (text) => text.startsWith("Enregistre ·"));
+  await popup.waitText("#summary", (text) => text.startsWith("En cours ·"));
   await stepsReach(1);
 
   await app.locator("#remark").click();

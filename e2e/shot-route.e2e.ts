@@ -123,7 +123,7 @@ async function record(ways: readonly Way[]): Promise<void> {
   await popup.open();
   await popup.run("document.querySelector('#mask').checked = true, 1");
   await popup.start("Connexion");
-  await popup.waitText("#summary", (text) => text.startsWith("Enregistre ·"));
+  await popup.waitText("#summary", (text) => text.startsWith("En cours ·"));
   await settled();
   const boxes: (Box | null)[] = [];
   for (const [index, way] of ways.entries()) {

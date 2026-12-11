@@ -79,7 +79,7 @@ try {
   await app.bringToFront();
   await popup.open();
   await popup.start("Surlignage");
-  await popup.waitText("#summary", (text) => text.startsWith("Enregistre ·"));
+  await popup.waitText("#summary", (text) => text.startsWith("En cours ·"));
   await settled();
 
   // Each step alone, its screenshot taken before the next.

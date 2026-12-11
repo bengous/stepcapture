@@ -50,4 +50,4 @@ Where `agentws` is installed, use the build as a tester would in its Brave: `age
 
 In a cloud session there is no Brave and no agentws: the live flow on the X seat and recordings on third-party pages stand in, and the part in Brave is reported as left to the user. The pages a cloud session reaches: material.angular.dev, mui.com, playground.lexical.dev, prosemirror.net, the-internet.herokuapp.com, www.saucedemo.com, demoqa.com, automationexercise.com, www.w3schools.com, datatables.net, and the hosts their pages load from.
 
-A video, when the user wants to see the flow: `bun run verify:live -- --record FILE.mp4` under the scratchpad, then attach it to the reply. The run's page prompt is answered by the script: say so with the video.
+A video, when the user wants to see the flow: `bun run verify:live -- --record FILE.mp4` under the scratchpad, then attach it to the reply.

@@ -97,6 +97,23 @@ export async function partOf(
   }
 }
 
+/** The text of a part of the widget, read through DevTools; `null` when it shows no such part. */
+export async function partText(
+  cdp: CDPSession,
+  name: string,
+  word: string,
+): Promise<string | null> {
+  const { root } = (await cdp.send("DOM.getDocument", { depth: -1, pierce: true })) as {
+    root: Node;
+  };
+  const node = findNode(root, name, word);
+  if (node === null) {
+    return null;
+  }
+  const { outerHTML } = await cdp.send("DOM.getOuterHTML", { nodeId: node.nodeId });
+  return outerHTML.replaceAll(/<[^>]*>/gu, "");
+}
+
 /** Clicks a part of the widget with the mouse, as the tester would. */
 export async function clickPart(
   app: Page,

@@ -77,7 +77,7 @@ async function record(app: Page, masked: boolean): Promise<Session | null> {
   await popup.open();
   await popup.run(`document.querySelector('#mask').checked = ${String(masked)}, 1`);
   await popup.start(masked ? "Choix masqués" : "Choix en clair");
-  await popup.waitText("#summary", (text) => text.startsWith("Enregistre ·"));
+  await popup.waitText("#summary", (text) => text.startsWith("En cours ·"));
   await settled();
   await app.getByLabel("Nom").fill(NAME);
   await app.locator("#pays").click();
