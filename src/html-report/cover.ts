@@ -5,8 +5,9 @@ import type { Session, Step } from "../export/session.ts";
 import { html } from "./html.ts";
 import type { Html } from "./html.ts";
 import { EDIT, KINDS, phaseWords, WORDS } from "./labels.ts";
+import { phasesOf } from "./phases.ts";
 import { duration, recordedTitle } from "./step.ts";
-import { COMMENT_LIMIT, phasesOf, shownSteps, TITLE_LIMIT } from "./story.ts";
+import { COMMENT_LIMIT, shownSteps, TITLE_LIMIT } from "./story.ts";
 import type { Phase, Story } from "./story.ts";
 
 /** The scenario's name as the page shows it. */

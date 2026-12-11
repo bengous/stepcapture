@@ -4,9 +4,12 @@ import { pathOf } from "../export/report.ts";
 import type { Step } from "../export/session.ts";
 import { automation } from "./automation.ts";
 import { contextText } from "./context.ts";
+import type { Areas } from "./hidden.ts";
 import { html } from "./html.ts";
 import type { Content, Html } from "./html.ts";
 import { ACTIONS, EDIT, phaseWords, WORDS } from "./labels.ts";
+import { marksLayer, markTools } from "./mark-view.ts";
+import type { Marks } from "./marks.ts";
 import { screenshot } from "./shot.ts";
 import type { ReportShot } from "./shot.ts";
 import { COMMENT_LIMIT, PHASES, TITLE_LIMIT } from "./story.ts";
@@ -25,6 +28,10 @@ export interface StepView {
   readonly chosen: boolean;
   /** A page opened by the click before it, shown as one line while reading. */
   readonly arrival: boolean;
+  /** What the person drew on its screenshot. */
+  readonly marks: Marks | undefined;
+  /** The areas hidden on its screenshot, from any step that shows it. */
+  readonly areas: Areas | undefined;
 }
 
 type ElementStep = Extract<Step, { readonly target: object }>;
@@ -289,7 +296,8 @@ export function stepSection(
     </div>
     <div class="content">
       ${editBar(view)} ${titles(step, view, anchor)} ${whereAndExpected(step)} ${facts(step)}
-      ${comment(view)} ${screenshot(step, anchor, number, shot)}
+      ${comment(view)} ${screenshot(step, anchor, number, shot, marksLayer(view))}
+      ${shot === null || step.shot === null ? null : markTools(view, shot.embedded)}
       ${step.kind === "navigate" ? null : automation(step.target)}
     </div>
   </article>`;

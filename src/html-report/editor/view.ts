@@ -116,20 +116,20 @@ function nodeFor(
   return fresh;
 }
 
-/** Gives a step's new drawing the screenshot of the old one, whose image is then not decoded again. */
+/** Gives a step's new drawing the screenshot's image of the old one, which is then not decoded again. */
 function keepShot(fresh: Element, old: Element): void {
-  const figure = old.querySelector("figure.shot");
-  if (figure !== null) {
-    fresh.querySelector("figure.shot")?.replaceWith(figure);
+  const image = old.querySelector("figure.shot img");
+  if (image !== null) {
+    fresh.querySelector("figure.shot img")?.replaceWith(image);
   }
 }
 
 /** The steps' views as the page was written, those set aside with them. */
-function openedViews({ session, shots, story }: PageData): Map<number, StepView> {
+function openedViews({ session, shots, story, twins }: PageData): Map<number, StepView> {
   const views = new Map<number, StepView>(
     story.removed.map((ref) => [ref, setAsideView(ref)] as const),
   );
-  for (const piece of pieces(session, story, shots)) {
+  for (const piece of pieces(session, story, shots, twins)) {
     if (piece.kind === "step") {
       views.set(piece.view.ref, piece.view);
     }
@@ -139,7 +139,7 @@ function openedViews({ session, shots, story }: PageData): Map<number, StepView>
 
 /** Draws the list of steps for a story, each step kept by its index in `steps.json`, each part's title by its id. */
 function stepsDrawer(data: PageData, parts: PageParts): (story: Story) => void {
-  const { session, shots } = data;
+  const { session, shots, twins } = data;
   const steps = new Map<number, Drawn>();
   const sections = new Map<string, Drawn>();
   const views = openedViews(data);
@@ -150,7 +150,7 @@ function stepsDrawer(data: PageData, parts: PageParts): (story: Story) => void {
     }
   }
   return (story) => {
-    const list = pieces(session, story, shots).map((piece) => {
+    const list = pieces(session, story, shots, twins).map((piece) => {
       switch (piece.kind) {
         case "step": {
           const said = shows(piece.view);

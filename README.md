@@ -34,7 +34,7 @@ The extension needs Chrome or Edge 126 or later. It is checked in Chromium, on t
 
 The export is one file, `Downloads/stepcapture/<date>_<scenario>.zip`, or `<date>_<scenario>.zip` in a folder chosen anywhere on disk (both are settings). Windows' **Extract All** gives one folder holding:
 
-- `steps.html`: the scenario for a person, to open with a double click in any browser: each step with what was done, on what, the expected result, its screenshot, and, folded, what automating it needs. **Modifier** reshapes it there, with no extension: rename and reorder the steps, set some aside, title the parts, comment, mark each step **Étant donné**, **Quand** or **Alors** (guessed, to correct); **Enregistrer** writes it as a new file that opens and edits the same way, and **Exporter** gives the edited `steps.md`, `steps.json` or a PDF ([The report](docs/report.md));
+- `steps.html`: the scenario for a person, to open with a double click in any browser: each step with what was done, on what, the expected result, its screenshot, and, folded, what automating it needs. **Modifier** reshapes it there, with no extension: rename and reorder the steps, set some aside, title the parts, comment, mark each step **Étant donné**, **Quand** or **Alors** (guessed, to correct), draw arrows, frames and texts on a screenshot or hide an area of it; **Enregistrer** writes it as a new file that opens and edits the same way, and **Exporter** gives the edited `steps.md`, `steps.json` or a PDF ([The report](docs/report.md));
 - `steps.md`: the scenario for an agent, one section per step;
 - `steps.json`: the same data, structured ([What a step holds](docs/steps-format.md));
 - `step-NN.png` or `step-NN.jpg`: the screenshot after step NN;

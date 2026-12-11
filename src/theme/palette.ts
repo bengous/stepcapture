@@ -138,6 +138,19 @@ export const PAGE = {
    */
   highlight: "#ffd42a",
   highlightEdge: "#23252b",
+  /**
+   * What the person draws on a screenshot in the report, an arrow, a frame or a text: a red pen, apart from the yellow
+   * that says where the step acted, with a white line under it that makes it show on a dark page. A text is written
+   * white on the red.
+   */
+  annotation: "#d6312b",
+  annotationEdge: "#ffffff",
+  annotationText: "#ffffff",
+  /**
+   * An area of a screenshot the person hid in the report: painted over in the image the report saves, as a censor's
+   * bar, and drawn the same over the image while the report is edited.
+   */
+  hiddenArea: "#23252b",
   /** The toolbar icon's badge when a shortcut did nothing. */
   badge: "#ffd42a",
   badgeText: "#23252b",

@@ -21,8 +21,9 @@ export function themeSheet(fontUrl: (file: string) => string): string {
   return [
     "/* Stepcapture's theme, written from src/theme/palette.ts: change a colour or a font there. */",
     ...faces,
-    // The frame around a step's element is drawn on a screenshot, the same in light and dark.
-    `:root {\n${variables(LIGHT)}\n  --highlight: ${PAGE.highlight};\n  --highlight-edge: ${PAGE.highlightEdge};\n  --sans: ${SANS};\n  --mono: ${MONO};\n  color-scheme: light dark;\n}`,
+    // The frame around a step's element, and an area the person hid, are drawn on a screenshot, the same in light and
+    // dark.
+    `:root {\n${variables(LIGHT)}\n  --highlight: ${PAGE.highlight};\n  --highlight-edge: ${PAGE.highlightEdge};\n  --hidden-area: ${PAGE.hiddenArea};\n  --annotation: ${PAGE.annotation};\n  --annotation-edge: ${PAGE.annotationEdge};\n  --annotation-text: ${PAGE.annotationText};\n  --sans: ${SANS};\n  --mono: ${MONO};\n  color-scheme: light dark;\n}`,
     `@media (prefers-color-scheme: dark) {\n  :root {\n${variables(DARK).replaceAll(/^/gmu, "  ")}\n  }\n}`,
     "",
   ].join("\n");

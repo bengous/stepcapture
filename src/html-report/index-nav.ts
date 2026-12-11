@@ -5,8 +5,8 @@ import type { Session } from "../export/session.ts";
 import { html } from "./html.ts";
 import type { Html } from "./html.ts";
 import { EDIT, WORDS } from "./labels.ts";
+import { phasesOf } from "./phases.ts";
 import { actionOf, recordedTitle, typedOf, whatOf } from "./step.ts";
-import { phasesOf } from "./story.ts";
 import type { Story } from "./story.ts";
 
 /** The steps set aside, while editing, each with the button that shows it again. */

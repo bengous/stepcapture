@@ -7,9 +7,12 @@
 import { EDIT, WORDS } from "../labels.ts";
 import { listen } from "./actions.ts";
 import type { Editor } from "./actions.ts";
+import { painter } from "./burn.ts";
 import { listenDrag } from "./drag.ts";
+import { listenDrawing } from "./draw.ts";
 import { files } from "./files.ts";
 import { history } from "./history.ts";
+import { listenMarks } from "./move-marks.ts";
 import { notice } from "./notice.ts";
 import { readPage } from "./page-data.ts";
 import { drawStatus, pageParts, view } from "./view.ts";
@@ -18,11 +21,14 @@ const data = readPage();
 const parts = pageParts();
 const changes = history(data.story);
 const draw = view(data, parts);
-const written = files(data);
+const painting = painter(data);
+const written = files(data, painting);
 let savedAt: Date | null = null;
 
 const redraw = (): void => {
   draw(changes.story);
+  painting.show(changes.story);
+  drawing.show();
   drawStatus(parts.toolbar, changes, savedAt);
 };
 
@@ -66,8 +72,14 @@ const editor: Editor = {
   export: (kind) => {
     written.export(changes.story, kind);
   },
+  tool: (ref, kind) => {
+    drawing.pick(ref, kind);
+  },
   setEditing: (on) => {
     document.body.classList.toggle("editing", on);
+    if (!on) {
+      drawing.drop();
+    }
     for (const button of parts.toolbar.querySelectorAll("[data-action=read], [data-action=edit]")) {
       const pressed = (button.getAttribute("data-action") === "edit") === on;
       button.setAttribute("aria-pressed", String(pressed));
@@ -75,6 +87,8 @@ const editor: Editor = {
   },
 };
 
+const drawing = listenDrawing(parts.steps, editor, data.twins);
+listenMarks(parts.steps, editor);
 listen(editor);
 listenDrag(parts.index, parts.steps, editor);
 // On paper, the page as it reads, whatever the mode: the PDF export and the browser's own printing alike.

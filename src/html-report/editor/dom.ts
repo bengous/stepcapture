@@ -28,7 +28,13 @@ export function fieldKey(field: Element | null): string | null {
   if (owner === null) {
     return null;
   }
-  const what = [field.dataset["field"], field.dataset["action"], field.dataset["phase"]].join(":");
+  const what = [
+    field.dataset["field"],
+    field.dataset["action"],
+    field.dataset["phase"],
+    field.dataset["tool"],
+    field.dataset["mark"],
+  ].join(":");
   return `${owner.dataset["ref"] ?? owner.dataset["section"] ?? "heading"}|${what}`;
 }
 
@@ -58,15 +64,21 @@ export function takeAttributes(old: Element, fresh: Element): void {
 
 /**
  * Makes `old` show what `fresh` shows, `kept` inside it staying where it is: each node on the way to `kept` is kept
- * and given its new copy's attributes and siblings; `fresh` is emptied. `false`, and nothing changed, when the new
+ * and given its new copy's attributes and siblings, its copy being the node of its kind at the same place; `fresh` is emptied. `false`, and nothing changed, when the new
  * copy has no node of the same kind on that way.
  */
 export function graft(old: Element, fresh: Element, kept: Element): boolean {
   const through = [...old.children].find((child) => child.contains(kept));
-  const twin = [...fresh.children].find(
-    (child) => child.tagName === through?.tagName && child.className === through.className,
-  );
-  if (through === undefined || twin === undefined) {
+  if (through === undefined) {
+    return false;
+  }
+  // Its new copy: the node of the same kind at the same place among those of its kind, as a list's item.
+  const like = (child: Element): boolean =>
+    child.tagName === through.tagName && child.className === through.className;
+  const twin = [...fresh.children].filter((child) => like(child))[
+    [...old.children].filter((child) => like(child)).indexOf(through)
+  ];
+  if (twin === undefined) {
     return false;
   }
   if (through !== kept && !graft(through, twin, kept)) {
