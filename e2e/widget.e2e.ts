@@ -306,6 +306,33 @@ check(
   JSON.stringify(nextPage),
 );
 
+// The tester zooms the page: the widget keeps its size on the screen, so it takes fewer of the page's pixels.
+const zoomTab = (await session())?.tabId ?? -1;
+const unzoomed = await partOf(cdp, "class", "w");
+await worker.evaluate(async (tab) => {
+  await chrome.tabs.setZoom(tab, 1.5);
+}, zoomTab);
+await until("the widget to shrink in the page", async () => {
+  const now = await partOf(cdp, "class", "w");
+  return now !== null && unzoomed !== null && now.width < unzoomed.width * 0.8;
+});
+const zoomed = await partOf(cdp, "class", "w");
+check(
+  "at 150 % zoom the widget keeps its size on the screen, inside the page",
+  zoomed !== null &&
+    unzoomed !== null &&
+    Math.abs(zoomed.width - unzoomed.width / 1.5) <= 2 &&
+    zoomed.x + zoomed.width <= (await app.evaluate(() => innerWidth)),
+  JSON.stringify({ unzoomed, zoomed }),
+);
+await worker.evaluate(async (tab) => {
+  await chrome.tabs.setZoom(tab, 1);
+}, zoomTab);
+await until("the widget at its size", async () => {
+  const now = await partOf(cdp, "class", "w");
+  return now !== null && unzoomed !== null && Math.abs(now.width - unzoomed.width) <= 2;
+});
+
 await Bun.sleep(1200);
 await until("the widget", () => widgetShown(app));
 const pageShot = await app.screenshot();

@@ -198,6 +198,8 @@ export interface WidgetView {
   readonly exported: string;
   readonly exportFailed: boolean;
   readonly place: WidgetPlace;
+  /** The browser's zoom on the recorded tab, which the widget undoes to keep its size on the screen. */
+  readonly zoom: number;
 }
 
 /** What the service worker tells the recorder of a page. */

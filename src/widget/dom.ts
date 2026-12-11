@@ -20,8 +20,11 @@ export function dress(): void {
   }
 }
 
-/** Sets the host's own style, important so that no rule of the page moves it or shows it otherwise. */
-export function hostStyle(visible: boolean): void {
+/**
+ * Sets the host's own style, important so that no rule of the page moves it or shows it otherwise. `scale` undoes the
+ * browser's zoom on the tab, so that the widget keeps its size on the screen: it draws everything in it, its moves too.
+ */
+export function hostStyle(visible: boolean, scale: number): void {
   const rules: Readonly<Record<string, string>> = {
     all: "initial",
     position: "fixed",
@@ -32,13 +35,14 @@ export function hostStyle(visible: boolean): void {
     overflow: "visible",
     "z-index": "2147483647",
     "pointer-events": "none",
+    zoom: String(scale),
     visibility: visible ? "visible" : "hidden",
   };
   for (const [name, value] of Object.entries(rules)) {
     host.style.setProperty(name, value, "important");
   }
 }
-hostStyle(false);
+hostStyle(false, 1);
 
 /** Whether the widget is on the screen: in the page, and not taken off. */
 export const onScreen = (): boolean =>

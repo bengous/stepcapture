@@ -77,16 +77,22 @@ const viewport = (): Size => ({
   height: innerHeight,
 });
 
-const size = (): Size => ({ width: box.offsetWidth, height: box.offsetHeight });
+/** What undoes the tab's zoom (`hostStyle`): the widget's own lengths are its, the page's are this much larger. */
+const scale = (): number => 1 / (view?.zoom ?? 1);
+
+const size = (): Size => ({
+  width: box.offsetWidth * scale(),
+  height: box.offsetHeight * scale(),
+});
 
 function moveTo(point: Point): void {
-  box.style.setProperty("--left", `${String(Math.round(point.left))}px`);
-  box.style.setProperty("--top", `${String(Math.round(point.top))}px`);
+  box.style.setProperty("--left", `${String(Math.round(point.left / scale()))}px`);
+  box.style.setProperty("--top", `${String(Math.round(point.top / scale()))}px`);
 }
 
 const at = (): Point => ({
-  left: Number.parseFloat(box.style.getPropertyValue("--left")) || 0,
-  top: Number.parseFloat(box.style.getPropertyValue("--top")) || 0,
+  left: (Number.parseFloat(box.style.getPropertyValue("--left")) || 0) * scale(),
+  top: (Number.parseFloat(box.style.getPropertyValue("--top")) || 0) * scale(),
 });
 
 function keepPlace(next: WidgetPlace): void {
@@ -183,7 +189,7 @@ function render(): void {
   place ??= view.place;
   draw(view, place.open);
   settle();
-  hostStyle(shows());
+  hostStyle(shows(), scale());
 }
 
 /** Shows the widget as the service worker sends it, or takes it off with `null`. */
@@ -215,17 +221,17 @@ export function widgetCapturing(on: boolean): Promise<true> {
   if (capturing > 0) {
     safety = setTimeout(() => {
       capturing = 0;
-      hostStyle(shows());
+      hostStyle(shows(), scale());
     }, CAPTURE_SAFETY_MS);
   }
-  hostStyle(shows());
+  hostStyle(shows(), scale());
   return on && wasShown ? drawn() : Promise.resolve(true);
 }
 
 /** Takes the widget off while the tester points at an element, which it must neither hide nor be. */
 export function widgetPointing(on: boolean): void {
   pointing = on;
-  hostStyle(shows());
+  hostStyle(shows(), scale());
 }
 
 function act(asked: Act): void {

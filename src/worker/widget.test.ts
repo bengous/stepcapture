@@ -38,6 +38,8 @@ const fakeChrome = {
     },
   },
   tabs: {
+    getZoom: () => Promise.resolve(1),
+    onZoomChange: { addListener: () => {} },
     sendMessage: (tabId: number, message: unknown) => {
       told.push({ tabId, message });
       return Promise.resolve();

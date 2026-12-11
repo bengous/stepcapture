@@ -16,7 +16,7 @@ export function widgetView(
   session: Session,
   place: WidgetPlace,
   exported: ExportState | null,
-): WidgetView {
+): Omit<WidgetView, "zoom"> {
   const { steps } = session;
   const from = Math.max(0, steps.length - WIDGET_LINES);
   return {

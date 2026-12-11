@@ -35,8 +35,13 @@ async function shownNow(): Promise<{ readonly tabId: number; readonly view: Widg
   if (settings?.surface !== "widget" || session === null || dismissed === session.startedAt) {
     return null;
   }
-  const [place, exported] = await Promise.all([placeKept(), exportState().catch(() => null)]);
-  return { tabId: session.tabId, view: widgetView(session, place, exported) };
+  const [place, exported, zoom] = await Promise.all([
+    placeKept(),
+    exportState().catch(() => null),
+    // A tab already closed has no zoom: nothing shows the widget there either.
+    chrome.tabs.getZoom(session.tabId).catch(() => 1),
+  ]);
+  return { tabId: session.tabId, view: { ...widgetView(session, place, exported), zoom } };
 }
 
 async function push(): Promise<void> {
@@ -141,6 +146,13 @@ chrome.storage.onChanged.addListener((changes, area) => {
     area === "local" &&
     ["session", "export", "settings", "widgetDismissed"].some((key) => key in changes)
   ) {
+    pushSoon();
+  }
+});
+
+// The tester zooms the recorded tab: the widget is drawn again at its size on the screen.
+chrome.tabs.onZoomChange.addListener(({ tabId }) => {
+  if (tabId === widgetTab()) {
     pushSoon();
   }
 });

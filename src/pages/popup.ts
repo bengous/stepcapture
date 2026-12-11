@@ -69,11 +69,14 @@ function render(session: Session | null): void {
   sessionView.hidden = session === null;
   if (session === null) {
     title.textContent = "Stepcapture";
+    title.title = "";
     summary.hidden = true;
     void showLastShot?.([]);
     return;
   }
   title.textContent = session.name === "" ? "Scénario sans nom" : session.name;
+  // A long name is cut to the popup's width: it reads whole under the pointer.
+  title.title = title.textContent;
   const count = session.steps.length;
   const counted = stepsCount(count);
   showPill(
@@ -98,6 +101,7 @@ function renderUnreadable(error: unknown): void {
   startForm.hidden = true;
   sessionView.hidden = false;
   title.textContent = "Stepcapture";
+  title.title = "";
   showPill("Enregistrement illisible", "unreadable");
   for (const button of Object.values(buttons)) {
     button.hidden = button !== buttons.clear;
