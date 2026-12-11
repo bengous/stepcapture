@@ -15,7 +15,7 @@ import "../export/settle-downloads.ts";
 import { copyInActiveTab, runShortcut, tellPage } from "./run-command.ts";
 import { fromExtensionPage, isPageRequest } from "./senders.ts";
 import type { PageRequest } from "./senders.ts";
-import { forgetStepLost, saidIfLost } from "./step-lost.ts";
+import { forgetStepLost, saidIfLost, warnAgain } from "./step-lost.ts";
 import { load, removeShots, save, serial } from "./storage.ts";
 import "./surface.ts";
 import { widgetAction, widgetFor, widgetPlace } from "./widget.ts";
@@ -289,6 +289,7 @@ chrome.tabs.onUpdated.addListener((tabId, change, tab) => {
   if (change.status !== "complete" && (change.url === undefined || tab.status !== "complete")) {
     return;
   }
+  warnAgain(tabId);
   void load().then(async (session) => {
     if (session !== null && session.recording && session.tabId === tabId) {
       await saidIfLost(tabId, addStep(navigation(tab), captureFor("navigate", tabId, tab)));

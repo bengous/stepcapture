@@ -53,11 +53,8 @@ export async function forgetStepLost(): Promise<void> {
   }
 }
 
-// A navigation of the tab resets its icon: the warning of its recording is set again once the page has loaded.
-chrome.tabs.onUpdated.addListener((tabId, change) => {
-  if (change.status !== "complete") {
-    return;
-  }
+/** Sets the tab's icon again once a navigation, which resets it, has loaded its page, when its recording lost a step. */
+export function warnAgain(tabId: number): void {
   void standingWarning(tabId)
     .then(async (why) => {
       if (why !== null) {
@@ -67,4 +64,4 @@ chrome.tabs.onUpdated.addListener((tabId, change) => {
     .catch((error: unknown) => {
       console.warn("stepcapture: the lost step's warning could not be set again:", error);
     });
-});
+}
