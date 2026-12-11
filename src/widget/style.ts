@@ -1,24 +1,15 @@
-// The widget's stylesheet, inside its shadow root: the page's style does not reach it, and it reaches nothing of the
-// page. Graphite whatever the page, in the theme's dark scheme, so that it reads on a light page and a dark one alike.
-// The page's fonts policy may refuse the extension's: it takes the system's.
-import { DARK, SANS } from "../theme/palette.ts";
+// The widget's own stylesheet, inside its shadow root after the one it shares with the card (`src/recorder/in-page.ts`):
+// the page's style does not reach it, and it reaches nothing of the page. The page's fonts policy may refuse the
+// extension's: it takes the system's.
+import { DARK } from "../theme/palette.ts";
 
 const KINDS = ["navigate", "click", "fill", "select", "check", "submit", "expect"] as const;
 
 export const WIDGET_CSS = `
-:host { all: initial; }
 .w {
   position: absolute;
   left: 0;
   top: 0;
-  box-sizing: border-box;
-  pointer-events: auto;
-  font: 13px/1.4 ${SANS};
-  color: ${DARK.ink};
-  background: ${DARK.surface};
-  border: 1px solid color-mix(in srgb, ${DARK.ink} 14%, transparent);
-  border-radius: 14px;
-  box-shadow: 0 12px 32px -10px rgb(0 0 0 / 0.5), 0 2px 6px rgb(0 0 0 / 0.25);
   transform: translate3d(var(--left, 0px), var(--top, 0px), 0) scale(var(--lift, 1));
   transition: transform 460ms cubic-bezier(0.2, 1.3, 0.35, 1), box-shadow 200ms ease, border-radius 200ms ease;
   touch-action: none;
@@ -41,21 +32,8 @@ export const WIDGET_CSS = `
 .w[data-open="false"] .card, .w[data-open="true"] .pill { display: none; }
 .w.unfolding .card { animation: unfold 200ms ease-out; }
 @keyframes unfold { from { opacity: 0; } }
-button {
-  font: inherit;
-  color: ${DARK.ink};
-  background: ${DARK.soft};
-  border: 1px solid ${DARK.line};
-  border-radius: 8px;
-  padding: 6px 10px;
-  margin: 0;
-  cursor: pointer;
-  white-space: nowrap;
-}
-button:hover { border-color: ${DARK.muted}; }
-button:focus-visible, .grip:focus-visible { outline: 2px solid ${DARK.accent}; outline-offset: 2px; }
-button.primary { flex: 1; font-weight: 600; color: ${DARK.accentInk}; background: ${DARK.accent}; border-color: ${DARK.accent}; }
-button.primary:hover { filter: brightness(1.06); }
+.grip:focus-visible { outline: 2px solid ${DARK.accent}; outline-offset: 2px; }
+button.primary { flex: 1; }
 .pill {
   display: flex;
   align-items: center;

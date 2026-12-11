@@ -2,6 +2,7 @@
 // and the buttons the moment calls for. Each button names what it asks in `data-act`; whatever takes the focus has a
 // `data-key`, by which the focus is kept as the widget is drawn again.
 import type { WidgetLine, WidgetView } from "../messages.ts";
+import { made as element } from "../recorder/in-page.ts";
 import { WIDGET_ACTIONS } from "./actions.ts";
 
 /** What a button of the widget asks: of the service worker (`WIDGET_ACTIONS`), or of the widget itself. */
@@ -10,17 +11,6 @@ export type Act = (typeof ACTS)[number];
 
 /** Whether a button's `data-act` names something the widget does. */
 export const isAct = (name: string | undefined): name is Act => ACTS.some((act) => act === name);
-
-function element<K extends keyof HTMLElementTagNameMap>(
-  tag: K,
-  className: string,
-  text = "",
-): HTMLElementTagNameMap[K] {
-  const made = document.createElement(tag);
-  made.className = className;
-  made.textContent = text;
-  return made;
-}
 
 function button(act: Act, text: string, label: string, className = ""): HTMLButtonElement {
   const made = element("button", className, text);

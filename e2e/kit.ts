@@ -9,6 +9,7 @@ import type { BrowserContext, Page, Worker } from "playwright";
 import { z } from "zod";
 
 import { readZip } from "../scripts/read-zip.ts";
+import { pageEventTypes } from "../src/recorder/page-events.ts";
 import { PAGE } from "../src/theme/palette.ts";
 import { DOSSIER, SIGN_IN } from "./material-app.ts";
 
@@ -89,6 +90,48 @@ export async function answerExpected(page: Page, note: string | null): Promise<v
     await page.keyboard.press("Enter");
   }
 }
+
+/**
+ * Event types an element can be the target of that have no `on…` handler, written apart from the guard's own list so
+ * that a type dropped there is heard here.
+ */
+const UNNAMED_EVENTS = [
+  "textInput",
+  "focusin",
+  "focusout",
+  "DOMActivate",
+  "DOMFocusIn",
+  "DOMFocusOut",
+  "compositionstart",
+  "compositionupdate",
+  "compositionend",
+];
+
+/**
+ * Has `page` listen as its own script would, capturing on its window, its document and its root, to every type of event
+ * an element can be the target of (`pageEventTypes`, and `UNNAMED_EVENTS`); `heardByPage` gives what it
+ * heard since, each type with the text it carried.
+ */
+export async function listenAsPage(page: Page): Promise<void> {
+  await page.evaluate(`(() => {
+    const heard = [];
+    globalThis.stepcaptureHeard = heard;
+    for (const type of new Set([...(${pageEventTypes.toString()})([HTMLElement.prototype]), ...${JSON.stringify(UNNAMED_EVENTS)}])) {
+      for (const target of [window, document, document.documentElement]) {
+        target.addEventListener(type, (event) => {
+          heard.push(event.data ? type + ":" + event.data : type);
+        }, true);
+      }
+    }
+  })()`);
+}
+
+export const heardByPage = (page: Page): Promise<string[]> =>
+  page.evaluate(() => [
+    ...new Set(
+      (globalThis as unknown as { stepcaptureHeard: string[] }).stepcaptureHeard.splice(0),
+    ),
+  ]);
 
 const FRAME = `<!doctype html><html lang="fr"><head><title>Validation</title>${STYLE}</head><body style="background:#fff;padding:12px">
 <button type="button" id="confirm">Confirmer la validation</button> <span id="state"></span>

@@ -3,10 +3,19 @@
 // nothing typed in it reaches the page; the step's screenshot does not show it. Asked from the popup and from the
 // side panel, whose Esc cancels the pointing in the page while it keeps the keyboard. On the kit's pages, in
 // Playwright's Chromium with the unpacked extension. Usage: bun e2e/expect-card.e2e.ts (after bun run build).
-import type { CDPSession, Page } from "playwright";
+import type { CDPSession } from "playwright";
 
 import { DARK } from "../src/theme/palette.ts";
-import { answerExpected, expectCardOpen, launch, popupDriver, rgbOf, startApp } from "./kit.ts";
+import {
+  answerExpected,
+  expectCardOpen,
+  heardByPage,
+  launch,
+  listenAsPage,
+  popupDriver,
+  rgbOf,
+  startApp,
+} from "./kit.ts";
 import { colourIn } from "./pixels.ts";
 import { checker, partOf, storeOf, until } from "./widget-kit.ts";
 
@@ -21,20 +30,6 @@ const { check, failures } = checker();
 const { session, stepCount } = storeOf(worker);
 const id = new URL(worker.url()).host;
 
-/** The keys and text events the page itself heard, by listeners on its window, capturing, as a page's own would be. */
-const heard = (app: Page): Promise<string[]> =>
-  app.evaluate(() => (globalThis as unknown as { heard: string[] }).heard.splice(0));
-
-async function listenAsPage(app: Page): Promise<void> {
-  await app.evaluate(() => {
-    const list: string[] = [];
-    (globalThis as unknown as { heard: string[] }).heard = list;
-    for (const type of ["keydown", "keyup", "input", "beforeinput", "focusin", "click"]) {
-      globalThis.addEventListener(type, () => list.push(type), true);
-    }
-  });
-}
-
 /** The screenshot stored for step `index`, as a data URL. */
 async function shotOf(index: number): Promise<string | null> {
   const key = (await session())?.steps[index]?.shot ?? null;
@@ -47,6 +42,9 @@ async function shotOf(index: number): Promise<string | null> {
   );
   return typeof data === "string" ? data : null;
 }
+
+const pointing = (): Promise<boolean> =>
+  app.evaluate(() => document.querySelector("[data-stepcapture-notice]") !== null);
 
 /** Where the card is drawn, through DevTools, which sees into its closed shadow root. */
 const cardBox = (cdp: CDPSession): ReturnType<typeof partOf> => partOf(cdp, "class", "expect-card");
@@ -67,7 +65,7 @@ const bare = `data:image/png;base64,${(await app.screenshot()).toString("base64"
 // From the popup, still open: the card opens under the element, styled on a page that refuses every style, with the
 // keyboard.
 await popup.click("#pick");
-await Bun.sleep(400);
+await until("pointing", pointing);
 await app.locator(".toast").click();
 check("the element clicked opens the card", await until("the card", () => expectCardOpen(app)));
 const box = await cardBox(cdp);
@@ -88,9 +86,9 @@ const inPage = await colourIn(
   CARD_FILL,
 );
 const before = await stepCount();
-await heard(app);
+await heardByPage(app);
 await app.keyboard.type(NOTE);
-const heardTyping = await heard(app);
+const heardTyping = await heardByPage(app);
 check(
   "the page hears none of the keys typed in the card",
   heardTyping.length === 0,
@@ -121,16 +119,17 @@ for (const [how, cancel] of [
   const count = await stepCount();
   await popup.open();
   await popup.click("#pick");
-  await Bun.sleep(400);
+  await until("pointing", pointing);
   await app.locator("caption").click();
   await until("the card", () => expectCardOpen(app));
   await app.keyboard.type("Rien");
+  // Past `OPENING_MS`, before which a click outside is the rest of a double click.
   await Bun.sleep(700);
   await cancel();
-  await Bun.sleep(800);
   check(
     `${how} closes the card and adds no step`,
-    !(await expectCardOpen(app)) && (await stepCount()) === count,
+    (await until("the card to close", async () => !(await expectCardOpen(app)))) &&
+      (await stepCount()) === count,
     String(await stepCount()),
   );
 }
@@ -138,9 +137,10 @@ for (const [how, cancel] of [
 // A double click on the element: its second click is not taken for a click outside the card.
 await popup.open();
 await popup.click("#pick");
-await Bun.sleep(400);
+await until("pointing", pointing);
 const beforeDouble = await stepCount();
 await app.locator("caption").dblclick();
+// Past `OPENING_MS`: a second click taken for one outside would have closed the card by then.
 await Bun.sleep(800);
 check("a double click on the element leaves the card open", await expectCardOpen(app));
 await app.keyboard.type("Deux clics");
@@ -157,8 +157,6 @@ const panel = await context.newPage();
 await panel.goto(`chrome-extension://${id}/popup.html?surface=panel`);
 await panel.waitForSelector("#pick:not([hidden])");
 await panel.click("#pick");
-const pointing = (): Promise<boolean> =>
-  app.evaluate(() => document.querySelector("[data-stepcapture-notice]") !== null);
 check("the side panel's button starts the pointing in the page", await until("pointing", pointing));
 await panel.keyboard.press("Escape");
 check(

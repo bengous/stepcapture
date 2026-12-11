@@ -60,6 +60,8 @@ async function until<T>(
 }
 
 try {
+  // The widget shows as the step is lost: the warning must reach it without another step.
+  await chooseSurface("widget");
   const app = await context.newPage();
   await app.goto(`${origin}/form`);
   await app.bringToFront();
@@ -112,17 +114,16 @@ try {
     inPanel ?? "",
   );
   await app.bringToFront();
-  await popup.open();
-  const inPopup = await popup.waitText("#lost", said).catch(() => "");
-  check("so does the popup", said(inPopup) && (await popup.visible("#lost")), inPopup);
-  await app.bringToFront();
-  await chooseSurface("widget");
   const cdp = await context.newCDPSession(app);
   const inWidget = await until(
     () => partText(cdp, "class", "lost").then((text) => text ?? ""),
     said,
   );
-  check("and the widget", said(inWidget), inWidget);
+  check("so does the widget shown on the page, with no other step", said(inWidget), inWidget);
+  await popup.open();
+  const inPopup = await popup.waitText("#lost", said).catch(() => "");
+  check("and the popup", said(inPopup) && (await popup.visible("#lost")), inPopup);
+  await app.bringToFront();
   await chooseSurface("panel");
 
   await worker.evaluate(() => {
@@ -182,15 +183,13 @@ try {
   );
 
   // A warning left in storage by a recording the new one replaces (`stepLost`, `src/worker/step-lost.ts`).
-  const why = "une étape n'a pas pu être enregistrée (an earlier recording).";
-  await worker.evaluate(
-    async ([url, text]) => {
-      const [tab] = await chrome.tabs.query({ url: `${url}/*` });
-      await chrome.storage.local.set({ stepLost: { tabId: tab?.id, why: text } });
-      await chrome.action.setBadgeText({ tabId: tab?.id, text: "!" });
-    },
-    [origin, why] as const,
-  );
+  await worker.evaluate(async (url) => {
+    const [tab] = await chrome.tabs.query({ url: `${url}/*` });
+    await chrome.storage.local.set({
+      stepLost: { tabId: tab?.id, reason: "an earlier recording" },
+    });
+    await chrome.action.setBadgeText({ tabId: tab?.id, text: "!" });
+  }, origin);
   await popup.start("Nouvel enregistrement");
   await popup.waitText("#summary", (text) => text.startsWith("En cours ·"));
   const fresh = await until(icon, ({ badge }) => badge === "");

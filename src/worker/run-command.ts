@@ -63,6 +63,7 @@ export async function pick(): Promise<void> {
 
 /** Cancels a pointing in the recorded tab, or the card it opened; with no recording, there is none to cancel. */
 export async function unpick(): Promise<void> {
+  // No session to read is no pointing to cancel.
   const session = await endIfTabGone().catch(() => null);
   if (session !== null) {
     await tellPage(session.tabId, { type: "unpick" }, 0).catch(() => {

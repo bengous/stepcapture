@@ -5,6 +5,8 @@ paths:
   - "src/html-report/report.css"
   - "src/recorder/pointing.ts"
   - "src/recorder/notice.ts"
+  - "src/recorder/in-page.ts"
+  - "src/recorder/expect-card.ts"
   - "src/widget/style.ts"
 ---
 

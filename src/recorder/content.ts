@@ -4,32 +4,26 @@ import { ask } from "../ask.ts";
 import { cardSavedNotice } from "../card/card-saved.ts";
 import { copyCard, failed } from "../card/copy-card.ts";
 import { descriptionOf } from "../element/describe.ts";
-import { targetOf } from "../element/element.ts";
 import type { ElementStepKind } from "../export/session.ts";
-import {
-  hidingRepeats,
-  isPasswordField,
-  maskingAlso,
-  rememberPassword,
-  withoutRepeats,
-} from "../mask/mask.ts";
-import { rememberStep, rememberText } from "../mask/remember.ts";
+import { isPasswordField, maskingAlso, rememberPassword } from "../mask/mask.ts";
+import { rememberText } from "../mask/remember.ts";
 import type { FieldsReport, Located, PageMessage } from "../messages.ts";
 import { answerFields, fieldsReport, inViewTransition } from "../screenshots/fields-report.ts";
 import { rememberedAround, shareRemembered } from "../screenshots/frame-memory.ts";
-import { markStep, whereIs } from "../screenshots/highlight-page.ts";
+import { whereIs } from "../screenshots/highlight-page.ts";
 import { watchScrolls } from "../screenshots/scrolled.ts";
 import { showWidget, widgetCapturing } from "../widget/widget.ts";
 import { locator } from "../xpath/locate.ts";
 import { clickTargetOf, isField, isTyped, typedValueOf } from "./controls.ts";
 import { editableText, editingHostOf, isEditingHost } from "./editable.ts";
 import { askExpected, cancelCard } from "./expect-card.ts";
-import { pageAddress, shownAddress } from "./frame-address.ts";
 import { watchKeyChoices } from "./key-choice.ts";
 import { listen } from "./listen.ts";
 import { hideNotice, showNotice } from "./notice.ts";
 import { currentPointing, pointingNow, startPointing, stopPointing } from "./pointing.ts";
 import type { Pointing } from "./pointing.ts";
+import { taken } from "./taken.ts";
+import type { Point, Taken } from "./taken.ts";
 import { watchTyping } from "./typed.ts";
 
 const SUBMIT_AFTER_CLICK_MS = 1000;
@@ -49,33 +43,27 @@ let lastFill: { readonly element: Element | null; readonly value: string } = {
 };
 let pressed: { readonly element: Element; readonly at: number } | null = null;
 
-/** Where a click landed in this frame's viewport; `null` for one a key sent, which has no place. */
-type Point = { readonly x: number; readonly y: number } | null;
-
-function emit(kind: ElementStepKind, element: Element, note: string, point: Point): void {
+function emit(
+  kind: ElementStepKind,
+  element: Element,
+  note: string,
+  point: Point,
+  read?: Taken,
+): void {
   hideNotice();
   keyChoices.stepped();
   if (kind === "fill") {
     lastFill = { element, value: typedValueOf(element) };
   }
-  const top = globalThis.window === globalThis.top;
-  rememberStep(kind, element, maskValues);
-  const mark = markStep(element, point);
+  const { mark, ...said } = read ?? taken(kind, element, point, maskValues);
   ask({
     type: "step",
-    step: {
-      kind,
-      url: pageAddress(globalThis.window),
-      title: hidingRepeats(maskValues, () => withoutRepeats(document.title)),
-      frameUrl: top ? null : shownAddress(location.href),
-      target: targetOf(element, locator(element), maskValues),
-      note,
-    },
+    step: { kind, ...said, note },
     mark,
-    // A field is left often by what changes the page: where the fields were then is kept for its screenshot, and
-    // where the field was, for when its frame is gone by the time the screenshot is taken.
+    // A field is left often by what changes the page: where the top frame's fields were then is kept for its
+    // screenshot (a frame's step has a `frameUrl`), and where the field was, for when its frame is gone by then.
     ...(kind === "fill" ? { located: whereIs(mark) } : {}),
-    ...(kind === "fill" && top ? { fields: fieldsReport() } : {}),
+    ...(kind === "fill" && said.frameUrl === null ? { fields: fieldsReport() } : {}),
   }).catch(() => {
     // The service worker says on the toolbar icon why a step was not kept (`saidIfLost`). A recorder left in the page
     // by a reloaded extension has no service worker left to tell.
@@ -86,14 +74,20 @@ function emit(kind: ElementStepKind, element: Element, note: string, point: Poin
  * A field's `change` fires only when it loses focus, which may come after the next step: the field being typed in is
  * written first, so the steps keep the order the tester acted in.
  */
-function send(kind: ElementStepKind, element: Element, note = "", point: Point = null): void {
+function send(
+  kind: ElementStepKind,
+  element: Element,
+  note = "",
+  point: Point = null,
+  read?: Taken,
+): void {
   if (typing !== null && typing !== element) {
     leave(typing);
   }
   if (kind === "fill" && typing === element) {
     typing = null;
   }
-  emit(kind, element, note, point);
+  emit(kind, element, note, point, read);
 }
 
 /**
@@ -231,10 +225,12 @@ function onChosen(pointing: Pointing, element: Element): void {
     copyCard(element, locator(element), copyMasks ?? true).catch(failed);
     return;
   }
+  // Read as it is pointed at: the page goes on while the tester types, and may redraw or remove the element.
+  const read = taken("expect", element, null, maskValues);
   const { name, text, tag } = descriptionOf(element, maskValues);
   void askExpected(element, name || text.slice(0, 60) || tag).then((note) => {
     if (note !== null && recording) {
-      send("expect", element, note);
+      send("expect", element, note, null, read);
     }
   });
 }
@@ -303,11 +299,11 @@ chrome.runtime.onMessage.addListener(
       }
     } else if (message.type === "state") {
       ({ recording, maskValues } = message);
-      if (!recording && currentPointing() === "expect") {
-        stopPointing();
-      }
-      // An expected result written once the recording stopped would make no step.
+      // An expected result pointed at or written once the recording stopped would make no step.
       if (!recording) {
+        if (currentPointing() === "expect") {
+          stopPointing();
+        }
         cancelCard();
       }
     } else if (message.type === "copy") {

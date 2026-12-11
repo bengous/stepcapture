@@ -5,6 +5,7 @@ import { targetOf } from "../element/element.ts";
 import { hidingRepeats, withoutRepeats } from "../mask/mask.ts";
 import type { Box, Card, PngDataUrl } from "../messages.ts";
 import { showNotice } from "../recorder/notice.ts";
+import { afterPaint } from "../recorder/page-events.ts";
 import type { LocateXPath } from "../xpath/locators.ts";
 import { SAVING_CARD } from "./card-saved.ts";
 
@@ -12,17 +13,6 @@ const COPIED = "Élément copié. Collez-le dans votre conversation.";
 
 const withoutImage = (why: string): string =>
   `Élément copié, sans image (${why}). Collez-le dans votre conversation.`;
-
-/** Resolves once the page has painted what changed, so the screenshot no longer holds the highlight. */
-function afterPaint(): Promise<void> {
-  return new Promise((resolve) => {
-    requestAnimationFrame(() => {
-      requestAnimationFrame(() => {
-        resolve();
-      });
-    });
-  });
-}
 
 function pngOf(image: PngDataUrl): Blob {
   const binary = atob(image.slice(image.indexOf(",") + 1));

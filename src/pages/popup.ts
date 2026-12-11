@@ -300,7 +300,8 @@ buttons.clear.addEventListener("click", () => {
 if (inPanel) {
   tools.append(buttons.clear);
   document.addEventListener("keydown", (event) => {
-    if (event.key === "Escape") {
+    // Only while a recording shows, during which it can point: the name field's Esc before a start asks nothing.
+    if (event.key === "Escape" && showsRecording && buttons.pick.hidden !== true) {
       void ask({ type: "unpick" }).catch((error: unknown) => {
         console.warn("stepcapture: the pointing could not be cancelled:", error);
       });
