@@ -34,7 +34,7 @@ const surfaceHint = find("#surface-hint", HTMLElement);
 /** What each place does, under the choice: what the toolbar icon opens, and what stays on screen. */
 const SURFACE_HINTS: Readonly<Record<Surface, string>> = {
   panel:
-    "L'icône et son raccourci ouvrent le panneau de Chrome, qui reste ouvert pendant que vous testez. Son côté se règle dans Chrome, sa largeur en tirant son bord.",
+    "L'icône et son raccourci ouvrent le panneau de Chrome, qui reste ouvert pendant que vous testez ; une seconde pression le ferme. Son côté se règle dans Chrome, sa largeur en tirant son bord. Il prend sa largeur à la page, et donc aux captures : choisissez le widget pour enregistrer la page dans toute sa largeur.",
   popup: "L'icône ouvre une petite fenêtre, qui se ferme dès que vous cliquez dans la page.",
   widget:
     "L'icône ouvre la petite fenêtre pour démarrer ; pendant l'enregistrement, un widget reste sur la page, que vous déplacez à la souris et repliez en pastille. Il n'apparaît sur aucune capture.",

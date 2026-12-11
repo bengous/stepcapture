@@ -122,19 +122,6 @@ async function clickPart(app: Page, cdp: CDPSession, name: string, word: string)
   await app.mouse.click(part.x + part.width / 2, part.y + part.height / 2);
 }
 
-/** The widget's status line, as DevTools reads it in its closed shadow root. */
-async function statusText(cdp: CDPSession): Promise<string> {
-  const { root } = (await cdp.send("DOM.getDocument", { depth: -1, pierce: true })) as {
-    root: Node;
-  };
-  const node = findNode(root, "class", "exported");
-  if (node === null) {
-    return "";
-  }
-  const { outerHTML } = await cdp.send("DOM.getOuterHTML", { nodeId: node.nodeId });
-  return outerHTML;
-}
-
 /** What the page itself heard, by listeners on its window and document, capturing, as a page's own would be. */
 const heard = (app: Page): Promise<string[]> =>
   app.evaluate(() => (globalThis as unknown as { heard: string[] }).heard.splice(0));
@@ -407,15 +394,6 @@ const downloadsBefore = await worker.evaluate(
   async () => (await chrome.downloads.search({})).length,
 );
 await clickPart(app, cdp, "data-act", "export");
-check(
-  "the widget counts the images as the export prepares them",
-  await until(
-    "the export's progress",
-    async () => /image \d+ sur \d+…/u.test(await statusText(cdp)),
-    200,
-    30,
-  ),
-);
 const zipPath = await (async (): Promise<string> => {
   for (let tried = 0; tried < 100; tried += 1) {
     const [done] = await worker.evaluate(async (count) => {
@@ -505,6 +483,29 @@ check(
   await panel
     .locator("#last-shot img")
     .evaluate((image) => image instanceof HTMLImageElement && image.naturalWidth > 0),
+);
+// A narrow, short panel: the buttons stay in view, the steps alone scroll.
+await panel.setViewportSize({ width: 320, height: 420 });
+check(
+  "in a short side panel the buttons stay in view",
+  await panel.evaluate(() =>
+    ["#export", "#resume", "#clear"].every((selector) => {
+      const box = document.querySelector(selector)?.getBoundingClientRect();
+      return box !== undefined && box.height > 0 && box.bottom <= innerHeight;
+    }),
+  ),
+);
+await panel.click("#clear");
+await Bun.sleep(300);
+check(
+  "a first click on Effacer in the side panel asks again and clears nothing",
+  (await session()) !== null &&
+    (await panel.locator("#clear").textContent()) === "Confirmer l'effacement",
+);
+await panel.click("#clear");
+check(
+  "a second click clears the recording",
+  await until("the recording to go", async () => (await session()) === null),
 );
 check("the service worker logs no error", workerErrors.length === 0, workerErrors.join("\n"));
 

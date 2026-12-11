@@ -5,6 +5,7 @@ import type { Replies, RequestOf, RequestType } from "../messages.ts";
 import { askAccess, chosenFolder } from "../settings/disk-folder.ts";
 import { exportFailed, exportLine, PREPARING } from "./export-line.ts";
 import { askAtLoad, NO_ANSWER } from "./page-load.ts";
+import { clearApart, clearConfirmed } from "./panel.ts";
 import { assignedKeys, keyElements } from "./shortcuts.ts";
 import { stepsCount } from "./step-line.ts";
 import { lastShotIn, phasedItems, stepItems } from "./step-list.ts";
@@ -264,7 +265,14 @@ buttons.resume.addEventListener("click", () => void run({ type: "resume" }));
 buttons.export.addEventListener("click", () => {
   void exportSession();
 });
-buttons.clear.addEventListener("click", () => void run({ type: "clear" }));
+buttons.clear.addEventListener("click", () => {
+  if (!inPanel || clearConfirmed(buttons.clear)) {
+    void run({ type: "clear" });
+  }
+});
+if (inPanel) {
+  clearApart(buttons.clear, tools);
+}
 for (const opener of [
   find("#settings", HTMLButtonElement),
   find("#fix-settings", HTMLButtonElement),

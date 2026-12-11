@@ -77,6 +77,12 @@ describe("widgetView", () => {
     expect(view.exportFailed).toBe(false);
   });
 
+  test("an export being prepared counts its images, as the popup does", () => {
+    const view = widgetView(session([click("Payer")], false), FIRST_PLACE, { images: 3, of: 8 });
+    expect(view.exported).toBe("Préparation de l'export : image 3 sur 8…");
+    expect(view.exportFailed).toBe(false);
+  });
+
   test("no export yet, nothing said", () => {
     expect(widgetView(session([]), FIRST_PLACE, null).exported).toBe("");
   });
