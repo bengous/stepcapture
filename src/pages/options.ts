@@ -1,7 +1,8 @@
 import { ask } from "../ask.ts";
 import { COPY_COMMAND, PICK_COMMAND } from "../commands.ts";
 import { DEFAULT_SETTINGS } from "../settings/defaults.ts";
-import type { ImageFormat, Settings, SettingsRead } from "../settings/defaults.ts";
+import { SURFACES } from "../settings/defaults.ts";
+import type { ImageFormat, Settings, SettingsRead, Surface } from "../settings/defaults.ts";
 import { chosenFolder, forgetFolder, keepFolder } from "../settings/disk-folder.ts";
 import { checkFolder } from "../settings/folder.ts";
 import { askAtLoad, NO_ANSWER } from "./page-load.ts";
@@ -28,6 +29,16 @@ const diskFolder = find("#disk-folder", HTMLParagraphElement);
 const diskError = find("#disk-error", HTMLParagraphElement);
 const chooseFolder = find("#choose-folder", HTMLButtonElement);
 const forgetButton = find("#forget-folder", HTMLButtonElement);
+const surfaceHint = find("#surface-hint", HTMLElement);
+
+/** What each place does, under the choice: what the toolbar icon opens, and what stays on screen. */
+const SURFACE_HINTS: Readonly<Record<Surface, string>> = {
+  panel:
+    "L'icône et son raccourci ouvrent le panneau de Chrome, qui reste ouvert pendant que vous testez ; une seconde pression le ferme. Son côté se règle dans Chrome, sa largeur en tirant son bord. Il prend sa largeur à la page, et donc aux captures : choisissez le widget pour enregistrer la page dans toute sa largeur.",
+  popup: "L'icône ouvre une petite fenêtre, qui se ferme dès que vous cliquez dans la page.",
+  widget:
+    "L'icône ouvre la petite fenêtre pour démarrer ; pendant l'enregistrement, un widget reste sur la page, que vous déplacez à la souris et repliez en pastille. Il n'apparaît sur aucune capture.",
+};
 
 const COMMAND_LABELS: ReadonlyMap<string, string> = new Map([
   ["_execute_action", "Ouvrir Stepcapture"],
@@ -46,7 +57,21 @@ function chosenFormat(): ImageFormat {
   return formatInput("jpeg").checked ? "jpeg" : "png";
 }
 
+function surfaceInput(surface: Surface): HTMLInputElement {
+  return find(`input[name="surface"][value="${surface}"]`, HTMLInputElement);
+}
+
+function chosenSurface(): Surface {
+  return SURFACES.find((surface) => surfaceInput(surface).checked) ?? DEFAULT_SETTINGS.surface;
+}
+
+function showSurfaceHint(): void {
+  surfaceHint.textContent = SURFACE_HINTS[chosenSurface()];
+}
+
 function show(settings: Settings): void {
+  surfaceInput(settings.surface).checked = true;
+  showSurfaceHint();
   folderInput.value = settings.folder;
   maskInput.checked = settings.maskByDefault;
   formatInput(settings.imageFormat).checked = true;
@@ -84,6 +109,7 @@ async function save(): Promise<void> {
         maskByDefault: maskInput.checked,
         imageFormat: chosenFormat(),
         cleanShots: cleanShotsInput.checked,
+        surface: chosenSurface(),
       },
     });
     loadError.textContent = "";
@@ -187,6 +213,7 @@ form.addEventListener("submit", (event) => {
   void save();
 });
 form.addEventListener("change", () => {
+  showSurfaceHint();
   void save();
 });
 folderInput.addEventListener("blur", () => {

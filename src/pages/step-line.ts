@@ -105,3 +105,7 @@ export function stepLine(step: Step): StepLine {
     .join(" · ");
   return { what, detail };
 }
+
+/** A number of steps in words: `1 étape`, `3 étapes`. */
+export const stepsCount = (count: number): string =>
+  `${String(count)} ${count <= 1 ? "étape" : "étapes"}`;

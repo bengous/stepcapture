@@ -251,9 +251,44 @@ async function exportedZip() {
   throw new Error("No export reached the downloads folder.");
 }
 
+/** Whether a page of the extension whose address ends with `file` is open, within a few seconds. */
+async function extensionPageOpen(file: string): Promise<boolean> {
+  for (let attempt = 0; attempt < 30; attempt += 1) {
+    const response = await fetch(`http://127.0.0.1:${String(port)}/json/list`);
+    const targets = z.array(z.object({ url: z.string() })).parse(await response.json());
+    if (targets.some(({ url }) => url.endsWith(file))) {
+      return true;
+    }
+    await sleep(100);
+  }
+  return false;
+}
+
 try {
   await page.goto(`${origin}/form`);
   await sleep(1500);
+  // As the settings come, the toolbar icon and its shortcut open the side panel; the checks after press the popup's
+  // keys, with the popup chosen in the settings as a tester chooses it.
+  await shortcut("s");
+  check(
+    "Alt+Shift+S opens the side panel, with the settings as they come",
+    await extensionPageOpen("/popup.html?surface=panel"),
+  );
+  await worker.evaluate(async () => {
+    await chrome.storage.local.set({
+      settings: {
+        folder: "stepcapture",
+        maskByDefault: false,
+        imageFormat: "png",
+        surface: "popup",
+      },
+    });
+    for (let attempt = 0; attempt < 50 && (await chrome.action.getPopup({})) === ""; attempt += 1) {
+      await new Promise((resolve) => {
+        setTimeout(resolve, 100);
+      });
+    }
+  });
   const corner = await pageOrigin();
   console.log(`Page corner on the screen: ${String(corner.x)},${String(corner.y)}`);
 

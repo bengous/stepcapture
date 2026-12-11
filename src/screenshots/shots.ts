@@ -2,6 +2,7 @@ import type { Highlight, Shot, ShotKey, StepDraft } from "../export/session.ts";
 import { LocatedSchema } from "../messages.ts";
 import type { FieldsReport, Located, PageMessage, RequestOf, StoredShots } from "../messages.ts";
 import { loadSettings } from "../settings/settings.ts";
+import { widgetOff } from "../widget/out-of-shot.ts";
 // The screenshot of each step, taken of the recorded tab by the service worker, with the fields that show a masked
 // value covered.
 import { JPEG_QUALITY, coverDrawing, redrawn } from "./canvas.ts";
@@ -184,12 +185,16 @@ export function capture(
       throw new Error("the recorded tab was not the visible one");
     }
     await slot(asked);
+    // The widget in the page is taken off before anything is measured or captured (`src/widget/out-of-shot.ts`).
+    const widgetBack = await widgetOff(tab.id);
     const during = tab.id === undefined ? null : measure(tab.id);
     during?.catch(() => {});
     // Asked with the fields, as the capture starts: the element is placed where the image shows it.
     const located = tab.id === undefined || spot === null ? null : askWhereIs(tab.id, spot);
     located?.catch(() => {});
-    const png = await chrome.tabs.captureVisibleTab(tab.windowId, { format: "png" });
+    const png = await chrome.tabs
+      .captureVisibleTab(tab.windowId, { format: "png" })
+      .finally(widgetBack);
     const after = tab.id === undefined ? null : measure(tab.id);
     after?.catch(() => {});
     const measured = Promise.all([during, after]).then((moments) =>

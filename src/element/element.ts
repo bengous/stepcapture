@@ -55,7 +55,8 @@ export const BLOCK_LIMIT = 2000;
 export { MASK } from "../mask/mask.ts";
 const ATTRIBUTE_LIMIT = 80;
 const SCOPE_DEPTH = 6;
-const DROPPED = "script, style, noscript, template, link, meta";
+// `stepcapture-widget`: the widget the recorder draws in the page (`src/widget/dom.ts`), not the application's.
+const DROPPED = "script, style, noscript, template, link, meta, stepcapture-widget";
 const SCOPE_HEADINGS: ReadonlySet<string> = new Set(["h1", "h2", "h3", "h4", "h5", "h6", "legend"]);
 
 /**
