@@ -5,6 +5,7 @@ import { CHANGES } from "../labels.ts";
 import { moveMark } from "../marks.ts";
 import { editStep, marksOf } from "../story.ts";
 import type { Editor } from "./actions.ts";
+import { refOf } from "./dom.ts";
 import { pointOn } from "./draw.ts";
 
 /** A move under way: which mark, from where on which image, and its shape, shifted as the pointer goes. */
@@ -27,9 +28,6 @@ function shapeUnder(target: EventTarget | null, editor: Editor): SVGGElement | n
       : null;
   return shape?.dataset["mark"] === "" ? null : shape;
 }
-
-const refOf = (node: Element): number =>
-  Number(node.closest<HTMLElement>("article.step[data-ref]")?.dataset["ref"]);
 
 /** The shift from where the move started, in the image's pixels. */
 function shiftOf(move: Move, event: PointerEvent): { readonly x: number; readonly y: number } {

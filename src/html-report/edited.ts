@@ -144,9 +144,10 @@ export function editedMarkdown(
       sections.push(`## Part: ${one.part}`);
     }
     part = one.part;
+    const title = heading(one);
     sections.push(
       stepMarkdown(one.step, String(at + 1), files[one.ref] ?? null, {
-        ...(heading(one) === "" ? {} : { title: heading(one) }),
+        ...(title === "" ? {} : { title }),
         added: addedLines(one, at),
       }),
     );

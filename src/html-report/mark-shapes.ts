@@ -4,13 +4,7 @@
 // under the screenshot shows.
 import { html } from "./html.ts";
 import type { Html } from "./html.ts";
-import type { Drawn, Mark } from "./marks.ts";
-
-/** The size of the image a mark is on, in its pixels. */
-export interface Size {
-  readonly width: number;
-  readonly height: number;
-}
+import type { Drawn, Mark, Size } from "./marks.ts";
 
 type Arrow = Extract<Mark, { kind: "arrow" }>;
 type Label = Extract<Mark, { kind: "label" }>;

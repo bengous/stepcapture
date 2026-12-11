@@ -20,6 +20,12 @@ export type Mark =
     }
   | { readonly kind: "label"; readonly x: number; readonly y: number; readonly text: string };
 
+/** The size of the image a mark or an area is on, in its pixels. */
+export interface Size {
+  readonly width: number;
+  readonly height: number;
+}
+
 /** An area to hide, in the pixels of an image. */
 export interface Area {
   readonly kind: "hide";
@@ -37,9 +43,7 @@ export type Tool = Drawn["kind"];
 export const TOOL_KINDS: readonly Tool[] = ["arrow", "box", "label", "hide"];
 
 /** A step's marks, on an image of `width` by `height` pixels. */
-export interface Marks {
-  readonly width: number;
-  readonly height: number;
+export interface Marks extends Size {
   readonly items: readonly Mark[];
 }
 
@@ -47,10 +51,8 @@ export interface Marks {
  * An area hidden on the screenshot of the step `ref`, of `width` by `height` pixels, and so on every step that shows
  * the same image: it belongs to the image, not to the step, and stays when the step is set aside.
  */
-export interface Hidden extends Area {
+export interface Hidden extends Area, Size {
   readonly ref: number;
-  readonly width: number;
-  readonly height: number;
 }
 
 /** The most marks a step keeps, and areas a story hides, and the longest text, whatever a page edited by hand holds. */
@@ -67,7 +69,7 @@ function readMark(entry: unknown, width: number, height: number): Mark | null {
   }
   // Each key is read as unknown and checked before it is kept.
   const raw = entry as Record<string, unknown>;
-  const [x, y] = [raw["x"], raw["y"]];
+  const { x, y } = raw;
   switch (raw["kind"]) {
     case "arrow": {
       const { x1, y1, x2, y2 } = raw;
@@ -110,11 +112,7 @@ export function readMarks(value: unknown): Marks | undefined {
 }
 
 /** `marks` with `mark` added last; on an image of `width` by `height` when the step had none. */
-export function withMark(
-  marks: Marks | undefined,
-  size: { readonly width: number; readonly height: number },
-  mark: Mark,
-): Marks {
+export function withMark(marks: Marks | undefined, size: Size, mark: Mark): Marks {
   const items = marks?.items ?? [];
   return items.length >= MARKS_LIMIT
     ? (marks ?? { ...size, items })
@@ -191,9 +189,8 @@ function readOneHidden(entry: unknown, stepCount: number): Hidden | null {
   }
   // Each key is read as unknown and checked before it is kept.
   const { ref, width, height, x, y, w, h } = entry as Record<string, unknown>;
-  return typeof ref === "number" &&
+  return isCount(ref, stepCount - 1) &&
     Number.isInteger(ref) &&
-    isCount(ref, stepCount - 1) &&
     isCount(width, 100_000) &&
     isCount(height, 100_000) &&
     isCount(x, width) &&
@@ -215,7 +212,7 @@ export function readHidden(value: unknown, stepCount: number): readonly Hidden[]
 export function withHidden(
   hidden: readonly Hidden[],
   ref: number,
-  size: { readonly width: number; readonly height: number },
+  size: Size,
   area: Area,
 ): readonly Hidden[] {
   return hidden.length >= MARKS_LIMIT ? hidden : [...hidden, { ...area, ...size, ref }];

@@ -47,9 +47,12 @@ export function painter({ shots, images, twins }: PageData): Painter {
   /** The `src` of a step's screenshot for `story`: painted, as opened, or `null` for one that is a file. */
   const sourceOf = (story: Story, ref: number): Promise<string> | null => {
     const src = images[ref] ?? null;
+    if (src === null) {
+      return null;
+    }
     const areas = areasFor(story, twins(ref));
-    if (src === null || areas === undefined) {
-      return src === null ? null : Promise.resolve(src);
+    if (areas === undefined) {
+      return Promise.resolve(src);
     }
     const key = `${twins(ref).join(" ")} ${JSON.stringify(areas)}`;
     const paint = done.get(key) ?? painted(src, areas);
