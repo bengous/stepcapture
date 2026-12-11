@@ -10,6 +10,7 @@
 import { cpus } from "node:os";
 import { basename, join } from "node:path";
 
+import { endedLine } from "../e2e/checks.ts";
 import { browserVersion } from "../e2e/kit.ts";
 
 const ROOT = join(import.meta.dir, "..");
@@ -104,6 +105,32 @@ async function runOne(run: Run): Promise<Result> {
 const count = (output: string, mark: string): number =>
   output.split("\n").filter((line) => line.startsWith(mark)).length;
 
+/**
+ * Why a run failed, or "" when it passed. A run passes only when it exited with 0, printed no `FAIL` line and at least
+ * one `ok`, and ended on `endedLine` with the counts of the lines it printed: a file that stops before `finish`, whose
+ * `finish` answers 0 over a failure, or that checks nothing, is not green.
+ */
+export function verdict(code: number, output: string): string {
+  const [ok, fail] = [count(output, "ok  "), count(output, "FAIL")];
+  const ended = output.split("\n").filter((line) => line.startsWith("ended: "));
+  if (code !== 0) {
+    return `exit code ${String(code)}`;
+  }
+  if (fail > 0) {
+    return `${String(fail)} FAIL line(s) under exit code 0`;
+  }
+  if (ok === 0) {
+    return "no check ran";
+  }
+  if (ended.length === 0) {
+    return "it ended before `finish`: no count of its checks";
+  }
+  if (ended.length > 1 || ended[0] !== endedLine(ok, fail)) {
+    return `it printed ${String(ok)} ok and ${String(fail)} FAIL, then ${ended.map((line) => `"${line}"`).join(", ")}`;
+  }
+  return "";
+}
+
 /** The runs: of the files named, or of every `*.e2e.ts`, one per part; the longest first. */
 function chosen(options: Options): Run[] {
   const found = [...new Bun.Glob("*.e2e.ts").scanSync(join(ROOT, "e2e"))]
@@ -136,7 +163,8 @@ async function runAll(runs: readonly Run[], jobs: number): Promise<Result[]> {
       for (let run = queue.shift(); run !== undefined; run = queue.shift()) {
         const result = await runOne(run);
         results.push(result);
-        const state = result.code === 0 ? "passed" : `FAILED, exit code ${String(result.code)}`;
+        const problem = verdict(result.code, result.output);
+        const state = problem === "" ? "passed" : `FAILED, ${problem}`;
         console.log(
           `\n── e2e/${run.file}.e2e.ts${run.part === null ? "" : ` ${run.part}`}: ${state}, ${result.seconds.toFixed(1)} s\n${result.output.trimEnd()}`,
         );
@@ -166,7 +194,7 @@ async function main(): Promise<number> {
     `e2e: ${runs.map(({ label }) => label).join(", ")}; ${String(options.jobs)} at a time`,
   );
   const results = await runAll(runs, options.jobs);
-  const failed = results.filter(({ code }) => code !== 0);
+  const failed = results.filter(({ code, output }) => verdict(code, output) !== "");
   const ok = results.reduce((sum, { output }) => sum + count(output, "ok  "), 0);
   const fail = results.reduce((sum, { output }) => sum + count(output, "FAIL"), 0);
   const total = (performance.now() - started) / 1000;
@@ -178,4 +206,6 @@ async function main(): Promise<number> {
   return failed.length > 0 ? 1 : 0;
 }
 
-process.exit(await main());
+if (import.meta.main) {
+  process.exit(await main());
+}
