@@ -5,7 +5,9 @@
 // event it receives stops at the window: nothing typed in it reaches the page. It is gone, and the page drawn without
 // it, before the step is sent: no screenshot shows it.
 import { DARK, PAGE } from "../theme/palette.ts";
-import { clicked, closedHost, guardEvents, hostStyle, made } from "./in-page.ts";
+import { clicked, closedHost, guardEvents, hostStyle, made, openShadowRoots } from "./in-page.ts";
+import { listen } from "./listen.ts";
+import { showNotice } from "./notice.ts";
 import { afterPaint } from "./page-events.ts";
 
 const CSS = `
@@ -156,13 +158,17 @@ function confirm(): void {
   }
 }
 
+const isOpenMenu = (node: Node): boolean =>
+  node instanceof HTMLElement && node.popover === "auto" && node.matches(":popover-open");
+
 /**
  * Opens the layer: a modal dialog, unless the page shows a popover that closes itself on another modal (a menu): the
  * card then is a popover of its own, which leaves the page's open, the element pointed at in it too.
  */
 function open(): void {
-  const menuOpen = [...document.querySelectorAll(":popover-open")].some(
-    (shown) => shown instanceof HTMLElement && shown.popover === "auto",
+  // In the open shadow roots too, where the document's query does not reach.
+  const menuOpen = [document, ...openShadowRoots(document)].some((scope) =>
+    [...scope.querySelectorAll(":popover-open")].some((shown) => isOpenMenu(shown)),
   );
   if (menuOpen && document.querySelector(":modal") === null) {
     layer.popover = "manual";
@@ -235,6 +241,63 @@ function onClick(event: MouseEvent): void {
     (under === backdrop && performance.now() - openedAt > OPENING_MS)
   ) {
     cancelCard();
+  }
+}
+
+/** Said when the page keeps the keyboard from the card, which then closes rather than look alive while the page types. */
+const LOST_KEYBOARD =
+  "La page a repris le clavier : le résultat attendu n'est pas ajouté. Pointez l'élément à nouveau.";
+
+/** Whether the card has the keyboard: the focus is in its host, on its field or a button. */
+const hasKeyboard = (): boolean => document.activeElement === host && root.activeElement !== null;
+
+/** Puts the card back on top of the top layer: a modal the page opened since goes under it, inert. */
+function raise(): void {
+  if (layer.matches(":popover-open")) {
+    layer.hidePopover();
+    layer.showPopover();
+  } else if (layer.open) {
+    layer.close();
+    layer.showModal();
+  }
+}
+
+/**
+ * The page took the focus while the card is open (a modal of its own, a script's `focus()`) or took the card out: the
+ * card goes back on top and takes the keyboard back, or, when it cannot, closes and says why.
+ */
+let takingBack = false;
+function takeBack(): void {
+  if (answer === null || takingBack || hasKeyboard()) {
+    return;
+  }
+  // Closing the dialog to raise it gives the focus back to the page for a moment: that `focusin` is this one's own.
+  takingBack = true;
+  if (host.isConnected) {
+    raise();
+    field.focus();
+  }
+  takingBack = false;
+  if (!hasKeyboard()) {
+    cancelCard();
+    showNotice(LOST_KEYBOARD);
+  }
+}
+
+/** A key that reaches the page while the card is open is the card's: it stops, and the card takes the keyboard back. */
+function keyOutside(event: KeyboardEvent): void {
+  if (answer === null || !event.isTrusted || event.composedPath().includes(host)) {
+    return;
+  }
+  event.stopImmediatePropagation();
+  event.preventDefault();
+  takeBack();
+}
+
+if (globalThis.window === globalThis.top) {
+  listen("focusin", takeBack, true);
+  for (const type of ["keydown", "keypress", "keyup"] as const) {
+    listen(type, keyOutside, true);
   }
 }
 

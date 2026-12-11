@@ -155,29 +155,73 @@ check(
   stolen.ok && stolen.note === "Le message reste" && inPageField === "",
   `${stolen.note} · page field "${inPageField}"`,
 );
-await app.evaluate(() => {
-  (globalThis as unknown as { stopStealing: () => void }).stopStealing();
-});
 
-// A menu the page shows as a popover, which another modal dialog would close: it stays open, its item pointed at.
+// A menu the page shows as a popover, in a shadow root, which another modal dialog would close: it stays open, its
+// item pointed at. The card is then no modal, and the page, still taking the focus back, is not inert.
 await app.evaluate(() => {
+  const host = document.createElement("div");
+  host.id = "menu-host";
   const menu = document.createElement("div");
   menu.popover = "auto";
   menu.innerHTML = '<button type="button" id="item">Exporter en PDF</button>';
-  document.body.append(menu);
+  host.attachShadow({ mode: "open" }).append(menu);
+  document.body.append(host);
   menu.showPopover();
 });
 await pointAt("#item");
-const menuOpen = await app.evaluate(() => document.querySelector(":popover-open") !== null);
+const menuOpen = await app.evaluate(
+  () => document.querySelector("#menu-host")?.shadowRoot?.querySelector(":popover-open") !== null,
+);
 const inMenu = await answer("L'export est proposé");
+check("the card leaves the page's open menu open", menuOpen);
 check(
-  "the card leaves the page's open menu open, and takes what is typed",
-  menuOpen && inMenu.ok && inMenu.note === "L'export est proposé",
-  JSON.stringify({ menuOpen, note: inMenu.note }),
+  "and takes what is typed, though the page takes the focus back",
+  inMenu.ok && inMenu.note === "L'export est proposé",
+  inMenu.note,
 );
 await app.evaluate(() => {
-  document.querySelector("[popover]")?.remove();
+  (globalThis as unknown as { stopStealing: () => void }).stopStealing();
+  document.querySelector("#menu-host")?.remove();
 });
+
+// A modal the page opens while the card is open (a session about to end, a newsletter) goes under the card.
+await pointAt("caption");
+await app.evaluate(() => {
+  const dialog = document.createElement("dialog");
+  dialog.innerHTML =
+    '<input id="late" aria-label="Courriel" autofocus><button type="button">OK</button>';
+  document.body.append(dialog);
+  dialog.showModal();
+});
+const late = await answer("Le tableau des dossiers s'affiche");
+const inLate = await app.evaluate(
+  () => document.querySelector<HTMLInputElement>("#late")?.value ?? "",
+);
+check(
+  "a modal the page opens while the card is open goes under it: what is typed is the card's",
+  late.ok && late.note === "Le tableau des dossiers s'affiche" && inLate === "",
+  `${late.note} · page dialog "${inLate}"`,
+);
+await app.evaluate(() => {
+  document.querySelector("dialog")?.remove();
+});
+
+// A page that takes the card out: the next key says so, and no step is added.
+const removed = await stepCount();
+await pointAt(".toast");
+await app.evaluate(() => {
+  document.querySelector("stepcapture-expect")?.remove();
+});
+await app.keyboard.type("Perdu");
+const said = await app.evaluate(
+  () => document.querySelector("[data-stepcapture-notice]")?.textContent ?? "",
+);
+await Bun.sleep(300);
+check(
+  "a page that takes the card out: the next key says the expected result is not added, and none is",
+  said.startsWith("La page a repris le clavier") && (await stepCount()) === removed,
+  said,
+);
 
 // The page redraws the element while the tester writes: the step is the element as it was pointed at, framed.
 await pointAt(".badge");

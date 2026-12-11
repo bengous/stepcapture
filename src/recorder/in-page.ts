@@ -72,6 +72,13 @@ export function hostStyle(host: HTMLElement, rules: Readonly<Record<string, stri
   }
 }
 
+/** Every open shadow root under `root`, nested ones too. */
+export function openShadowRoots(root: Document | ShadowRoot): ShadowRoot[] {
+  return [...root.querySelectorAll("*")].flatMap((element) =>
+    element.shadowRoot === null ? [] : [element.shadowRoot, ...openShadowRoots(element.shadowRoot)],
+  );
+}
+
 /** An element of the shadow root, with its class and text. */
 export function made<K extends keyof HTMLElementTagNameMap>(
   tag: K,

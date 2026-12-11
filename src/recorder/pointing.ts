@@ -4,6 +4,7 @@
 import { PAGE } from "../theme/palette.ts";
 import { widgetPointing } from "../widget/widget.ts";
 import { cancelCard } from "./expect-card.ts";
+import { openShadowRoots } from "./in-page.ts";
 import { hideNotice, showNotice } from "./notice.ts";
 
 export type Pointing = "expect" | "copy";
@@ -42,12 +43,6 @@ const shield = document.createElement("style");
 shield.textContent = SHIELD;
 // A page's style does not reach into a shadow root: each open one gets the shield too. A closed one stays out of reach.
 let shadowShields: HTMLStyleElement[] = [];
-
-function openShadowRoots(root: Document | ShadowRoot): ShadowRoot[] {
-  return [...root.querySelectorAll("*")].flatMap((element) =>
-    element.shadowRoot === null ? [] : [element.shadowRoot, ...openShadowRoots(element.shadowRoot)],
-  );
-}
 
 function shieldShadowRoots(): void {
   shadowShields = openShadowRoots(document)
