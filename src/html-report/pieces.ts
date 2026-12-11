@@ -5,10 +5,13 @@ import type { Session } from "../export/session.ts";
 import { html } from "./html.ts";
 import type { Html } from "./html.ts";
 import { EDIT, phaseWords } from "./labels.ts";
+import { areasOf } from "./marks.ts";
+import type { Marks } from "./marks.ts";
+import { isArrival, phasesOf } from "./phases.ts";
 import type { ReportShot } from "./shot.ts";
 import { stepSection } from "./step.ts";
 import type { StepView } from "./step.ts";
-import { isArrival, phasesOf, TITLE_LIMIT } from "./story.ts";
+import { TITLE_LIMIT } from "./story.ts";
 import type { Phase, Story, StorySection } from "./story.ts";
 
 /** A part's title, as it reads and as it is edited. */
@@ -51,6 +54,23 @@ function insertPoint(at: number): Html {
   </div>`;
 }
 
+/** The steps that show the same screenshot as the step `ref`, itself among them. */
+export type Twins = (ref: number) => readonly number[];
+
+const alone: Twins = (ref) => [ref];
+
+/** The areas hidden on the steps `refs`, which show the same screenshot, in its pixels; `undefined` for none. */
+export function areasFor(story: Story, refs: readonly number[]): Marks | undefined {
+  const marks = story.items.flatMap((item) =>
+    item.type === "step" && item.marks !== undefined && refs.includes(item.ref) ? [item.marks] : [],
+  );
+  const items = marks.flatMap((one) => areasOf(one));
+  const [first] = marks;
+  return first === undefined || items.length === 0
+    ? undefined
+    : { width: first.width, height: first.height, items };
+}
+
 /** One piece of the list of steps: a part's title, a phase's band, a place to insert a title, or a step. */
 export type Piece =
   | { readonly kind: "insert"; readonly html: Html }
@@ -66,6 +86,7 @@ export function pieces(
   session: Session,
   story: Story,
   shots: readonly (ReportShot | null)[],
+  twins: Twins = alone,
 ): readonly Piece[] {
   const phases = phasesOf(story, session.steps);
   const out: Piece[] = [];
@@ -96,6 +117,8 @@ export function pieces(
       phase,
       chosen: item.phase !== undefined,
       arrival: isArrival(story, session.steps, at),
+      marks: item.marks,
+      areas: areasFor(story, twins(item.ref)),
     };
     out.push({
       kind: "step",
@@ -117,6 +140,8 @@ export function setAsideView(ref: number): StepView {
     phase: "when",
     chosen: false,
     arrival: false,
+    marks: undefined,
+    areas: undefined,
   };
 }
 

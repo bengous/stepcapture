@@ -6,10 +6,12 @@ import type { Step } from "../../export/session.ts";
 import { isExportKind } from "../exports.ts";
 import type { ExportKind } from "../exports.ts";
 import { CHANGES, EDIT } from "../labels.ts";
+import { relabel, withoutMark } from "../marks.ts";
+import { choosePhase } from "../phases.ts";
 import {
   addSection,
-  choosePhase,
   editStep,
+  marksOf,
   moveItem,
   nextPartId,
   PHASES,
@@ -37,6 +39,8 @@ export interface Editor {
   save: (asNew: boolean) => void;
   export: (kind: ExportKind) => void;
   setEditing: (on: boolean) => void;
+  /** Picks a tool to draw on the step `ref`'s screenshot, or puts it down. */
+  tool: (ref: number, kind: string) => void;
   readonly editing: boolean;
 }
 
@@ -179,6 +183,15 @@ function actOnItem(editor: Editor, control: HTMLElement, action: string): void {
     case "section":
       newSection(editor, Number(control.dataset["at"]));
       break;
+    case "tool":
+      editor.tool(refOf(control), control.dataset["tool"] ?? "");
+      break;
+    case "unmark": {
+      const ref = refOf(control);
+      const marks = withoutMark(marksOf(story, ref), Number(control.dataset["mark"]));
+      editor.change(CHANGES.unmark, editStep(story, ref, { marks }));
+      break;
+    }
     default:
       actOnPage(editor, control, action);
       break;
@@ -207,6 +220,12 @@ function edit(editor: Editor, field: HTMLInputElement | HTMLTextAreaElement): vo
     case "summary":
       editor.change(CHANGES.summary, summarize(story, value), group);
       break;
+    case "label": {
+      const ref = refOf(field);
+      const marks = relabel(marksOf(story, ref), Number(field.dataset["mark"]), value);
+      editor.change(CHANGES.markText, editStep(story, ref, { marks }), group);
+      break;
+    }
     case "section": {
       const id = field.closest<HTMLElement>("[data-section]")?.dataset["section"] ?? "";
       editor.change(CHANGES.sectionTitle, renameSection(story, id, value), group);

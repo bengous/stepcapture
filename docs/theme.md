@@ -8,7 +8,7 @@ Graphite and highlighter yellow. The yellow marks only the main button and the e
 
 The type is IBM Plex Sans, with IBM Plex Mono for XPaths and HTML: the same on every computer. The extension ships the font files (Latin subset, four weights, 84 KB, under the SIL Open Font License, in `dist/fonts/` with their licences); the report carries them inside it (about 112 KB more per report). A character outside the subset, and any text before a font has loaded, takes the system's font.
 
-In a recorded page: a yellow wash with a darker yellow border follows the pointer while pointing at an element, the notice is graphite, and an element card's image outlines its element in yellow with a thin graphite line around it, and so does the frame around each step's element on its framed screenshot and in the report (`PAGE.highlight`, `PAGE.highlightEdge`), whatever the kind of step. The toolbar badge is yellow. The grey covers drawn over masked values keep their own grey ([Masking](masking.md#in-the-screenshots)).
+In a recorded page: a yellow wash with a darker yellow border follows the pointer while pointing at an element, the notice is graphite, and an element card's image outlines its element in yellow with a thin graphite line around it, and so does the frame around each step's element on its framed screenshot and in the report (`PAGE.highlight`, `PAGE.highlightEdge`), whatever the kind of step; so are the arrows, frames and texts drawn on a screenshot in the report, whose hidden areas are painted graphite (`PAGE.hiddenArea`). The toolbar badge is yellow. The grey covers drawn over masked values keep their own grey ([Masking](masking.md#in-the-screenshots)).
 
 ## Change a colour or the font
 

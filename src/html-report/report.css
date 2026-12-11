@@ -385,8 +385,9 @@ q {
 }
 /* The frame around the step's element and the ring where the click landed, over the screenshot as taken: placed in
    percent of the image, so that they follow it at any size, enlarged too, and cut at its edges as the framed image
-   is, for an element partly out of view. The switch in the header hides them. */
-.framed {
+   is, for an element partly out of view. The switch in the header hides them. The person's marks are a layer in the
+   image's own pixels over it, in the same yellow edged with graphite. */
+.picture {
   position: relative;
   display: inline-block;
   max-width: 100%;
@@ -420,6 +421,41 @@ q {
   box-shadow:
     0 0 0 1px var(--highlight-edge),
     inset 0 0 0 1px var(--highlight-edge);
+}
+.marks {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  overflow: visible;
+  pointer-events: none;
+}
+.marks .mark line,
+.marks .mark rect {
+  fill: none;
+  stroke: var(--highlight);
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+.marks .mark :is(line, rect):first-child {
+  stroke: var(--highlight-edge);
+}
+.marks .mark polygon {
+  fill: var(--highlight);
+  stroke: var(--highlight-edge);
+  stroke-linejoin: round;
+}
+.mark-label rect {
+  fill: var(--highlight);
+  stroke: var(--highlight-edge);
+}
+.mark-label text {
+  font-family: var(--sans);
+  font-weight: 600;
+  fill: var(--highlight-edge);
+}
+.mark-area {
+  fill: var(--hidden-area);
 }
 .frame-note {
   margin: 0.375rem 0 0;

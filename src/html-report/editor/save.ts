@@ -44,7 +44,7 @@ export type Saved =
  * page.
  */
 export async function savePage(
-  make: () => Blob,
+  make: () => Promise<Blob>,
   name: string,
   handle: FileHandle | null,
 ): Promise<Saved> {
@@ -64,11 +64,11 @@ export async function savePage(
     }
   }
   if (target === null) {
-    download(name, make());
+    download(name, await make());
     return { how: "download", name };
   }
   const writable = await target.createWritable();
-  await writable.write(make());
+  await writable.write(await make());
   await writable.close();
   return { how: "file", handle: target };
 }

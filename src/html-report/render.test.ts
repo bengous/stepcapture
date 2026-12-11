@@ -127,6 +127,10 @@ function render(linked = false): string {
   );
 }
 
+/** The tools a page offers to draw on its screenshots. */
+const tools = (markup: string): string[] =>
+  [...markup.matchAll(/data-tool="(\w+)"/gu)].map((found) => found[1] ?? "");
+
 describe("sessionHtml", () => {
   const whole = render();
   const page = flat(withoutScript(whole));
@@ -263,6 +267,15 @@ describe("sessionHtml", () => {
     has(linked, '<img src="step-01.png"');
     has(linked, "Les captures ne sont pas incluses dans ce fichier");
     expect(page).not.toContain("Les captures ne sont pas incluses dans ce fichier");
+  });
+
+  test("offers the tools that draw on a screenshot while editing, hiding an area only in an image inside it", () => {
+    expect(new Set(tools(page))).toEqual(new Set(["arrow", "box", "label", "hide"]));
+    expect(new Set(tools(flat(withoutScript(render(true)))))).toEqual(
+      new Set(["arrow", "box", "label"]),
+    );
+    has(page, '<div class="mark-tools edit-only">');
+    expect(page).not.toContain('class="marks"');
   });
 });
 

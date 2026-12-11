@@ -138,6 +138,11 @@ export const PAGE = {
    */
   highlight: "#ffd42a",
   highlightEdge: "#23252b",
+  /**
+   * An area of a screenshot the person hid in the report: painted over in the image the report saves, as a censor's
+   * bar, and drawn the same over the image while the report is edited.
+   */
+  hiddenArea: "#23252b",
   /** The toolbar icon's badge when a shortcut did nothing. */
   badge: "#ffd42a",
   badgeText: "#23252b",

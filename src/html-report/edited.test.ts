@@ -23,6 +23,15 @@ const STORY = summarize(
           title: "Add the backpack",
           comment: "Two lines\nof comment",
           phase: "then",
+          marks: {
+            width: 1280,
+            height: 800,
+            items: [
+              { kind: "arrow", x1: 10, y1: 20, x2: 300, y2: 200 },
+              { kind: "hide", x: 0, y: 0, w: 1280, h: 40 },
+              { kind: "label", x: 400, y: 300, text: 'Le "prix"' },
+            ],
+          },
         }),
         1,
       ),
@@ -64,12 +73,21 @@ describe("editedJson", () => {
       phaseGuessed: false,
       stepTitle: "Add the backpack",
       comment: "Two lines\nof comment",
+      marks: {
+        width: 1280,
+        height: 800,
+        items: [
+          { kind: "arrow", x1: 10, y1: 20, x2: 300, y2: 200 },
+          { kind: "label", x: 400, y: 300, text: 'Le "prix"' },
+        ],
+      },
     });
     expect(steps[0]).toMatchObject({
       phase: "given",
       phaseGuessed: true,
       stepTitle: null,
       comment: null,
+      marks: null,
     });
     expect(
       (json["removedSteps"] as Record<string, unknown>[]).map((step) => step["recordedIndex"]),
@@ -90,13 +108,13 @@ describe("editedMarkdown", () => {
       '## Part: Shop\n\n## Step 4: The cart shows 1\n\n- recorded as: expect button "Cart"\n- phase: then (guessed)\n- recorded as step 7\n',
     );
     expect(markdown).toContain(
-      '## Step 6: Add the backpack\n\n- recorded as: click button "Add to cart"\n- phase: then\n- comment (person): Two lines of comment\n',
+      '## Step 6: Add the backpack\n\n- recorded as: click button "Add to cart"\n- phase: then\n- comment (person): Two lines of comment\n- marks (person) on the 1280 × 800 screenshot: arrow from (10, 20) to (300, 200); text "Le \\"prix\\"" at (400, 300)\n',
     );
     expect(markdown).toContain(
       "## Step 1: navigate to /login?next=%2F\n\n- phase: given (guessed)\n- page:",
     );
     expect(markdown.match(/^## Part:/gmu)).toHaveLength(1);
-    expect(markdown).toContain("- comment (person): Two lines of comment\n- page: /inventory\n");
+    expect(markdown).toContain("at (400, 300)\n- page: /inventory\n");
     expect(markdown).toContain("- screenshot: ![step 4](step-07.png)");
   });
 

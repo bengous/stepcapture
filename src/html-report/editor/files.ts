@@ -8,7 +8,9 @@ import type { ExportKind } from "../exports.ts";
 import { encodeHtml } from "../html.ts";
 import { EDIT } from "../labels.ts";
 import { pageHtml } from "../page.ts";
+import { withoutAreas } from "../story.ts";
 import type { Story } from "../story.ts";
+import { savedShots } from "./burn.ts";
 import { notice } from "./notice.ts";
 import type { PageData } from "./page-data.ts";
 import { download, savePage } from "./save.ts";
@@ -20,16 +22,17 @@ export interface Files {
   export: (story: Story, kind: ExportKind) => void;
 }
 
-/** The page with `story`, as the file saved. */
-function page(data: PageData, story: Story): Blob {
+/** The page with `story`, as the file saved: the areas hidden painted over in its screenshots, drawn no more. */
+async function page(data: PageData, story: Story): Promise<Blob> {
   const { session } = data;
+  const shots = await savedShots(data, story);
   return new Blob(
     [
       encodeHtml(
         pageHtml({
           session,
-          story,
-          shots: data.shots,
+          story: withoutAreas(story),
+          shots,
           json: data.json,
           sheets: data.sheets,
           script: data.script,

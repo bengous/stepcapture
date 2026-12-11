@@ -8,6 +8,7 @@ import { EDIT, WORDS } from "../labels.ts";
 import { listen } from "./actions.ts";
 import type { Editor } from "./actions.ts";
 import { listenDrag } from "./drag.ts";
+import { listenDrawing } from "./draw.ts";
 import { files } from "./files.ts";
 import { history } from "./history.ts";
 import { notice } from "./notice.ts";
@@ -23,6 +24,7 @@ let savedAt: Date | null = null;
 
 const redraw = (): void => {
   draw(changes.story);
+  drawing.show();
   drawStatus(parts.toolbar, changes, savedAt);
 };
 
@@ -66,6 +68,9 @@ const editor: Editor = {
   export: (kind) => {
     written.export(changes.story, kind);
   },
+  tool: (ref, kind) => {
+    drawing.pick(ref, kind);
+  },
   setEditing: (on) => {
     document.body.classList.toggle("editing", on);
     for (const button of parts.toolbar.querySelectorAll("[data-action=read], [data-action=edit]")) {
@@ -75,6 +80,7 @@ const editor: Editor = {
   },
 };
 
+const drawing = listenDrawing(parts.steps, editor);
 listen(editor);
 listenDrag(parts.index, parts.steps, editor);
 // On paper, the page as it reads, whatever the mode: the PDF export and the browser's own printing alike.

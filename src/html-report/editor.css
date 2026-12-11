@@ -467,6 +467,54 @@ body:not(.editing) .step.arrival .content {
 .toolbar .short {
   display: none;
 }
+/* Drawing on a screenshot: the tools under it, the list of its marks, and the screenshot a tool draws on. */
+.mark-tools {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  gap: 0.5rem 1rem;
+  max-width: 46rem;
+  margin: -0.5rem 0 1rem;
+  font-size: 0.875rem;
+}
+.mark-list {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.35rem 0.75rem;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.mark-list li {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.35rem;
+}
+.label-input {
+  width: 12rem;
+  padding: 0.2rem 0.4rem;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  font: inherit;
+  color: var(--ink);
+  background: var(--surface);
+}
+.mark-tools .seg button[aria-pressed="true"] {
+  border-color: var(--accent);
+  color: var(--accent-ink);
+  background: var(--accent);
+}
+.picture.drawing {
+  outline: 2px dashed var(--accent-text);
+  outline-offset: 2px;
+  cursor: crosshair;
+  touch-action: none;
+}
+.picture.drawing img {
+  user-select: none;
+  -webkit-user-drag: none;
+}
+
 /* On a narrow screen, a tighter toolbar, whose secondary buttons keep their sign or a short word. */
 @media (max-width: 40rem) {
   .toolbar {
