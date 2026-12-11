@@ -212,3 +212,64 @@ label[for="name"] {
 .problem p {
   margin: 0;
 }
+
+/* The side panel: the same page (`popup.html?surface=panel`) in Chrome's panel, as wide as the tester drags it, as tall
+   as the window. The steps take the room left, under the last screenshot, grouped by phase. */
+body[data-surface="panel"] {
+  width: auto;
+  min-height: 100vh;
+}
+[data-surface="panel"] #session {
+  flex: 1;
+  min-height: 0;
+}
+[data-surface="panel"] #steps {
+  max-height: none;
+  order: 0;
+}
+[data-surface="panel"] #empty {
+  order: 0;
+}
+[data-surface="panel"] #last-shot {
+  margin: 0;
+}
+[data-surface="panel"] #last-shot img {
+  display: block;
+  width: 100%;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+}
+[data-surface="panel"] #last-shot figcaption {
+  margin-top: 4px;
+  overflow: hidden;
+  font-size: 12px;
+  color: var(--muted);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+[data-surface="panel"] #steps li.phase {
+  display: block;
+  padding: 10px 0 4px;
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.05em;
+  text-transform: uppercase;
+  color: var(--muted);
+  counter-increment: none;
+}
+[data-surface="panel"] #steps li.phase::before {
+  content: none;
+}
+[data-surface="panel"] #steps li.phase[data-phase="then"] {
+  color: var(--expect);
+}
+[data-surface="panel"] #steps li.arrival {
+  font-size: 12px;
+  color: var(--muted);
+}
+[data-surface="panel"] #steps li.arrival .kind {
+  font-weight: 400;
+}
+[data-surface="panel"] #steps li.step:has(.kind[data-kind="expect"]) {
+  background: color-mix(in srgb, var(--expect-fill) 45%, transparent);
+}

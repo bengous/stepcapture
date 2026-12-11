@@ -66,15 +66,9 @@ const [worker] = await Promise.all([
   bundle("options", "esm"),
   // A manifest content script is a classic script: one file, no import.
   bundle("content", "iife"),
-  ...[
-    "popup.html",
-    "popup.css",
-    "panel.html",
-    "panel.css",
-    "options.html",
-    "options.css",
-    "base.css",
-  ].map((file) => cp(join(source, "pages", file), join(output, file))),
+  ...["popup.html", "popup.css", "options.html", "options.css", "base.css"].map((file) =>
+    cp(join(source, "pages", file), join(output, file)),
+  ),
   // The theme the pages load first, from src/theme/palette.ts, and its fonts with their licences.
   Bun.write(
     join(output, "theme.css"),

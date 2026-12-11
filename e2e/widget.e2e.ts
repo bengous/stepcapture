@@ -492,7 +492,7 @@ check(
 );
 
 const panel = await context.newPage();
-await panel.goto(`chrome-extension://${new URL(worker.url()).host}/panel.html`);
+await panel.goto(`chrome-extension://${new URL(worker.url()).host}/popup.html?surface=panel`);
 await panel.waitForSelector("#steps li.step");
 const bands = await panel.locator("#steps li.phase").allTextContents();
 check(

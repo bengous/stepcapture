@@ -34,9 +34,12 @@ const settingsProblem = find("#settings-problem", HTMLDivElement);
 const copyButton = find("#copy", HTMLButtonElement);
 const noAnswer = find("#no-answer", HTMLDivElement);
 const noAnswerText = find("#no-answer-text", HTMLParagraphElement);
-// The same page serves Chrome's side panel (`panel.html`), which stays open while the tester works: it does not close
-// after starting a pointing, it groups the steps by phase and shows the last screenshot.
-const inPanel = document.body.dataset["surface"] === "panel";
+// The same page serves Chrome's side panel (`popup.html?surface=panel`), which stays open while the tester works: it
+// does not close after starting a pointing, it groups the steps by phase and shows the last screenshot.
+const inPanel = new URLSearchParams(location.search).get("surface") === "panel";
+if (inPanel) {
+  document.body.dataset["surface"] = "panel";
+}
 const showLastShot = inPanel ? lastShotIn(find("#last-shot", HTMLElement)) : null;
 const buttons = {
   pick: find("#pick", HTMLButtonElement),

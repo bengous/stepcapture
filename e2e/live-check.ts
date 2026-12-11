@@ -272,7 +272,7 @@ try {
   await shortcut("s");
   check(
     "Alt+Shift+S opens the side panel, with the settings as they come",
-    await extensionPageOpen("/panel.html"),
+    await extensionPageOpen("/popup.html?surface=panel"),
   );
   await worker.evaluate(async () => {
     await chrome.storage.local.set({

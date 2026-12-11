@@ -3,8 +3,6 @@ paths:
   - "src/widget/**"
   - "src/worker/widget.ts"
   - "src/worker/surface.ts"
-  - "src/pages/panel.html"
-  - "src/pages/panel.css"
   - "src/pages/phases.ts"
   - "src/pages/step-list.ts"
   - "e2e/widget.e2e.ts"
@@ -16,7 +14,7 @@ paths:
 
 ## The side panel and the icon
 
-- The side panel is `panel.html`: the popup's own script (`src/pages/popup.ts`) on a page whose `<body data-surface="panel">` makes it group the steps by phase, show the last screenshot and never close itself. A feature of the popup reaches the panel with no other change; a difference between them reads that flag.
+- The side panel is the popup's own page, `popup.html?surface=panel` (Chrome takes a query in `side_panel.default_path`): `src/pages/popup.ts` reads it, marks `<body data-surface="panel">` for `popup.css`, groups the steps by phase, shows the last screenshot and never closes itself. A feature of the popup reaches the panel with no other change; a difference between them reads that flag.
 - The phases (`src/pages/phases.ts`) are drawn only: no phase reaches storage or the export.
 - The toolbar icon and `_execute_action` open the side panel only while the action has no popup: `applySurface` (`src/worker/surface.ts`) sets both `setPanelBehavior` and `setPopup`, at load and at each change of the settings. Chrome opens a side panel only on a user gesture; the extension cannot choose its side, width or pin, which are Chrome's.
 
