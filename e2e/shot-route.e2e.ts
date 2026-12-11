@@ -17,7 +17,7 @@ import { join } from "node:path";
 
 import { z } from "zod";
 
-import { SessionSchema } from "../src/export/session.ts";
+import { checks, exported, recordingOf } from "./checks.ts";
 import { launch, popupDriver, readExport, startApp } from "./kit.ts";
 import { colourIn, coveredIn, inkIn } from "./pixels.ts";
 import type { Box } from "./pixels.ts";
@@ -42,26 +42,8 @@ const { server, origin } = startApp();
 const showedNext: Partial<Record<string, boolean>> = {};
 const { context, worker, port, profile } = await launch({ headless: true });
 const popup = popupDriver(worker, port);
-const failures: string[] = [];
-
-function check(name: string, passed: boolean, detail = ""): void {
-  console.log(`${passed ? "ok  " : "FAIL"} ${name}${passed || detail === "" ? "" : `\n${detail}`}`);
-  if (!passed) {
-    failures.push(name);
-  }
-}
-
-async function storedSteps(): Promise<readonly { readonly kind: string }[]> {
-  const stored: unknown = await worker.evaluate(async () => {
-    const { session } = await chrome.storage.local.get("session");
-    return session ?? null;
-  });
-  return SessionSchema.nullable().parse(stored)?.steps ?? [];
-}
-
-async function stepCount(): Promise<number> {
-  return (await storedSteps()).length;
-}
+const { session, settled } = recordingOf(worker);
+const { check, finish } = checks();
 
 /**
  * Waits until the recording holds `count` fill steps. A step is stored once its screenshot is taken, or given up: one
@@ -69,45 +51,12 @@ async function stepCount(): Promise<number> {
  */
 async function fillsStored(count: number): Promise<void> {
   for (let attempt = 0; attempt < 50; attempt += 1) {
-    if ((await storedSteps()).filter((step) => step.kind === "fill").length >= count) {
+    if (((await session())?.steps ?? []).filter((step) => step.kind === "fill").length >= count) {
       return;
     }
     await Bun.sleep(200);
   }
   throw new Error(`The recording did not get its fill step ${String(count)}.`);
-}
-
-/** Waits until no step has come for a while: every screenshot asked for is taken. */
-async function settled(): Promise<void> {
-  let count = -1;
-  for (let quiet = 0; quiet < 3;) {
-    await Bun.sleep(600);
-    const now = await stepCount();
-    quiet = now === count ? quiet + 1 : 0;
-    count = now;
-  }
-}
-
-async function lastDownload(): Promise<
-  { id: number; filename: string; state: string } | undefined
-> {
-  const [last] = await worker.evaluate(async () =>
-    (await chrome.downloads.search({ orderBy: ["-startTime"], limit: 1 })).map(
-      ({ id, filename, state }) => ({ id, filename, state }),
-    ),
-  );
-  return last;
-}
-
-async function exported(before: number | undefined): Promise<string> {
-  for (let attempt = 0; attempt < 100; attempt += 1) {
-    const last = await lastDownload();
-    if (last !== undefined && last.id !== before && last.state === "complete") {
-      return last.filename;
-    }
-    await Bun.sleep(200);
-  }
-  throw new Error("The export download did not complete.");
 }
 
 type Way =
@@ -201,9 +150,7 @@ async function record(ways: readonly Way[]): Promise<void> {
   await popup.open();
   await popup.click("#stop");
   await popup.waitText("#summary", (text) => text.startsWith("Terminé ·"));
-  const before = (await lastDownload())?.id;
-  await popup.click("#export");
-  const zipPath = await exported(before);
+  const zipPath = await exported(worker, popup);
   const zip = await readExport(zipPath);
   const steps = ExportedSteps.parse(JSON.parse(zip.json)).steps;
   const fills = steps.filter((step) => step.kind === "fill");
@@ -319,7 +266,4 @@ try {
   await rm(profile, { recursive: true, force: true });
 }
 
-if (failures.length > 0) {
-  console.error(`\n${String(failures.length)} check(s) failed.`);
-  process.exit(1);
-}
+finish();

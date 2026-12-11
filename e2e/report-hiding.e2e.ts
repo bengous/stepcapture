@@ -14,8 +14,8 @@ import type { Page } from "playwright";
 
 import { SESSION } from "../src/html-report/fixture.ts";
 import { PAGE } from "../src/theme/palette.ts";
+import { checks } from "./checks.ts";
 import {
-  checks,
   drag,
   drawn,
   hex,

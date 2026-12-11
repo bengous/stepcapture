@@ -6,8 +6,7 @@
 // Usage: bun e2e/page-text.e2e.ts (after bun run build).
 import { rm } from "node:fs/promises";
 
-import { SessionSchema } from "../src/export/session.ts";
-import type { Session } from "../src/export/session.ts";
+import { checks, recordingOf } from "./checks.ts";
 import { launch, popupDriver, startApp } from "./kit.ts";
 
 const REMARK = "Remarque-Secrete-7310";
@@ -25,34 +24,8 @@ const UNDRAWN = [
 const { server, origin } = startApp();
 const { context, worker, port, profile } = await launch({ headless: true });
 const popup = popupDriver(worker, port);
-const failures: string[] = [];
-
-function check(name: string, passed: boolean, detail = ""): void {
-  console.log(`${passed ? "ok  " : "FAIL"} ${name}${passed || detail === "" ? "" : `\n${detail}`}`);
-  if (!passed) {
-    failures.push(name);
-  }
-}
-
-async function session(): Promise<Session | null> {
-  const stored: unknown = await worker.evaluate(async () => {
-    const { session: recording } = await chrome.storage.local.get("session");
-    return recording ?? null;
-  });
-  return SessionSchema.nullable().parse(stored);
-}
-
-/** The recording once it holds `count` steps, 20 seconds at most. */
-async function stepsReach(count: number): Promise<Session | null> {
-  for (let attempt = 0; attempt < 100; attempt += 1) {
-    const now = await session();
-    if ((now?.steps.length ?? 0) >= count) {
-      return now;
-    }
-    await Bun.sleep(200);
-  }
-  return session();
-}
+const { stepsReach } = recordingOf(worker);
+const { check, finish } = checks();
 
 const undrawnIn = (text: string): readonly string[] => UNDRAWN.filter((one) => text.includes(one));
 
@@ -156,7 +129,4 @@ try {
   await rm(profile, { recursive: true, force: true });
 }
 
-if (failures.length > 0) {
-  console.error(`\n${String(failures.length)} check(s) failed.`);
-  process.exit(1);
-}
+finish();

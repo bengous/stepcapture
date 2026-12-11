@@ -1,15 +1,15 @@
-// The whole flow in Playwright's Chromium with the unpacked extension, driven through the toolbar popup as a tester
-// would: start, act on a local application (typed fields, Enter, select, checkbox, password, a frame, a submit),
-// point at expected results (kept, cancelled with Esc, dismissed), stop, review, delete a step, resume, export to
-// disk, replay the export with scripts/replay.ts, and clear. Usage: bun run test:e2e
 import { readdir, rm, stat, writeFile } from "node:fs/promises";
 import { homedir } from "node:os";
 import { dirname, join } from "node:path";
 
 import { z } from "zod";
 
-import { SessionSchema } from "../src/export/session.ts";
 import type { Session, Step } from "../src/export/session.ts";
+// The whole flow in Playwright's Chromium with the unpacked extension, driven through the toolbar popup as a tester
+// would: start, act on a local application (typed fields, Enter, select, checkbox, password, a frame, a submit),
+// point at expected results (kept, cancelled with Esc, dismissed), stop, review, delete a step, resume, export to
+// disk, replay the export with scripts/replay.ts, and clear. Usage: bun run test:e2e
+import { checks, downloadsEnded, recordingOf, replayed } from "./checks.ts";
 import {
   exportMismatch,
   openReport,
@@ -57,40 +57,14 @@ const realDownloadsBefore = await realDownloadsChangedAt();
 const { server, origin } = startApp();
 const { context, worker, port, profile, downloads } = await launch({ headless: true });
 const popup = popupDriver(worker, port);
+const { session, settled } = recordingOf(worker);
 const workerErrors: string[] = [];
 worker.on("console", (message) => {
   if (message.type() === "error") {
     workerErrors.push(message.text());
   }
 });
-const failures: string[] = [];
-
-function check(name: string, passed: boolean, detail = ""): void {
-  console.log(`${passed ? "ok  " : "FAIL"} ${name}${passed || detail === "" ? "" : `\n${detail}`}`);
-  if (!passed) {
-    failures.push(name);
-  }
-}
-
-async function session(): Promise<Session | null> {
-  const stored: unknown = await worker.evaluate(async () => {
-    const { session: recording } = await chrome.storage.local.get("session");
-    return recording ?? null;
-  });
-  return SessionSchema.nullable().parse(stored);
-}
-
-/** The recording once no step has arrived for a while: each step waits for its screenshot. */
-async function settled(): Promise<Session | null> {
-  let count = -1;
-  for (let quiet = 0; quiet < 3;) {
-    await Bun.sleep(600);
-    const now = (await session())?.steps.length ?? 0;
-    quiet = now === count ? quiet + 1 : 0;
-    count = now;
-  }
-  return session();
-}
+const { check, finish } = checks();
 
 const kindsOf = (recorded: Session | null): string =>
   (recorded?.steps ?? []).map(({ kind }) => kind).join(" ");
@@ -125,46 +99,10 @@ const ExportedHighlights = z.object({
   steps: z.array(z.object({ highlight: z.object({ seen: z.string() }).nullable() })),
 });
 
-async function replayExport(
-  file: string,
-  base: string,
-): Promise<{ exitCode: number; output: string }> {
-  const child = Bun.spawn(
-    ["bun", join(import.meta.dir, "../scripts/replay.ts"), file, "--base-url", base],
-    {
-      stdout: "pipe",
-      stderr: "pipe",
-    },
-  );
-  const [stdout, stderr, exitCode] = await Promise.all([
-    new Response(child.stdout).text(),
-    new Response(child.stderr).text(),
-    child.exited,
-  ]);
-  return { exitCode, output: `${stdout}${stderr}` };
-}
-
 async function pickExpectation(): Promise<void> {
   await popup.open();
   await popup.click("#pick");
   await Bun.sleep(300);
-}
-
-/** Every download of the profile, once none is in progress, oldest first. */
-async function downloadsDone(atLeast = 1) {
-  for (let attempt = 0; attempt < 50; attempt += 1) {
-    const items = await worker.evaluate(async () =>
-      (await chrome.downloads.search({ orderBy: ["startTime"] })).map(({ filename, state }) => ({
-        filename,
-        state,
-      })),
-    );
-    if (items.length >= atLeast && items.every(({ state }) => state !== "in_progress")) {
-      return items;
-    }
-    await Bun.sleep(200);
-  }
-  throw new Error("The export downloads did not end.");
 }
 
 try {
@@ -424,7 +362,7 @@ try {
 
   await popup.click("#export");
   const exported = await popup.waitText("#exported", exportEnded);
-  const files = await downloadsDone();
+  const files = await downloadsEnded(worker, 1);
   const zipPath = files[0]?.filename ?? "";
   check(
     "the export makes exactly one download, a zip that completes",
@@ -510,7 +448,7 @@ try {
     "steps.json on disk names the images",
     json.steps.length === total + 1 && json.steps[0]?.shot === "step-01.png",
   );
-  const replay = await replayExport(zipPath, origin);
+  const replay = await replayed(zipPath, origin);
   check(
     "the export zip replays: every step is found again by its first xpath",
     replay.exitCode === 0 &&
@@ -529,7 +467,7 @@ try {
     edit(copy.steps);
     const file = join(profile, `${name}.json`);
     await writeFile(file, JSON.stringify(copy));
-    return replayExport(file, base);
+    return replayed(file, base);
   };
   const gone = { xpath: "//button[@id='gone']", basis: "id", matches: 1 };
   const indexOf = (steps: readonly EditableStep[], kind: string, nth = 0): number =>
@@ -698,7 +636,7 @@ try {
   await popup.waitText("#summary", (text) => text.includes(`${String(total)} étapes`));
   await popup.click("#export");
   await popup.waitText("#exported", exportEnded);
-  const again = await downloadsDone(2);
+  const again = await downloadsEnded(worker, 2);
   const exportedAgain = await readdir(dirname(zipPath));
   const markdownAgain = (await readExport(zipPath)).markdown;
   check(
@@ -822,7 +760,4 @@ try {
   await rm(profile, { recursive: true, force: true });
 }
 
-if (failures.length > 0) {
-  console.error(`\n${String(failures.length)} check(s) failed.`);
-  process.exit(1);
-}
+finish();

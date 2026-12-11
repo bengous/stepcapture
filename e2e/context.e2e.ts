@@ -11,8 +11,15 @@ import { join } from "node:path";
 
 import { z } from "zod";
 
-import { SessionSchema } from "../src/export/session.ts";
 import type { Session } from "../src/export/session.ts";
+import {
+  checks,
+  copiedCard,
+  downloadsEnded,
+  pointToCopy,
+  recordingOf,
+  replayed,
+} from "./checks.ts";
 import { exportMismatch, launch, popupDriver, readExport, startApp } from "./kit.ts";
 
 const shotsFolder = process.env["STEPCAPTURE_SHOTS"] ?? null;
@@ -20,47 +27,8 @@ const { server, origin } = startApp();
 const { context, worker, port, profile, downloads } = await launch({ headless: true });
 await context.grantPermissions(["clipboard-read", "clipboard-write"], { origin });
 const popup = popupDriver(worker, port);
-const failures: string[] = [];
-
-function check(name: string, passed: boolean, detail = ""): void {
-  console.log(`${passed ? "ok  " : "FAIL"} ${name}${passed || detail === "" ? "" : `\n${detail}`}`);
-  if (!passed) {
-    failures.push(name);
-  }
-}
-
-async function session(): Promise<Session | null> {
-  const stored: unknown = await worker.evaluate(async () => {
-    const { session: recording } = await chrome.storage.local.get("session");
-    return recording ?? null;
-  });
-  return SessionSchema.nullable().parse(stored);
-}
-
-/** The recording once no step has arrived for a while: each step waits for its screenshot. */
-async function settled(): Promise<Session | null> {
-  let count = -1;
-  for (let quiet = 0; quiet < 3;) {
-    await Bun.sleep(600);
-    const now = (await session())?.steps.length ?? 0;
-    quiet = now === count ? quiet + 1 : 0;
-    count = now;
-  }
-  return session();
-}
-
-async function downloadsDone(atLeast: number) {
-  for (let attempt = 0; attempt < 50; attempt += 1) {
-    const items = await worker.evaluate(async () =>
-      (await chrome.downloads.search({})).map(({ filename, state }) => ({ filename, state })),
-    );
-    if (items.length >= atLeast && items.every(({ state }) => state !== "in_progress")) {
-      return items;
-    }
-    await Bun.sleep(200);
-  }
-  throw new Error("The export download did not end.");
-}
+const { settled } = recordingOf(worker);
+const { check, finish } = checks();
 
 const SUPPRIMER = "Supprimer la pièce jointe ?";
 const CONFIRM_DIALOG = { kind: "dialog", role: "alertdialog", name: SUPPRIMER, heading: "" };
@@ -269,24 +237,13 @@ try {
   await app.locator(".attachments li").nth(1).getByRole("button", { name: "Supprimer" }).click();
   await app.getByRole("alertdialog").waitFor();
 
-  await worker.evaluate(async (url) => {
-    const [tab] = await chrome.tabs.query({ url: `${url}/*` });
-    if (tab?.id === undefined) {
-      throw new Error("No test tab.");
-    }
-    await chrome.tabs.sendMessage(tab.id, { type: "copy" }, { frameId: 0 });
-  }, origin);
-  await Bun.sleep(200);
+  await pointToCopy(worker, origin);
   const confirmBox = await app.locator(".confirm").boundingBox();
   if (confirmBox === null) {
     throw new Error("Confirmer is not on screen.");
   }
   await app.mouse.click(confirmBox.x + confirmBox.width / 2, confirmBox.y + confirmBox.height / 2);
-  let card = "";
-  for (let attempt = 0; attempt < 50 && !card.startsWith("## Element:"); attempt += 1) {
-    await Bun.sleep(100);
-    card = await app.evaluate(() => navigator.clipboard.readText()).catch(() => "");
-  }
+  const card = await copiedCard(app);
   check(
     "a copied element card says which dialog the element is in",
     card.startsWith('## Element: button "Confirmer"') &&
@@ -418,7 +375,7 @@ try {
   await popup.waitText("#summary", (text) => text.startsWith("Terminé ·"));
   await popup.click("#export");
   await popup.waitText("#exported", (text) => text.startsWith("Exporté"));
-  const files = await downloadsDone(1);
+  const files = await downloadsEnded(worker, 1);
   const zipPath = files[0]?.filename ?? "";
   check(
     "the export lands in the test profile, one zip",
@@ -461,16 +418,7 @@ try {
       !json.includes("Martin"),
   );
 
-  const child = Bun.spawn(
-    ["bun", join(import.meta.dir, "../scripts/replay.ts"), zipPath, "--base-url", origin],
-    { stdout: "pipe", stderr: "pipe" },
-  );
-  const [stdout, stderr, exitCode] = await Promise.all([
-    new Response(child.stdout).text(),
-    new Response(child.stderr).text(),
-    child.exited,
-  ]);
-  const output = `${stdout}${stderr}`;
+  const { exitCode, output } = await replayed(zipPath, origin);
   console.log(output);
   const summary = output.trimEnd().split("\n").at(-1)?.split(" · ") ?? [];
   check(
@@ -592,7 +540,4 @@ try {
   await rm(profile, { recursive: true, force: true });
 }
 
-if (failures.length > 0) {
-  console.error(`\n${String(failures.length)} check(s) failed.`);
-  process.exit(1);
-}
+finish();

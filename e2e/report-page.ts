@@ -11,30 +11,6 @@ import { encodeHtml } from "../src/html-report/html.ts";
 import { sessionHtml } from "../src/html-report/render.ts";
 import { reportShot } from "../src/html-report/shot.ts";
 
-/** The checks of a file: each prints `ok` or `FAIL`; `finish` answers by the exit code. */
-export function checks(): {
-  check: (name: string, passed: boolean, detail?: string) => void;
-  finish: () => never;
-} {
-  const failures: string[] = [];
-  return {
-    check: (name, passed, detail = "") => {
-      console.log(
-        `${passed ? "ok  " : "FAIL"} ${name}${passed || detail === "" ? "" : `\n${detail}`}`,
-      );
-      if (!passed) {
-        failures.push(name);
-      }
-    },
-    finish: () => {
-      if (failures.length > 0) {
-        console.error(`\n${String(failures.length)} check(s) failed.`);
-      }
-      process.exit(failures.length > 0 ? 1 : 0);
-    },
-  };
-}
-
 /**
  * Writes `file`, the report of `session` with `images`, one data URL per step; `framed` is the step whose screenshot
  * is the one as taken, with the frame `highlight` drawn over it by the page.

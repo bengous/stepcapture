@@ -16,6 +16,7 @@ import { join } from "node:path";
 
 import type { Locator, Page } from "playwright";
 
+import { exported } from "./checks.ts";
 import { launch, popupDriver, readExport } from "./kit.ts";
 
 export interface SiteTools {
@@ -135,21 +136,7 @@ export async function record({
     await writeFile(join(out, "popup-lines.txt"), lines);
     await popup.click("#stop");
     await popup.waitText("#summary", (text) => text.startsWith("Terminé ·"));
-    await popup.click("#export");
-    let zip = "";
-    for (let attempt = 0; attempt < 150 && zip === ""; attempt += 1) {
-      await Bun.sleep(200);
-      const [last] = await worker.evaluate(async () =>
-        (await chrome.downloads.search({ orderBy: ["-startTime"], limit: 1 })).map(
-          ({ filename, state }) => ({ filename, state }),
-        ),
-      );
-      zip = last?.state === "complete" ? last.filename : "";
-    }
-    if (zip === "") {
-      throw new Error("The export did not complete.");
-    }
-    for (const [file, data] of (await readExport(zip)).entries) {
+    for (const [file, data] of (await readExport(await exported(worker, popup))).entries) {
       await writeFile(join(out, file), data);
     }
   } finally {

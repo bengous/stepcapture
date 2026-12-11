@@ -10,10 +10,10 @@ import { rm } from "node:fs/promises";
 import type { Page } from "playwright";
 import { z } from "zod";
 
-import { SessionSchema } from "../src/export/session.ts";
-import type { Highlight, Session } from "../src/export/session.ts";
+import type { Highlight } from "../src/export/session.ts";
 import { DEFAULT_SETTINGS } from "../src/settings/defaults.ts";
 import { PAGE } from "../src/theme/palette.ts";
+import { checks, exported, recordingOf } from "./checks.ts";
 import { exportMismatch, launch, popupDriver, readExport, rgbOf, startApp } from "./kit.ts";
 import type { ExportZip } from "./kit.ts";
 import { colourIn } from "./pixels.ts";
@@ -25,59 +25,17 @@ const YELLOW = rgbOf(PAGE.highlight) as [number, number, number];
 const { server, origin } = startApp();
 const { context, worker, port, profile } = await launch({ headless: true });
 const popup = popupDriver(worker, port);
-const failures: string[] = [];
-
-function check(name: string, passed: boolean, detail = ""): void {
-  console.log(`${passed ? "ok  " : "FAIL"} ${name}${passed || detail === "" ? "" : `\n${detail}`}`);
-  if (!passed) {
-    failures.push(name);
-  }
-}
-
-async function session(): Promise<Session | null> {
-  const stored: unknown = await worker.evaluate(
-    async () => (await chrome.storage.local.get("session"))["session"] ?? null,
-  );
-  return SessionSchema.nullable().parse(stored);
-}
-
-/** The recording once no step has arrived for a while: each step waits for its screenshot. */
-async function settled(): Promise<Session | null> {
-  let count = -1;
-  for (let quiet = 0; quiet < 3;) {
-    await Bun.sleep(600);
-    const now = (await session())?.steps.length ?? 0;
-    quiet = now === count ? quiet + 1 : 0;
-    count = now;
-  }
-  return session();
-}
-
-const downloaded = (): Promise<{ filename: string; state: string }[]> =>
-  worker.evaluate(async () =>
-    (await chrome.downloads.search({ orderBy: ["-startTime"] })).map(({ filename, state }) => ({
-      filename,
-      state,
-    })),
-  );
+const { settled } = recordingOf(worker);
+const { check, finish } = checks();
 
 /** The path of a new export, once it has ended, exported from a popup opened over `page`. */
-async function exported(page: Page): Promise<string> {
-  const before = (await downloaded()).length;
+async function exportedFrom(page: Page): Promise<string> {
   await page.bringToFront();
   await popup.open();
   await popup.waitText("#summary", (text) => text.startsWith("Terminé ·"));
-  await popup.click("#export");
-  await popup.waitText("#exported", (text) => text.startsWith("Exporté"), 60);
-  for (let attempt = 0; attempt < 50; attempt += 1) {
-    const items = await downloaded();
-    const [newest] = items;
-    if (items.length > before && newest?.state === "complete") {
-      return newest.filename;
-    }
-    await Bun.sleep(200);
-  }
-  throw new Error("The export did not end.");
+  const zipPath = await exported(worker, popup);
+  await popup.waitText("#exported", (text) => text.startsWith("Exporté"));
+  return zipPath;
 }
 
 const ExportedSteps = z.object({
@@ -197,7 +155,7 @@ try {
   );
 
   // The default: each screenshot as taken, and a copy with the element framed beside it.
-  const both = await readExport(await exported(app));
+  const both = await readExport(await exportedFrom(app));
   const bothJson = ExportedSteps.parse(JSON.parse(both.json));
   const files = bothJson.steps.map(({ shot, framedShot }) => [shot, framedShot] as const);
   check(
@@ -286,7 +244,7 @@ try {
   await worker.evaluate(async (defaults) => {
     await chrome.storage.local.set({ settings: { ...defaults, cleanShots: false } });
   }, DEFAULT_SETTINGS);
-  const only = await readExport(await exported(app));
+  const only = await readExport(await exportedFrom(app));
   const onlyJson = ExportedSteps.parse(JSON.parse(only.json));
   const onlyYellow = await yellow(
     dataUrlOf(only, onlyJson.steps[1]?.shot ?? null),
@@ -322,7 +280,4 @@ try {
   await rm(profile, { recursive: true, force: true });
 }
 
-if (failures.length > 0) {
-  console.log(`\n${String(failures.length)} check(s) failed.`);
-  process.exit(1);
-}
+finish();
