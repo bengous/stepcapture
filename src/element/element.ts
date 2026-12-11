@@ -154,10 +154,8 @@ function labelModeOf(element: Element): LabelMode | null {
   if (label === undefined) {
     return null;
   }
-  if (label.contains(element)) {
-    return "wrapped";
-  }
-  return label.htmlFor !== "" && element.id !== "" ? "for" : "sibling";
+  // A label that does not hold the field is tied to it by `for`, the field's `id`: `labels` holds no other.
+  return label.contains(element) ? "wrapped" : "for";
 }
 
 /** Never the text of an element inside it: a combobox's is its value. */

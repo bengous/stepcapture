@@ -14,10 +14,24 @@ describe("rememberedIn", () => {
     expect(into.get("secret-cadre-55")).toBe(true);
   });
 
+  test("a value known as a password stays one when a frame remembers it typed in clear", () => {
+    const into = new Map([["code-cadre-66", true]]);
+    rememberedIn(
+      { stepcaptureRemembered: () => [["code-cadre-66", false]] } as unknown as Window,
+      into,
+    );
+    expect(into.get("code-cadre-66")).toBe(true);
+  });
+
   test("reads nothing from a frame with no recorder, or one that answers something else", () => {
     const into = new Map<string, boolean>();
     rememberedIn({} as Window, into);
-    rememberedIn({ stepcaptureRemembered: () => [[1, "x"], "y"] } as unknown as Window, into);
+    rememberedIn(
+      {
+        stepcaptureRemembered: () => [[1, "x"], "y", [2, true], ["clef", "oui"]],
+      } as unknown as Window,
+      into,
+    );
     rememberedIn(
       {
         get stepcaptureRemembered(): never {
@@ -83,6 +97,12 @@ describe("rememberedAround", () => {
       ]);
       expect(read.get("texte-voisin")).toBe(true);
     }
+  });
+
+  test("reads a page whose frames hold each other to a bounded depth, and ends", () => {
+    const looped = view([["texte-boucle", false]]);
+    looped.frames.push(looped);
+    expect([...rememberedAround(looped as unknown as Window).keys()]).toEqual(["texte-boucle"]);
   });
 
   test("a frame inside one of another origin reads its own memory only", () => {

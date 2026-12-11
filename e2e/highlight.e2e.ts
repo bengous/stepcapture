@@ -264,6 +264,18 @@ try {
     zipped < inZip - report / 8,
     `zip ${String(zipped)} bytes, files ${String(inZip)}, steps.html ${String(report)}`,
   );
+  // The framed copy is written by `png.ts`, near its screenshot's weight; Chromium's canvas would write it twice
+  // as heavy or more.
+  const weights = files.flatMap(([shot, copy]) =>
+    copy === null
+      ? []
+      : [[both.entries.get(shot ?? "")?.length ?? 0, both.entries.get(copy)?.length ?? 0]],
+  );
+  check(
+    "each framed copy weighs at most half as much again as its screenshot as taken",
+    weights.length > 0 && weights.every(([taken = 0, copy = 0]) => copy <= taken * 1.5),
+    JSON.stringify(weights),
+  );
   check(
     "the step removed has no framed copy, and keeps its screenshot",
     removeStep?.shot !== null && files[7]?.[0] === "step-08.png" && files[7]?.[1] === null,

@@ -90,16 +90,13 @@ describe("xpathCandidates", () => {
     expect(xpaths).toContain("//input[@id=//label[normalize-space()='Nom']/@for]");
   });
 
-  test("anchors a wrapped control and a sibling label differently", () => {
+  test("anchors a wrapped control by its label's text, whole for an input", () => {
     expect(xpathCandidates({ ...BASE, label: "Actif", labelMode: "wrapped" })[0]?.xpath).toBe(
       "//label[normalize-space()='Actif']//input",
     );
     expect(
       xpathCandidates({ ...BASE, tag: "select", label: "Pays", labelMode: "wrapped" })[0]?.xpath,
     ).toBe("//label[contains(normalize-space(), 'Pays')]//select");
-    expect(xpathCandidates({ ...BASE, label: "Actif", labelMode: "sibling" })[0]?.xpath).toBe(
-      "//label[normalize-space()='Actif']/following::input[1]",
-    );
   });
 
   test("names a button by its text, a role element by role and text", () => {
@@ -197,6 +194,46 @@ describe("xpathCandidates of an element nothing names", () => {
   });
 });
 
+/** The attribute candidates of an element titled "Rechercher" with `facts`. */
+const titled = (facts: Partial<LocatorFacts>): string[] =>
+  xpathCandidates({ ...BASE, attributes: [["title", "Rechercher"]], ...facts })
+    .filter(({ basis }) => basis === "attribute")
+    .map(({ xpath }) => xpath);
+
+describe("xpathCandidates of a field", () => {
+  test("tries no attribute of a field, whatever its tag or role", () => {
+    expect(titled({ tag: "div", role: "textbox" })).toEqual([]);
+    expect(titled({ tag: "input", role: "button" })).toEqual([]);
+    expect(titled({ tag: "select", role: "" })).toEqual([]);
+    expect(titled({ tag: "textarea", role: "" })).toEqual([]);
+    expect(titled({ tag: "span", role: "" })).toEqual(["//span[@title='Rechercher']"]);
+  });
+
+  test("puts no label's own path under a scope", () => {
+    const xpaths = xpathCandidates({
+      ...BASE,
+      label: "Nom",
+      labelMode: "wrapped",
+      scope: { tag: "div", headingTag: "h6", headingText: "Personal Details" },
+    }).map(({ xpath }) => xpath);
+    expect(xpaths).toContain("//label[normalize-space()='Nom']//input");
+    expect(xpaths.filter((xpath) => xpath.includes("label"))).toEqual([
+      "//label[normalize-space()='Nom']//input",
+    ]);
+  });
+});
+
+/** The label candidates of an input whose aria-labelledby names a span "Canton", with this label and tie. */
+const labelled = (label: string, labelMode: LocatorFacts["labelMode"]): string[] =>
+  xpathCandidates({
+    ...BASE,
+    label,
+    labelMode,
+    labelledBy: { tag: "span", text: "Canton" },
+  })
+    .filter(({ basis }) => basis === "label")
+    .map(({ xpath }) => xpath);
+
 describe("xpathCandidates through aria-labelledby", () => {
   test("finds a combobox by the text of the element its aria-labelledby names", () => {
     const xpaths = xpathCandidates({
@@ -211,6 +248,13 @@ describe("xpathCandidates through aria-labelledby", () => {
         "//mat-select[contains(concat(' ', normalize-space(@aria-labelledby), ' '), concat(' ', //label[@id][normalize-space()='Canton']/@id, ' '))]",
       basis: "label",
     });
+  });
+
+  test("goes through aria-labelledby when the label's tie is unknown", () => {
+    const byId =
+      "//input[contains(concat(' ', normalize-space(@aria-labelledby), ' '), concat(' ', //span[@id][normalize-space()='Canton']/@id, ' '))]";
+    expect(labelled("Canton", null)).toEqual([byId]);
+    expect(labelled("", "for")).toEqual([byId]);
   });
 
   test("prefers a native label to aria-labelledby", () => {
@@ -405,6 +449,17 @@ describe("rankXPaths", () => {
     );
     expect(ranked.map(({ matches }) => matches)).toEqual([2, 2, 5, 1]);
     expect(ranked.some(({ basis }) => basis === "rank")).toBe(false);
+  });
+
+  test("leaves out, where the path finds the element, a candidate whose matches do not hold it", () => {
+    const ranked = rankXPaths(
+      candidates,
+      counted(
+        (xpath) => (xpath.startsWith("/html") ? 1 : xpath.startsWith("//div") ? 1 : 3),
+        (xpath) => (xpath.startsWith("/html") ? 1 : 0),
+      ),
+    );
+    expect(ranked).toEqual([{ xpath: "/html/body/form/input[2]", basis: "path", matches: 1 }]);
   });
 
   test("drops candidates that match nothing", () => {

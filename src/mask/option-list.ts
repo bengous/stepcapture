@@ -223,6 +223,7 @@ export function describedAround(
   element: Element,
   reading: object | null,
 ): { readonly described: Element; readonly option: Element } | null {
+  // With no id on it or above it, nothing names it: the page's options are not read.
   let current: Element | null = element;
   while (current !== null && current.id === "") {
     current = current.parentElement;

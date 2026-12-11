@@ -1,7 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import { crc32, inflateSync } from "node:zlib";
 
-import { filtered, pngOf } from "./png.ts";
+import { filtered, paeth as writersPaeth, pngOf } from "./png.ts";
 
 interface Chunk {
   readonly type: string;
@@ -79,6 +79,19 @@ const rgbOf = (rgba: Uint8ClampedArray): number[] =>
 // Steps across that alternate small and large, and a medium step down: Paeth predicts from the nearer neighbour.
 const across = (x: number): number => Math.floor(x / 2) * 13 + (x % 2);
 
+describe("paeth", () => {
+  test("predicts as the specification does, ties included", () => {
+    const values = [0, 1, 2, 3, 4, 6, 9, 12, 128, 254, 255];
+    for (const left of values) {
+      for (const up of values) {
+        for (const upLeft of values) {
+          expect(writersPaeth(left, up, upLeft)).toBe(paeth(left, up, upLeft));
+        }
+      }
+    }
+  });
+});
+
 describe("filtered", () => {
   test.each([
     ["none, on a black image", 0, () => 0],
@@ -97,6 +110,23 @@ describe("filtered", () => {
     const chosen = Array.from({ length: height - 1 }, (__, y) => data[(y + 1) * (width * 3 + 1)]);
     expect(new Set(chosen)).toEqual(new Set([filter]));
     expect(unfiltered(data, width, height, 3)).toEqual(rgbOf(rgba));
+  });
+
+  test("reads back the same colours whatever the filters chose, ties of Paeth's neighbours included", () => {
+    // Steps across and a ramp down, each channel its own: a channel read for another shows, and Paeth meets ties.
+    const [width, height] = [24, 40];
+    const rgba = new Uint8ClampedArray(width * height * 4);
+    for (let at = 0; at < width * height; at += 1) {
+      const [x, y] = [at % width, Math.floor(at / width)];
+      for (let channel = 0; channel < 3; channel += 1) {
+        rgba[at * 4 + channel] = (across(x) * (channel + 1) + y * 6 * (3 - channel)) % 256;
+      }
+      rgba[at * 4 + 3] = 255;
+    }
+    const { data, channels } = filtered(rgba, width, height);
+    const chosen = Array.from({ length: height }, (_, y) => data[y * (width * 3 + 1)]);
+    expect(chosen).toContain(4);
+    expect(unfiltered(data, width, height, channels)).toEqual(rgbOf(rgba));
   });
 
   test("keeps the alpha channel of an image that is not opaque", () => {

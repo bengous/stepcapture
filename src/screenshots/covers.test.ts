@@ -146,6 +146,38 @@ describe("coversOf", () => {
     expect(coversOf([{ top, others: [matching, lost] }], false)?.rects).toEqual([frameBox]);
   });
 
+  test("a frame drawn at no size, which shows nothing, does not have every frame box covered", () => {
+    const top: FieldsReport = { viewport, fields: [], frames: [{ box: frameBox, clip: frameBox }] };
+    const matching: FieldsReport = {
+      viewport: { width: 400, height: 100 },
+      fields: [],
+      frames: [],
+    };
+    for (const size of [
+      { width: 0, height: 90 },
+      { width: 300, height: 0 },
+    ]) {
+      const hidden: FieldsReport = { viewport: size, fields: [field(0, 0, true)], frames: [] };
+      expect(coversOf([{ top, others: [matching, hidden] }], false)?.rects).toEqual([]);
+    }
+  });
+
+  test("follows a frame that would hold itself eight frames deep, the top's included, then covers it whole", () => {
+    const top: FieldsReport = { viewport, fields: [], frames: [{ box: frameBox, clip: frameBox }] };
+    const inner = { left: 0, top: 0, width: 400, height: 100 };
+    const looped: FieldsReport = {
+      viewport: { width: 400, height: 100 },
+      fields: [field(10, 40)],
+      frames: [{ box: inner, clip: inner }],
+    };
+    const rects = coversOf([{ top, others: [looped] }], true)?.rects ?? [];
+    const placed = { left: 210, top: 340, width: 100, height: 20 };
+    expect(rects.filter((rect) => rect.width === placed.width)).toEqual(
+      Array.from({ length: 7 }, () => placed),
+    );
+    expect(rects.filter((rect) => rect.width !== placed.width)).toEqual([frameBox]);
+  });
+
   test("adds the top frame's fields sent with a step", () => {
     const top: FieldsReport = { viewport, fields: [], frames: [] };
     const sent: FieldsReport = { viewport, fields: [field(5, 5)], frames: [] };

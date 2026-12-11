@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, jest, test } from "bun:test";
 
-import type { FieldsReport, PageMessage } from "../messages.ts";
+import type { FieldsReport, Located, PageMessage, RequestOf } from "../messages.ts";
 import type { Capture } from "./shots.ts";
 
 // The capture taken again once a view transition ends, shared by every step whose capture saw it (`pastTransition`
@@ -22,23 +22,41 @@ interface Page {
   readonly taken: number[];
   /** The tab's address. */
   url: string;
+  /** Where the step's element is, as its recorder answers. */
+  located?: Located;
+  /** The fields the page shows before the first capture is taken, and from then on, when not none. */
+  shows?: { readonly before: FieldsReport["fields"]; readonly after: FieldsReport["fields"] };
+  /** Each frame asked where a step's element is, with the element's mark. */
+  readonly asked?: Array<{ readonly frameId: number | undefined; readonly mark: string }>;
 }
 
 const NEXT_URL = "https://example.test/next";
 let page: Page = { transition: false, taken: [], url: NEXT_URL };
 
+// What the service worker stored, by key.
+const saved: Record<string, unknown> = {};
+
 // What the service worker reaches of the browser here: a page whose new document holds no field (it is past the
 // change) and answers whether it is in a transition, a tab at the address the test gives it.
 const fakeChrome = {
   tabs: {
-    sendMessage: (_tabId: number, message: PageMessage): Promise<unknown> => {
+    sendMessage: (
+      _tabId: number,
+      message: PageMessage,
+      options?: { frameId?: number },
+    ): Promise<unknown> => {
+      if (message.type === "whereIs") {
+        page.asked?.push({ frameId: options?.frameId, mark: message.mark });
+        return Promise.resolve(page.located);
+      }
       if (message.type === "transition") {
         // No frame answers when none is in one.
         return Promise.resolve(page.transition ? true : undefined);
       }
+      const shown = page.taken.length === 0 ? page.shows?.before : page.shows?.after;
       const report: FieldsReport = {
         viewport,
-        fields: [],
+        fields: shown ?? [],
         frames: [],
         transition: page.transition,
       };
@@ -50,7 +68,16 @@ const fakeChrome = {
     },
     get: () => Promise.resolve({ ...tab, url: page.url }),
   },
-  storage: { local: {}, onChanged: { addListener: () => {} } },
+  storage: {
+    local: {
+      get: (): Promise<Record<string, unknown>> => Promise.resolve({}),
+      set: (items: Record<string, unknown>): Promise<void> => {
+        Object.assign(saved, items);
+        return Promise.resolve();
+      },
+    },
+    onChanged: { addListener: () => {} },
+  },
 };
 
 let instances = 0;
@@ -83,7 +110,7 @@ async function coverRects(
 }
 
 beforeEach(() => {
-  page = { transition: false, taken: [], url: NEXT_URL };
+  page = { transition: false, taken: [], url: NEXT_URL, asked: [] };
   Object.assign(globalThis, { chrome: fakeChrome });
   jest.useFakeTimers();
 });
@@ -179,5 +206,84 @@ describe("the capture taken again after a view transition", () => {
     await advance(2000);
     expect(page.taken).toHaveLength(2);
     await expect(fill).rejects.toThrow("moved on");
+  });
+});
+
+/** A typed field's step, with the top frame's fields it sends. */
+const typed = (extra: Partial<RequestOf<"step">> = {}): RequestOf<"step"> =>
+  ({ type: "step", step: { kind: "fill" }, fields: sentFields, ...extra }) as RequestOf<"step">;
+/** A sender: the recorded tab's frame `frameId`. */
+const from = (frameId: number): chrome.runtime.MessageSender => ({
+  tab: tab as chrome.tabs.Tab,
+  frameId,
+});
+
+describe("the capture of a step as it reaches the service worker", () => {
+  test("covers the fields a typed field's step sent from the top frame, not those a frame sent", async () => {
+    const shots = await freshShots();
+    const fromTop = shots.captureOfStep(typed(), from(0));
+    await advance(100);
+    const fromFrame = shots.captureOfStep(typed(), from(3));
+    await advance(1000);
+    expect(fromTop).not.toBeNull();
+    expect(await coverRects(shots, fromTop as Promise<Capture>)).toEqual([
+      { left: 10, top: 40, width: 200, height: 24 },
+    ]);
+    expect(await coverRects(shots, fromFrame as Promise<Capture>)).toEqual([]);
+  });
+
+  test("covers the fields the page showed as the capture started and those it shows once taken", async () => {
+    const shots = await freshShots();
+    // The page changes while the capture is taken: the image may show either.
+    page.shows = {
+      before: [{ left: 0, top: 100, width: 50, height: 10, secret: false }],
+      after: [{ left: 0, top: 300, width: 50, height: 10, secret: false }],
+    };
+    const click = shots.captureOfStep(
+      { type: "step", step: { kind: "click" } } as RequestOf<"step">,
+      from(0),
+    );
+    await advance(2000);
+    const rects = await coverRects(shots, click as Promise<Capture>);
+    expect(rects).toContainEqual({ left: 0, top: 100, width: 50, height: 10 });
+    expect(rects).toContainEqual({ left: 0, top: 300, width: 50, height: 10 });
+  });
+
+  test("stores a PNG with nothing to cover as it was taken, never encoded again", async () => {
+    const shots = await freshShots();
+    const capture = shots.captureOfStep(typed(), from(0));
+    await advance(100);
+    const shot = await shots.stored(capture as Promise<Capture>, false);
+    expect(shot.shotError).toBeNull();
+    expect(shot.shot === null ? null : saved[shot.shot]).toBe("capture 1");
+  });
+
+  test("takes no capture of a step that comes from no tab", async () => {
+    const shots = await freshShots();
+    expect(shots.captureOfStep(typed(), { frameId: 0 })).toBeNull();
+  });
+
+  test("asks the frame the step came from where its element is, and frames it there", async () => {
+    const shots = await freshShots();
+    page.located = {
+      seen: "visible",
+      box: { left: 5, top: 6, width: 70, height: 20 },
+      point: { x: 9, y: 9 },
+      viewport,
+      placed: true,
+    };
+    const marked = shots.captureOfStep(typed({ mark: "m1" }), from(2));
+    await advance(1000);
+    expect(page.asked).toEqual([{ frameId: 2, mark: "m1" }]);
+    expect(await (await (marked as Promise<Capture>)).highlight).toEqual({
+      seen: "visible",
+      box: { left: 5, top: 6, width: 70, height: 20 },
+      point: { x: 9, y: 9 },
+      viewport,
+    });
+    const unmarked = shots.captureOfStep(typed(), from(0));
+    await advance(1000);
+    expect(await (await (unmarked as Promise<Capture>)).highlight).toBeNull();
+    expect(page.asked).toHaveLength(1);
   });
 });

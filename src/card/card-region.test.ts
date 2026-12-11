@@ -34,6 +34,25 @@ describe("contextRegion", () => {
       contextRegion({ left: 10, top: 900, width: 80, height: 30, viewportWidth: 1280 }, 800),
     ).toThrow("outside the visible page");
   });
+
+  test("refuses an element that only touches an edge of the visible page, takes one a pixel inside", () => {
+    const touching = [
+      { left: -80, top: 300 },
+      { left: 600, top: -30 },
+      { left: 1280, top: 300 },
+      { left: 600, top: 800 },
+    ];
+    for (const { left, top } of touching) {
+      const box = { left, top, width: 80, height: 30, viewportWidth: 1280 };
+      expect(() => contextRegion(box, 800)).toThrow("outside the visible page");
+      const inside = {
+        ...box,
+        left: left + Math.sign(600 - left),
+        top: top + Math.sign(300 - top),
+      };
+      expect(() => contextRegion(inside, 800)).not.toThrow();
+    }
+  });
 });
 
 describe("topFrameTab", () => {
