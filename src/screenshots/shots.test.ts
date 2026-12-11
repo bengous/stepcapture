@@ -123,9 +123,19 @@ async function coverRects(
   return (await shots.coversFor(await capture, true))?.rects ?? [];
 }
 
+// Each redraw of a capture `stored` starts, as it decodes the capture: Bun has no canvas, so the redraw is counted
+// there and goes no further.
+const REDRAW_REFUSED = "no canvas here";
+let redraws = 0;
+const countRedraw = (): Promise<never> => {
+  redraws += 1;
+  return Promise.reject(new Error(REDRAW_REFUSED));
+};
+
 beforeEach(() => {
   page = { transition: false, taken: [], url: NEXT_URL, asked: [] };
-  Object.assign(globalThis, { chrome: fakeChrome });
+  redraws = 0;
+  Object.assign(globalThis, { chrome: fakeChrome, createImageBitmap: countRedraw });
   jest.useFakeTimers();
 });
 
@@ -300,15 +310,6 @@ describe("the capture of a step as it reaches the service worker", () => {
     expect(rects).toContainEqual({ left: 0, top: 300, width: 50, height: 10 });
   });
 
-  test("stores a PNG with nothing to cover as it was taken, never encoded again", async () => {
-    const shots = await freshShots();
-    const capture = shots.captureOfStep(typed(), from(0));
-    await advance(100);
-    const shot = await shots.stored(capture as Promise<Capture>, false);
-    expect(shot.shotError).toBeNull();
-    expect(shot.shot === null ? null : saved[shot.shot]).toBe("capture 1");
-  });
-
   test("takes no capture of a step that comes from no tab", async () => {
     const shots = await freshShots();
     expect(shots.captureOfStep(typed(), { frameId: 0 })).toBeNull();
@@ -336,5 +337,43 @@ describe("the capture of a step as it reaches the service worker", () => {
     await advance(1000);
     expect(await (await (unmarked as Promise<Capture>)).highlight).toBeNull();
     expect(page.asked).toHaveLength(1);
+  });
+});
+
+// A PNG the canvas encodes again shows the same pixels as the capture, and weighs a third to four fifths more: each
+// step it is not needed for would make the stored recording and its export heavier, and the step slower to store.
+describe("the image a step stores", () => {
+  test("is the PNG as taken when covers were sought and none is drawn, the mask off", async () => {
+    const shots = await freshShots();
+    // The typed field is not a password: without the mask, nothing of it is covered.
+    const capture = shots.captureOfStep(typed(), from(0));
+    await advance(100);
+    const shot = await shots.stored(capture as Promise<Capture>, false);
+    expect(shot.shotError).toBeNull();
+    expect(shot.shot === null ? null : saved[shot.shot]).toBe("capture 1");
+    expect(redraws).toBe(0);
+  });
+
+  test("is the PNG as taken when the page shows no value to cover, the mask on", async () => {
+    const shots = await freshShots();
+    const click = shots.captureOfStep(
+      { type: "step", step: { kind: "click" } } as RequestOf<"step">,
+      from(0),
+    );
+    await advance(1000);
+    expect(await coverRects(shots, click as Promise<Capture>)).toEqual([]);
+    const shot = await shots.stored(click as Promise<Capture>, true);
+    expect(shot.shotError).toBeNull();
+    expect(shot.shot === null ? null : saved[shot.shot]).toBe("capture 1");
+    expect(redraws).toBe(0);
+  });
+
+  test("is the PNG redrawn, once, when a value is to be covered", async () => {
+    const shots = await freshShots();
+    const capture = shots.captureOfStep(typed(), from(0));
+    await advance(100);
+    const shot = await shots.stored(capture as Promise<Capture>, true);
+    expect(redraws).toBe(1);
+    expect(shot.shotError).toBe(REDRAW_REFUSED);
   });
 });
