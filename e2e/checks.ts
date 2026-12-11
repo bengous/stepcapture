@@ -9,17 +9,24 @@ import { SessionSchema } from "../src/export/session.ts";
 import type { Session } from "../src/export/session.ts";
 import type { PopupDriver } from "./kit.ts";
 
+/** The last line `finish` prints: how many checks passed and failed, as the file counted them. */
+export const endedLine = (ok: number, failed: number): string =>
+  `ended: ${String(ok)} ok, ${String(failed)} FAIL`;
+
 /**
- * The checks of a file: `check` prints `ok` or `FAIL` and, on a failure, its detail; `finish` says how many failed and
- * ends the process, with exit code 1 if any did. `scripts/e2e.ts` counts those lines.
+ * The checks of a file: `check` prints `ok` or `FAIL` and, on a failure, its detail; `finish` prints `endedLine` and
+ * ends the process, with exit code 1 if any failed. `scripts/e2e.ts` counts those lines and reads that one (`verdict`
+ * there): a file that ends before `finish`, or whose count differs from its lines, fails.
  */
 export function checks(): {
   check: (name: string, passed: boolean, detail?: string) => void;
   finish: () => never;
 } {
   const failures: string[] = [];
+  let passes = 0;
   return {
     check: (name, passed, detail = "") => {
+      passes += passed ? 1 : 0;
       console.log(
         `${passed ? "ok  " : "FAIL"} ${name}${passed || detail === "" ? "" : `\n${detail}`}`,
       );
@@ -28,9 +35,7 @@ export function checks(): {
       }
     },
     finish: () => {
-      if (failures.length > 0) {
-        console.error(`\n${String(failures.length)} check(s) failed.`);
-      }
+      console.log(`\n${endedLine(passes, failures.length)}`);
       process.exit(failures.length > 0 ? 1 : 0);
     },
   };
