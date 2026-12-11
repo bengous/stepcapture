@@ -1023,6 +1023,10 @@ export function popupDriver(worker: Worker, port: number): PopupDriver {
 export interface ExportZip {
   readonly path: string;
   readonly entries: ReadonlyMap<string, Uint8Array>;
+  /**
+   * `steps.html` without its script, which holds the report's templates as text: what the page shows, and its data.
+   * The script is in `entries`, and `e2e/report-editor.e2e.ts` checks what it does.
+   */
   readonly html: string;
   readonly markdown: string;
   readonly json: string;
@@ -1034,7 +1038,7 @@ export async function readExport(path: string): Promise<ExportZip> {
   return {
     path,
     entries,
-    html: text("steps.html"),
+    html: text("steps.html").replace(/<script id="stepcapture-editor">.*?<\/script>/su, ""),
     markdown: text("steps.md"),
     json: text("steps.json"),
   };
@@ -1124,6 +1128,8 @@ export interface OpenedReport {
   /** The page's console messages, a refusal of its Content-Security-Policy included. */
   readonly console: readonly string[];
   readonly text: string;
+  /** Whether the page's script ran: it shows the toolbar, hidden in the page as written. */
+  readonly editable: boolean;
 }
 
 /**
@@ -1159,6 +1165,7 @@ export async function openReport(
         images: images.length,
         loaded: images.filter((image) => image.naturalWidth > 0).length,
         text: document.body.innerText,
+        editable: document.querySelector<HTMLElement>(".toolbar")?.hidden === false,
       };
     });
     return {

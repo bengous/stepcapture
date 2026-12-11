@@ -3,7 +3,8 @@ import { describe, expect, test } from "bun:test";
 import type { Session, Step } from "../export/session.ts";
 import { FONT_FILES } from "../theme/palette.ts";
 import { htmlText } from "./html.ts";
-import { reportShot, sessionHtml } from "./render.ts";
+import { sessionHtml } from "./render.ts";
+import { reportShot } from "./shot.ts";
 import { duration, elapsed } from "./step.ts";
 
 const HOSTILE = `</script><img src=x onerror="alert(1)">`;
@@ -104,9 +105,14 @@ const JSON_TEXT = JSON.stringify({ ...SESSION, steps: [] });
 const flat = (markup: string): string =>
   markup
     .replaceAll(/\s+/gu, " ")
-    .replaceAll(/\s*\/>/gu, ">")
+    .replaceAll(/\s*\/?>/gu, ">")
     .replaceAll(/>\s+/gu, ">")
     .replaceAll(/\s+</gu, "<");
+
+/** The page's script, whose text holds the templates' markup: a test of what the page shows leaves it out. */
+const SCRIPT = /<script id="stepcapture-editor">(.*?)<\/script>/su;
+
+const withoutScript = (markup: string): string => markup.replace(SCRIPT, "");
 
 function has(markup: string, expected: string): void {
   expect(markup).toContain(flat(expected));
@@ -116,20 +122,22 @@ function render(linked = false): string {
   const shots = SESSION.steps.map((step, index) =>
     step.shot === null ? null : reportShot(`step-0${String(index + 1)}.png`, linked ? null : PNG),
   );
-  return flat(
-    htmlText(
-      sessionHtml({ session: SESSION, shots, json: JSON_TEXT, version: "1.2.3", timeZone: "UTC" }),
-    ),
+  return htmlText(
+    sessionHtml({ session: SESSION, shots, json: JSON_TEXT, version: "1.2.3", timeZone: "UTC" }),
   );
 }
 
 describe("sessionHtml", () => {
-  const page = render();
+  const whole = render();
+  const page = flat(withoutScript(whole));
 
-  test("forbids every load but its own images and fonts, and loads nothing from elsewhere", () => {
+  test("forbids every load but its own images and fonts, and runs its own script only", () => {
+    const script = SCRIPT.exec(whole)?.[1] ?? "";
+    expect(script).toContain("stepcapture-story");
+    const hash = new Bun.CryptoHasher("sha256").update(script).digest("base64");
     has(
       page,
-      `<meta http-equiv="Content-Security-Policy" content="default-src &#39;none&#39;; img-src data:; font-src data:; style-src &#39;unsafe-inline&#39;; base-uri &#39;none&#39;; form-action &#39;none&#39;">`,
+      `<meta http-equiv="Content-Security-Policy" content="default-src &#39;none&#39;; script-src &#39;sha256-${hash}&#39;; img-src data:; font-src data:; style-src &#39;unsafe-inline&#39;; base-uri &#39;none&#39;; form-action &#39;none&#39;">`,
     );
     const urls = [...page.matchAll(/url\("([^"]*)"\)/gu)].map((match) => match[1] ?? "");
     expect(urls).toHaveLength(FONT_FILES.length);
@@ -160,13 +168,16 @@ describe("sessionHtml", () => {
 
   test("says what was masked, and the date and length of the recording", () => {
     has(page, "Valeurs saisies masquées.");
-    has(page, "Enregistré le mercredi 2 décembre 2026 à 09:15, en 1 min 30 s. 4 étapes.");
+    has(
+      page,
+      'Testé le mercredi 2 décembre 2026 à 09:15, en 1 min 30 s. <span class="counted">4 étapes.</span>',
+    );
     has(page, "est remplacé par ••••");
     has(page, "le libellé d&#39;une case cochée");
   });
 
   test("gives each step its number, its verb, its time since the start, and its screenshot or why none", () => {
-    has(page, '<article class="step" id="step-2" data-kind="fill">');
+    has(page, '<article class="step" id="step-2" data-kind="fill" data-phase="when" data-ref="1">');
     has(page, '<span class="action">Ouvrir la page</span>');
     has(page, '<span class="action">Saisir</span> <span class="what">« Nom »</span>');
     has(page, '<span class="action">Décocher</span>');
@@ -179,14 +190,16 @@ describe("sessionHtml", () => {
 
   test("says in one quiet line that a recording without the mask keeps the values", () => {
     const clear = flat(
-      htmlText(
-        sessionHtml({
-          session: { ...SESSION, maskValues: false },
-          shots: [],
-          json: JSON_TEXT,
-          version: "1.2.3",
-          timeZone: "UTC",
-        }),
+      withoutScript(
+        htmlText(
+          sessionHtml({
+            session: { ...SESSION, maskValues: false },
+            shots: [],
+            json: JSON_TEXT,
+            version: "1.2.3",
+            timeZone: "UTC",
+          }),
+        ),
       ),
     );
     has(clear, '<p class="clear">Valeurs telles que saisies, mots de passe masqués.</p>');
@@ -207,14 +220,33 @@ describe("sessionHtml", () => {
 
   test("names an embedded image's file only when the image is beside the page", () => {
     expect(page).not.toContain("<figcaption>step-01.png</figcaption>");
-    has(render(true), "<figcaption>step-01.png</figcaption>");
+    has(flat(render(true)), "<figcaption>step-01.png</figcaption>");
+  });
+
+  test("titles a check by the result the tester expected, with the element checked under it", () => {
+    has(
+      page,
+      `<h2 class="headline expected read-only"><span class="expected-label">Attendu</span> Un message confirme l&#39;enregistrement</h2>`,
+    );
+    has(page, `<p class="checked-on"><span class="action">Vérifier</span>`);
+    has(
+      page,
+      `<span class="index-action">Vérifier</span><span class="index-what">Un message confirme`,
+    );
+  });
+
+  test("shows the value typed beside the step's action and in the index, as the recording holds it", () => {
+    has(page, `<span class="role">textbox</span> <span class="typed">→ ••••</span></h2>`);
+    has(page, `<span class="index-what">Nom <span class="typed">→ ••••</span></span>`);
+  });
+
+  test("limits each field to what a story keeps, and says what a phase holds only while editing", () => {
+    has(page, `data-field="title" rows="1" maxlength="300"`);
+    has(page, `data-field="comment" rows="2" maxlength="10000"`);
+    has(page, `<span class="phase-hint edit-only">`);
   });
 
   test("writes an expected result, the state found, the context and the candidates", () => {
-    has(
-      page,
-      `<span class="expected-label">Attendu</span> Un message confirme l&#39;enregistrement`,
-    );
     has(page, "visible, activé, texte <q>Enregistré</q>");
     has(page, "Dans le dialogue « Créer »");
     has(page, "Dans le tableau « Dossiers », ligne 5 sur 42, colonne « Statut »");
@@ -226,7 +258,7 @@ describe("sessionHtml", () => {
   });
 
   test("shows the files beside it when the screenshots are not inside it, and lets the page load them", () => {
-    const linked = render(true);
+    const linked = flat(withoutScript(render(true)));
     has(linked, "img-src data: &#39;self&#39;;");
     has(linked, '<img src="step-01.png"');
     has(linked, "Les captures ne sont pas incluses dans ce fichier");
@@ -261,14 +293,16 @@ const framedSession = (highlight: Step["highlight"]): Session => {
 };
 const page = (session: Session, overlay: Step["highlight"]): string =>
   flat(
-    htmlText(
-      sessionHtml({
-        session,
-        shots: [reportShot("step-01.png", PNG, overlay)],
-        json: JSON_TEXT,
-        version: "1.2.3",
-        timeZone: "UTC",
-      }),
+    withoutScript(
+      htmlText(
+        sessionHtml({
+          session,
+          shots: [reportShot("step-01.png", PNG, overlay)],
+          json: JSON_TEXT,
+          version: "1.2.3",
+          timeZone: "UTC",
+        }),
+      ),
     ),
   );
 

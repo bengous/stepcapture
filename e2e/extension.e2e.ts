@@ -471,8 +471,9 @@ try {
   );
   const report = await openReport(context, zip, false);
   check(
-    "steps.html, opened alone from the disk, shows every step and its screenshot, and asks nothing of the network",
+    "steps.html, opened alone from the disk, shows every step and its screenshot, runs its own script only, and asks nothing of the network",
     report.steps === total + 1 &&
+      report.editable &&
       report.images === total + 1 &&
       report.loaded === report.images &&
       report.elsewhere.length === 0 &&

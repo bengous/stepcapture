@@ -1,6 +1,7 @@
 // The words of the report, in the popup's language, in one place: a new kind of step or of context fails to compile
 // until it has its words here.
 import type { ElementStepKind, Step } from "../export/session.ts";
+import type { Phase } from "./story.ts";
 
 type Context = Extract<Step, { readonly target: object }>["target"]["context"][number];
 type Basis = Extract<Step, { readonly target: object }>["target"]["xpaths"][number]["basis"];
@@ -58,8 +59,8 @@ export const WORDS = {
   steps: (count: number): string => (count === 1 ? "1 étape" : `${String(count)} étapes`),
   recorded: (day: string, at: string, lasted: string | null): string =>
     lasted === null
-      ? `Enregistré le ${day} à ${at}, enregistrement en cours.`
-      : `Enregistré le ${day} à ${at}, en ${lasted}.`,
+      ? `Testé le ${day} à ${at}, test en cours.`
+      : `Testé le ${day} à ${at}, en ${lasted}.`,
   masked: "Valeurs saisies masquées",
   maskedLong:
     "Ce que le testeur a tapé ou choisi dans une liste est remplacé par •••• dans ce rapport et couvert d'un cadre gris sur les captures, là où la page le répète aussi. Restent visibles, comme dans steps.md : le libellé d'une case cochée ou d'un bouton radio, ce que la page affichait avant la saisie (une valeur par défaut), et les autres cas que la documentation de Stepcapture liste sous « What stays visible ».",
@@ -116,4 +117,100 @@ export const WORDS = {
   openedFrom: "ouverte depuis",
   footer: (version: string): string => `Rapport exporté par Stepcapture ${version}.`,
   data: "Les données de ce rapport sont celles de steps.json, incluses dans la page.",
+} as const;
+
+/** Each phase as the report writes it, and what it holds. */
+export function phaseWords(phase: Phase): { readonly word: string; readonly hint: string } {
+  switch (phase) {
+    case "given":
+      return {
+        word: "Étant donné",
+        hint: "le point de départ : la page ouverte, la connexion, les données prêtes",
+      };
+    case "when":
+      return { word: "Quand", hint: "ce que fait le testeur" };
+    default:
+      return { word: "Alors", hint: "ce qu'on doit constater" };
+  }
+}
+
+/** The words of the editing: the toolbar, the controls of a step and of a part, what the page says it did. */
+export const EDIT = {
+  toolbar: "Rapport",
+  mode: "Mode",
+  read: "Lire",
+  edit: "Modifier",
+  undo: "Annuler",
+  redo: "Rétablir",
+  splitByPage: "Découper par page",
+  split: "Découper",
+  export: "Exporter",
+  exportMarkdown: "Markdown",
+  exportMarkdownHint: "steps.md dans l'ordre et avec les titres de ce rapport",
+  exportJson: "JSON",
+  exportJsonHint: "steps.json avec les phases, les titres et les commentaires",
+  exportPdf: "PDF",
+  exportPdfHint: "la page telle qu'on la lit, par l'impression du navigateur",
+  save: "Enregistrer",
+  saveAs: "Enregistrer sous…",
+  unsaved: "Modifications non enregistrées",
+  savedAt: (when: string): string => `Fichier enregistré à ${when}`,
+  saved: (name: string): string =>
+    `Enregistré dans ${name}. Les prochains « Enregistrer » écrivent ce même fichier.`,
+  downloaded: (name: string): string =>
+    `${name} est dans les téléchargements. Ouvrez-le pour continuer à le modifier.`,
+  linkedSave:
+    "Les captures ne sont pas dans ce fichier : gardez le fichier enregistré dans le dossier des fichiers step-NN.",
+  notSaved: (why: string): string => `Pas enregistré : ${why}`,
+  exported: (name: string): string => `${name} est dans les téléchargements.`,
+  scenarioName: "Nom du scénario",
+  summary: "Ce que ce scénario vérifie, en une ou deux phrases…",
+  phase: "Phase",
+  guessed: "devinée",
+  guessedHint: "deviné, à corriger si besoin",
+  handle: "Glisser pour déplacer l'étape, ou Alt+↑ et Alt+↓",
+  up: "Monter",
+  down: "Descendre",
+  remove: "Retirer",
+  removeStep: "Retirer l'étape",
+  removeSection: "Retirer ce titre",
+  renameHint: "Écrivez pour renommer l'étape ; vide, elle garde son titre d'origine.",
+  stepTitle: "Titre de l'étape",
+  wasTitle: (original: string): string => `à l'origine : ${original}`,
+  comment: "Commentaire",
+  commentHint: "Un commentaire sur cette étape : ce qu'on cherche, un doute, un ticket…",
+  addSection: "＋ titre ici",
+  newSection: "Nouvelle partie",
+  sectionTitle: "Titre de la partie",
+  removed: (count: number): string => `Retirées (${String(count)})`,
+  arrivedAt: "arrive sur",
+  showShot: "voir la capture",
+  stepRemoved: "Étape retirée : elle reste dans la liste des étapes, sous « Retirées ».",
+  sectionRemoved: "Titre retiré.",
+  splitHint: "Met un titre de partie par page visitée, à la place des titres qu'il y a",
+  splitDone: (replaced: number): string =>
+    replaced === 0
+      ? "Un titre par page visitée : renommez-les, ou retirez-en."
+      : `Un titre par page visitée, à la place de ${replaced === 1 ? "votre titre" : `vos ${String(replaced)} titres`} : « Annuler » (Ctrl+Z) ${replaced === 1 ? "le" : "les"} rend.`,
+  undone: (what: string): string => `Annulé : ${what}`,
+  redone: (what: string): string => `Rétabli : ${what}`,
+  page: (path: string): string => `Page ${path}`,
+  /** The steps shown, and those the person set aside. */
+  counted: (shown: number, removed: number): string =>
+    `${WORDS.steps(shown)}${removed === 0 ? "" : `, ${String(removed)} retirée${removed > 1 ? "s" : ""}`}.`,
+} as const;
+
+/** What each change is called in "Annuler" and "Rétablir". */
+export const CHANGES = {
+  title: "renommer le scénario",
+  summary: "le résumé",
+  stepTitle: "renommer une étape",
+  comment: "un commentaire",
+  phase: "une phase",
+  move: "déplacer",
+  remove: "retirer",
+  restore: "remettre une étape",
+  section: "ajouter un titre",
+  sectionTitle: "renommer un titre",
+  split: "découper par page",
 } as const;
