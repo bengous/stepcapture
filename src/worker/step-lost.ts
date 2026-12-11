@@ -1,7 +1,8 @@
 // A step the service worker could not keep, said on the toolbar icon of the tab it came from: the page that sent it
 // has no one to tell. The warning belongs to the recording, whose export misses that step: it stays through the
-// shortcuts, whose own warnings it comes back after, until a new recording starts or the recording is cleared.
-// `chrome.storage.local` keeps it under `stepLost`, since the service worker does not outlive a long recording.
+// shortcuts, whose own warnings it comes back after, and through the tab's navigations, which reset its icon, until a
+// new recording starts or the recording is cleared. `chrome.storage.local` keeps it under `stepLost`, since the
+// service worker does not outlive a long recording.
 import { warnOnIcon } from "../card/element-card.ts";
 import { z } from "../zod.ts";
 
@@ -22,8 +23,14 @@ export async function saidIfLost(tabId: number, adding: Promise<void>): Promise<
   } catch (error) {
     const reason = error instanceof Error ? error.message : String(error);
     const why = `une étape n'a pas pu être enregistrée (${reason}).`;
-    await chrome.storage.local.set({ stepLost: { tabId, why } });
+    // The icon first: the storage that refused the step may refuse this too.
     await warnOnIcon(tabId, why);
+    await chrome.storage.local.set({ stepLost: { tabId, why } }).catch((kept: unknown) => {
+      console.warn(
+        "stepcapture: the lost step's warning lasts only until the tab navigates:",
+        kept,
+      );
+    });
     throw error;
   }
 }
@@ -45,3 +52,19 @@ export async function forgetStepLost(): Promise<void> {
     });
   }
 }
+
+// A navigation of the tab resets its icon: the warning of its recording is set again once the page has loaded.
+chrome.tabs.onUpdated.addListener((tabId, change) => {
+  if (change.status !== "complete") {
+    return;
+  }
+  void standingWarning(tabId)
+    .then(async (why) => {
+      if (why !== null) {
+        await warnOnIcon(tabId, why);
+      }
+    })
+    .catch((error: unknown) => {
+      console.warn("stepcapture: the lost step's warning could not be set again:", error);
+    });
+});

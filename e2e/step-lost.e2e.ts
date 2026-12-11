@@ -1,8 +1,9 @@
 // A step the service worker cannot keep is said on the toolbar icon of the recorded tab: the page that sent it has no
 // one to tell, and the step would otherwise be lost without a sign. The worker's storage refuses to write the
 // recording while a box is ticked; the icon then shows "!" and says why, and the recording goes on once storage writes
-// again. The warning belongs to that recording: it stays through a shortcut's clearing and once stopped, and goes
-// when the recording is cleared or replaced.
+// again. The warning belongs to that recording: it stays through a navigation of the tab, a shortcut's clearing and
+// once stopped, and goes when the recording is cleared or replaced. A storage that refuses every write, the warning's
+// own included, still gets it on the icon.
 // Usage: bun run test:e2e step-lost
 import { SessionSchema } from "../src/export/session.ts";
 import { launch, popupDriver, startApp } from "./kit.ts";
@@ -100,6 +101,16 @@ try {
     `${String(after)} steps`,
   );
 
+  // A navigation resets the tab's icon: the warning of its recording comes back once the page has loaded.
+  await app.goto(`${origin}/form?again`);
+  await until(stepCount, (count) => count > after);
+  const navigated = await until(icon, ({ badge }) => badge === "!");
+  check(
+    "the warning comes back after the recorded tab navigates",
+    navigated.badge === "!" && navigated.title.includes(REFUSED),
+    JSON.stringify(navigated),
+  );
+
   // The popup's "Capturer un élément" clears the icon's warning as a shortcut does, then puts back the lost step's.
   await popup.open();
   await popup.click("#copy");
@@ -149,6 +160,19 @@ try {
     "a new recording in the tab starts without the warning of the one it replaces",
     fresh.badge === "",
     JSON.stringify(fresh),
+  );
+
+  // A full disk refuses every write, the warning's own included: the icon says it all the same.
+  await until(stepCount, (count) => count >= 1);
+  await worker.evaluate((reason) => {
+    chrome.storage.local.set = () => Promise.reject(new Error(reason));
+  }, REFUSED);
+  await app.getByLabel("Actif").click();
+  const full = await until(icon, ({ badge }) => badge !== "");
+  check(
+    'a step lost while storage refuses every write still shows "!" on the icon',
+    full.badge === "!" && full.title.includes(REFUSED),
+    JSON.stringify(full),
   );
 } finally {
   await context.close();
