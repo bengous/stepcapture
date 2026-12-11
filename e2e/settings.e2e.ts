@@ -186,6 +186,15 @@ try {
     "with no settings saved, the mask checkbox starts unticked",
     (await popup.run("document.querySelector('#mask').checked")) === false,
   );
+  const hintShown = "getComputedStyle(document.querySelector('#mask-limit')).display !== 'none'";
+  const hiddenUnticked = (await popup.run(hintShown)) === false;
+  const shownTicked = (await popup.run(`document.querySelector('#mask').click(), ${hintShown}`)) === true;
+  await popupShot("popup-0-mask-ticked");
+  const hiddenAgain = (await popup.run(`document.querySelector('#mask').click(), ${hintShown}`)) === false;
+  check(
+    "the hint on what the mask leaves visible shows only while the mask checkbox is ticked",
+    hiddenUnticked && shownTicked && hiddenAgain,
+  );
   await popupShot("popup-1-before-start");
   const noTranslate = `document.documentElement.lang === "fr" && document.documentElement.translate === false && document.querySelector('meta[name="google"]')?.content === "notranslate"`;
   const popupRefusesTranslation = (await popup.run(noTranslate)) === true;
