@@ -1,11 +1,13 @@
 // Reads an export zip for the developer tools and the checks: its entries by name, each checked against its CRC-32.
-// It reads what the extension writes, stored entries; a zip made again from the extracted files is refused, with why.
+// It reads what the extension writes, stored and deflated entries; another compression is refused, with why.
+import { inflateRawSync } from "node:zlib";
 
 const END_OF_CENTRAL = 0x06_05_4b_50;
 const CENTRAL_HEADER = 0x02_01_4b_50;
 const LOCAL_HEADER = 0x04_03_4b_50;
 const END_SIZE = 22;
 const STORED = 0;
+const DEFLATED = 8;
 
 function endRecord(view: DataView): number {
   for (let at = view.byteLength - END_SIZE; at >= 0; at -= 1) {
@@ -30,7 +32,8 @@ export function readZip(bytes: Uint8Array): Map<string, Uint8Array> {
     }
     const method = view.getUint16(at + 10, true);
     const crc = view.getUint32(at + 16, true);
-    const size = view.getUint32(at + 20, true);
+    const packedSize = view.getUint32(at + 20, true);
+    const size = view.getUint32(at + 24, true);
     const nameLength = view.getUint16(at + 28, true);
     const skipped = view.getUint16(at + 30, true) + view.getUint16(at + 32, true);
     const local = view.getUint32(at + 42, true);
@@ -40,12 +43,22 @@ export function readZip(bytes: Uint8Array): Map<string, Uint8Array> {
       throw new Error(`Not a zip: the entry ${name} has no local header.`);
     }
     const start = local + 30 + view.getUint16(local + 26, true) + view.getUint16(local + 28, true);
-    if (method !== STORED) {
+    const packed = bytes.subarray(start, start + packedSize);
+    let data: Uint8Array;
+    if (method === STORED) {
+      data = packed;
+    } else if (method === DEFLATED) {
+      data = inflateRawSync(packed);
+    } else {
       throw new Error(
-        `The entry ${name} is compressed (method ${String(method)}): this is not a zip Stepcapture wrote. Give its steps.json instead.`,
+        `The entry ${name} is compressed with method ${String(method)}, which Stepcapture never writes. Give its steps.json instead.`,
       );
     }
-    const data = bytes.subarray(start, start + size);
+    if (data.length !== size) {
+      throw new Error(
+        `The entry ${name} does not hold the size its record says: the zip is damaged.`,
+      );
+    }
     if (Bun.hash.crc32(data) !== crc) {
       throw new Error(`The entry ${name} does not match its CRC-32: the zip is damaged.`);
     }

@@ -3,24 +3,9 @@
 // screenshot is, is written without its alpha channel, and each row takes its filter by libpng's rule (the smallest
 // sum of the filtered bytes' distances to zero), which is not always the smallest file: on flat screens no filter at
 // all can do as well. Keep it this small: it is there to bring a redrawn screenshot back to its capture's weight.
+import { crc32, deflated } from "../export/zip.ts";
 
 const SIGNATURE = [0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a];
-
-const CRC_TABLE = Uint32Array.from({ length: 256 }, (_, index) => {
-  let value = index;
-  for (let bit = 0; bit < 8; bit += 1) {
-    value = (value & 1) === 1 ? 0xed_b8_83_20 ^ (value >>> 1) : value >>> 1;
-  }
-  return value >>> 0;
-});
-
-function crc32(bytes: Uint8Array): number {
-  let crc = 0xff_ff_ff_ff;
-  for (const byte of bytes) {
-    crc = (CRC_TABLE[(crc ^ byte) & 0xff] ?? 0) ^ (crc >>> 8);
-  }
-  return (crc ^ 0xff_ff_ff_ff) >>> 0;
-}
 
 function chunk(type: string, data: Uint8Array): Uint8Array {
   const out = new Uint8Array(12 + data.length);
@@ -102,19 +87,23 @@ function writeFiltered(
   }
 }
 
+/** Whether every pixel is opaque, as a screenshot's are: the image is then written without its alpha channel. */
+function isOpaque(rgba: Uint8ClampedArray): boolean {
+  for (let index = 3; index < rgba.length; index += 4) {
+    if (rgba[index] !== 255) {
+      return false;
+    }
+  }
+  return true;
+}
+
 /** The image's rows as PNG writes them before compression: each its filter's byte, then its filtered bytes. */
 export function filtered(
   rgba: Uint8ClampedArray,
   width: number,
   height: number,
 ): { readonly data: Uint8Array<ArrayBuffer>; readonly channels: 3 | 4 } {
-  let opaque = true;
-  for (let index = 3; index < rgba.length; index += 4) {
-    if (rgba[index] !== 255) {
-      opaque = false;
-      break;
-    }
-  }
+  const opaque = isOpaque(rgba);
   const channels = opaque ? 3 : 4;
   const stride = width * channels;
   const data = new Uint8Array(height * (stride + 1));
@@ -147,11 +136,7 @@ export async function pngOf(
   height: number,
 ): Promise<Uint8Array<ArrayBuffer>> {
   const { data, channels } = filtered(rgba, width, height);
-  const compressed = new Uint8Array(
-    await new Response(
-      new Blob([data]).stream().pipeThrough(new CompressionStream("deflate")),
-    ).arrayBuffer(),
-  );
+  const compressed = await deflated(data, "deflate");
   const header = new Uint8Array(13);
   const view = new DataView(header.buffer);
   view.setUint32(0, width);
