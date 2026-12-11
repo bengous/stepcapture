@@ -44,16 +44,16 @@ export const mutations: readonly Mutation[] = [
   },
   {
     name: "a page's own events on the widget act as the tester's",
-    file: "src/widget/widget.ts",
-    from: "if (!event.isTrusted) {",
-    to: "if (false) {",
+    file: "src/recorder/in-page.ts",
+    from: "if (event.isTrusted) {",
+    to: "if (true) {",
     checks: [WIDGET],
   },
   {
     name: "a press the page began is stopped over the widget",
-    file: "src/widget/widget.ts",
-    from: "if (ofPagePress(event, onWidget) || !onWidget) {",
-    to: "if (!onWidget) {",
+    file: "src/recorder/in-page.ts",
+    from: "if (!lets(event, onHost) && onHost) {",
+    to: "if (onHost) {",
     checks: [PAGE],
   },
   {

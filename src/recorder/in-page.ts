@@ -95,6 +95,33 @@ export function made<K extends keyof HTMLElementTagNameMap>(
 export const clicked = (root: ShadowRoot, event: MouseEvent): Element | null =>
   event.detail === 0 ? root.activeElement : root.elementFromPoint(event.clientX, event.clientY);
 
+interface Guarded {
+  readonly host: HTMLElement;
+  readonly handle: (event: Event) => void;
+  readonly lets: (event: Event, onHost: boolean) => boolean;
+}
+
+/** What the extension draws in the page, in the order each asked to be guarded. */
+const guarded: Guarded[] = [];
+
+/** The one listener of each type for every host: the first host, in that order, that the event is on stops it. */
+function guard(event: Event): void {
+  for (const { host, handle, lets } of guarded) {
+    // Typing in a field of the host moves the selection, whose `selectionchange` the browser sends to the document.
+    const onHost =
+      host.isConnected &&
+      (event.composedPath().includes(host) ||
+        (event.type === "selectionchange" && document.activeElement === host));
+    if (!lets(event, onHost) && onHost) {
+      event.stopImmediatePropagation();
+      if (event.isTrusted) {
+        handle(event);
+      }
+      return;
+    }
+  }
+}
+
 /**
  * Stops at the window each event whose path holds `host`, before the recorder's listeners and the page's registered
  * after the content script, and hands the tester's own to `handle`: one a page's script made stops there too and does
@@ -106,24 +133,14 @@ export function guardEvents(
   handle: (event: Event) => void,
   lets: (event: Event, onHost: boolean) => boolean = () => false,
 ): void {
-  const guard = (event: Event): void => {
-    // Typing in a field of the host moves the selection, whose `selectionchange` the browser sends to the document.
-    const onHost =
-      host.isConnected &&
-      (event.composedPath().includes(host) ||
-        (event.type === "selectionchange" && document.activeElement === host));
-    if (lets(event, onHost) || !onHost) {
-      return;
-    }
-    event.stopImmediatePropagation();
-    if (event.isTrusted) {
-      handle(event);
-    }
-  };
-  if (globalThis.window === globalThis.top) {
+  if (globalThis.window !== globalThis.top) {
+    return;
+  }
+  if (guarded.length === 0) {
     for (const type of pageEventTypes([HTMLElement.prototype])) {
       // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- a type the window may send, any event.
       listen(type as keyof WindowEventMap, guard, true);
     }
   }
+  guarded.push({ host, handle, lets });
 }

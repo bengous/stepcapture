@@ -3,8 +3,8 @@
 // edge with the arrow keys, which settles against the nearest edge or corner and folds into a pill.
 //
 // It is in the page without being part of it (`dom.ts`): none of its gestures reaches the page or the recorder
-// (`handle`, behind `guardEvents`), a press never moves the page's focus, and it is off the screen during each capture (`widgetCapturing`,
-// asked by the service worker in `out-of-shot.ts`) and while the tester points at an element.
+// (`handle`, behind `guardEvents`), a press never moves the page's focus, and it is off the screen during each capture
+// (`widgetCapturing`, asked by the service worker in `out-of-shot.ts`) and while the tester points at an element.
 import { ask } from "../ask.ts";
 import type { WidgetPlace, WidgetView } from "../messages.ts";
 import { clicked, guardEvents } from "../recorder/in-page.ts";
