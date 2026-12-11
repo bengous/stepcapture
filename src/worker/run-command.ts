@@ -4,6 +4,7 @@ import { warnOnIcon } from "../card/element-card.ts";
 import { COPY_COMMAND, PICK_COMMAND } from "../commands.ts";
 import type { Session } from "../export/session.ts";
 import type { PageMessage } from "../messages.ts";
+import { standingWarning } from "./step-lost.ts";
 
 const NO_RECORDING = "aucun enregistrement en cours : démarrez-en un d'abord.";
 const UNREACHABLE =
@@ -34,7 +35,7 @@ async function activeTabId(): Promise<number> {
 
 /** Starts the copy pointing in the tab's top frame; a page without the recorder says so on the icon, and throws. */
 async function pointToCopy(tabId: number): Promise<void> {
-  await warnOnIcon(tabId, null);
+  await warnOnIcon(tabId, await standingWarning(tabId));
   try {
     await tellPage(tabId, { type: "copy" }, 0);
   } catch {
@@ -56,7 +57,7 @@ export async function runShortcut(command: string, work: ShortcutWork): Promise<
       // Said on the toolbar icon already: a shortcut has no popup to tell.
     });
   } else if (command === PICK_COMMAND) {
-    await warnOnIcon(tabId, null);
+    await warnOnIcon(tabId, await standingWarning(tabId));
     const session = await work.recording();
     await (session?.recording === true
       ? work.pick().catch(() => warnOnIcon(session.tabId, UNREACHABLE))
