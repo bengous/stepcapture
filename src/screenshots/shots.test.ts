@@ -18,6 +18,12 @@ const sentFields: FieldsReport = { viewport, fields: [typedField], frames: [] };
 interface Page {
   /** Whether the page says a view transition runs in it. */
   transition: boolean;
+  /** Whether a transition starts as the first capture is taken, and runs until the test ends it. */
+  startsWithCapture?: boolean;
+  /** Whether the transition running as the first capture starts ends as it is taken. */
+  endsWithCapture?: boolean;
+  /** Whether the page leaves unanswered the question of where its fields are, asked as the first capture starts. */
+  silentFirst?: boolean;
   /** Each capture taken, by the fake time it was taken at. */
   readonly taken: number[];
   /** The tab's address. */
@@ -53,6 +59,10 @@ const fakeChrome = {
         // No frame answers when none is in one.
         return Promise.resolve(page.transition ? true : undefined);
       }
+      if (page.silentFirst === true && page.taken.length === 0) {
+        // A page that answers nothing: its reply reads as no report.
+        return Promise.resolve(null);
+      }
       const shown = page.taken.length === 0 ? page.shows?.before : page.shows?.after;
       const report: FieldsReport = {
         viewport,
@@ -64,6 +74,10 @@ const fakeChrome = {
     },
     captureVisibleTab: (): Promise<string> => {
       page.taken.push(Date.now());
+      if (page.taken.length === 1) {
+        page.transition =
+          page.startsWithCapture === true || (page.transition && page.endsWithCapture !== true);
+      }
       return Promise.resolve(`capture ${String(page.taken.length)}`);
     },
     get: () => Promise.resolve({ ...tab, url: page.url }),
@@ -192,6 +206,43 @@ describe("the capture taken again after a view transition", () => {
     await advance(2000);
     expect(page.taken).toHaveLength(4);
     expect((await click).png).toBe("capture 4");
+  });
+
+  test("is not taken for a capture that started before the transition, whose first measure places it", async () => {
+    const shots = await freshShots();
+    // The typed field is left by the click that sends the form: the next document starts its transition, which keeps
+    // the old view on screen, while the field's capture is taken. Taken again, its image would show the next page.
+    page.startsWithCapture = true;
+    const fill = shots.capture(tab, [sentFields]);
+    await advance(1000);
+    page.transition = false;
+    await advance(2000);
+    expect(page.taken).toHaveLength(1);
+    expect((await fill).png).toBe("capture 1");
+    expect(await coverRects(shots, fill)).toEqual([{ left: 10, top: 40, width: 200, height: 24 }]);
+  });
+
+  test("is taken for a capture that started in a transition, though it ended as the capture was taken", async () => {
+    const shots = await freshShots();
+    // The image may show the old view, which the measure taken once it returned, of the document after, does not place.
+    page.transition = true;
+    page.endsWithCapture = true;
+    const fill = shots.capture(tab, [sentFields]);
+    await advance(2000);
+    expect(page.taken).toHaveLength(2);
+    expect((await fill).png).toBe("capture 2");
+  });
+
+  test("is taken for a capture whose first measure the page did not answer", async () => {
+    const shots = await freshShots();
+    page.startsWithCapture = true;
+    page.silentFirst = true;
+    const fill = shots.capture(tab, [sentFields]);
+    await advance(1000);
+    page.transition = false;
+    await advance(2000);
+    expect(page.taken).toHaveLength(2);
+    expect((await fill).png).toBe("capture 2");
   });
 
   test("is not kept when the page went to another address before it was taken", async () => {
