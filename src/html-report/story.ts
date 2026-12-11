@@ -63,6 +63,13 @@ export function storyOf(steps: readonly unknown[]): Story {
   };
 }
 
+/** Whether the person left the step as recorded: no title, comment, phase or marks of theirs. */
+const isBare = (item: StoryStep): boolean =>
+  item.title === undefined &&
+  item.comment === undefined &&
+  item.phase === undefined &&
+  item.marks === undefined;
+
 /** Whether the story shows the recording as it was. */
 export function isUntouched(story: Story, stepCount: number): boolean {
   return (
@@ -71,15 +78,7 @@ export function isUntouched(story: Story, stepCount: number): boolean {
     story.removed.length === 0 &&
     (story.hidden ?? []).length === 0 &&
     story.items.length === stepCount &&
-    story.items.every(
-      (item, at) =>
-        item.type === "step" &&
-        item.ref === at &&
-        item.title === undefined &&
-        item.comment === undefined &&
-        item.phase === undefined &&
-        item.marks === undefined,
-    )
+    story.items.every((item, at) => item.type === "step" && item.ref === at && isBare(item))
   );
 }
 
@@ -234,7 +233,7 @@ export function removeItem(story: Story, index: number): Story {
       story.items.filter((_, at) => at !== index),
     );
   }
-  const kept = Object.keys(item).length > 2 ? [...(story.aside ?? []), item] : (story.aside ?? []);
+  const kept = isBare(item) ? (story.aside ?? []) : [...(story.aside ?? []), item];
   return {
     ...story,
     items: story.items.filter((_, at) => at !== index),

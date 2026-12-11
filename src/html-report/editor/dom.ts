@@ -38,13 +38,19 @@ export function fieldKey(field: Element | null): string | null {
   return `${owner.dataset["ref"] ?? owner.dataset["section"] ?? "heading"}|${what}`;
 }
 
+/** The step a control or a node of the page is in, by its index in `steps.json`; `NaN` for none. */
+export const refOf = (node: Element): number =>
+  Number(node.closest<HTMLElement>("[data-ref]")?.dataset["ref"]);
+
+export const isField = (
+  target: EventTarget | null,
+): target is HTMLInputElement | HTMLTextAreaElement =>
+  target instanceof HTMLInputElement || target instanceof HTMLTextAreaElement;
+
 /** The text field the focus is in, inside `within`; `null` for none. */
 export function typingIn(within: Element): HTMLInputElement | HTMLTextAreaElement | null {
   const focused = document.activeElement;
-  return (focused instanceof HTMLInputElement || focused instanceof HTMLTextAreaElement) &&
-    within.contains(focused)
-    ? focused
-    : null;
+  return isField(focused) && within.contains(focused) ? focused : null;
 }
 
 /** Gives `old` the attributes of `fresh`. */
@@ -64,8 +70,8 @@ export function takeAttributes(old: Element, fresh: Element): void {
 
 /**
  * Makes `old` show what `fresh` shows, `kept` inside it staying where it is: each node on the way to `kept` is kept
- * and given its new copy's attributes and siblings, its copy being the node of its kind at the same place; `fresh` is emptied. `false`, and nothing changed, when the new
- * copy has no node of the same kind on that way.
+ * and given its new copy's attributes and siblings, its copy being the node of its kind at the same place, which
+ * leave `fresh`. `false`, and nothing changed, when the new copy has no node of the same kind on that way.
  */
 export function graft(old: Element, fresh: Element, kept: Element): boolean {
   const through = [...old.children].find((child) => child.contains(kept));

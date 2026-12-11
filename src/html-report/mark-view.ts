@@ -5,7 +5,7 @@ import { html } from "./html.ts";
 import type { Html } from "./html.ts";
 import { EDIT } from "./labels.ts";
 import { markShape } from "./mark-shapes.ts";
-import { LABEL_LIMIT } from "./marks.ts";
+import { LABEL_LIMIT, TOOL_KINDS } from "./marks.ts";
 import type { Mark, Marks, Tool } from "./marks.ts";
 
 /**
@@ -29,7 +29,7 @@ export function marksLayer({
     preserveAspectRatio="none"
     aria-hidden="true"
   >
-    ${(areas?.items ?? []).map((area) => markShape(area, areas ?? size))}
+    ${(areas?.items ?? []).map((area) => markShape(area, size))}
     ${(marks?.items ?? []).map((mark, index) => markShape(mark, size, index))}
   </svg>`;
 }
@@ -92,7 +92,7 @@ export function markTools(
   { marks, areas }: { readonly marks: Marks | undefined; readonly areas: Areas | undefined },
   canHide: boolean,
 ): Html {
-  const kinds = (Object.keys(TOOLS) as Tool[]).filter((kind) => canHide || kind !== "hide");
+  const kinds = TOOL_KINDS.filter((kind) => canHide || kind !== "hide");
   const lines = [
     ...(marks?.items ?? []).map((mark, index) => markLine(mark, index)),
     ...(areas?.items ?? []).map((area) => areaLine(area, areas?.on ?? 1)),
