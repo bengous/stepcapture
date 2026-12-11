@@ -29,7 +29,7 @@ type Tab = Pick<chrome.tabs.Tab, "id" | "windowId" | "active">;
 /** A capture of the tab as a PNG, and where its frames showed values around that moment. */
 export interface Capture {
   readonly png: string;
-  /** Measured as the capture was taken and once it was, since the page may move meanwhile. */
+  /** Measured as the capture was taken and once it was, in that order, since the page may move meanwhile. */
   readonly measured: Promise<readonly Measured[]>;
   /** The top frame's fields as it sent the step, before the page could change. */
   readonly sent: readonly FieldsReport[];
@@ -153,7 +153,20 @@ function pastTransition(tabId: number, take: () => Promise<Capture>): Promise<Re
 }
 
 /**
- * `take`n again as soon as no frame of the tab is in a view transition, when the first capture was taken during one:
+ * Whether a capture shows what its measures place: none saw a view transition, or the top frame said, as the capture
+ * started, that none ran. A transition that starts while the capture is taken (the click that leaves a typed field
+ * sends the form) keeps on screen the old view of the document that first measure read.
+ */
+function placed(moments: readonly Measured[]): boolean {
+  const [asStarted] = moments;
+  return (
+    !inTransition(moments) ||
+    (asStarted !== undefined && asStarted.top !== null && !inTransition([asStarted]))
+  );
+}
+
+/**
+ * `take`n again as soon as no frame of the tab is in a view transition, when the first capture started during one:
  * the screen then shows the document its measures read (`pastTransition`). A page that moved on before the second
  * capture (another transition running, another address) throws: the image would show a page later than the step's.
  */
@@ -165,7 +178,7 @@ async function pastTransitions(
   if (tabId === undefined) {
     return taken;
   }
-  if (!inTransition(await taken.measured.catch(() => []))) {
+  if (placed(await taken.measured.catch(() => []))) {
     return taken;
   }
   // Read as the transition is seen, once the navigation it draws has its address: a later one must not pass for it.
