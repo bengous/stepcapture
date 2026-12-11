@@ -1,30 +1,24 @@
-// Records the README's demo GIF: a tester's run on the local demo application, with native keys and pointer in a
-// shown Chromium on a seat (`e2e/seat.ts`), filmed, then cut to 960 × 600 and captioned with ffmpeg. The run masks
-// typed values, records a form, points at an expected result, shows the popup's step list, exports the zip, shows
-// its `steps.md` beside a masked screenshot, then copies one element's card. The page's prompt for the expected
-// result is typed natively when the seat lets it, else answered through Playwright: the caption says it is typed.
+// Records the README's demo GIF: a tester's run on a third-party shop (saucedemo), with native keys and pointer in a
+// shown Chromium on a seat (`e2e/seat.ts`), filmed, then captioned and cut to a GIF with ffmpeg (`demo-film.ts`). The
+// run follows the recording in the side panel, signs in, adds a backpack to the cart, points at the cart's line to
+// write the expected result in the page's card, exports the zip, then opens its `steps.html`, edits it (a step's title,
+// a part's title, an arrow and a text on a screenshot), opens its PDF export, and ends on the `steps.md` an agent reads.
 // Usage: bun run build && bun scripts/demo.ts [docs/demo.gif] [--seat agentws|x] [--keep FOLDER]
-// Needs ffmpeg with libfreetype and fontconfig, and Xvfb or agentws: a cloud session of this repository has them.
-import { mkdir, mkdtemp, readdir, rm } from "node:fs/promises";
+// Needs ffmpeg with libfreetype and fontconfig, Xvfb or agentws, and www.saucedemo.com: a cloud session of this
+// repository has them. The film shows the browser at `SCALE`, so that the text reads at the README's width.
+import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 
-import type { Dialog, Locator } from "playwright";
+import type { Locator } from "playwright";
 
-import {
-  definedEnv,
-  launch,
-  POINTING_BORDER,
-  popupDriver,
-  readExport,
-  startApp,
-  VALIDATION_FRAME,
-} from "../e2e/kit.ts";
+import { exported, recordingOf } from "../e2e/checks.ts";
+import { definedEnv, launch, POINTING_BORDER, popupDriver, readExport } from "../e2e/kit.ts";
 import { seatFor } from "../e2e/seat.ts";
-import { cardPage, exportPage, film, WINDOW } from "./demo-film.ts";
+import { agentPage, type Box, type Film, film, SCALE, WINDOW } from "./demo-film.ts";
 
-const NOTE = "Un message confirme la création";
-const HTML = "text/html; charset=utf-8";
+const SHOP = "https://www.saucedemo.com/";
+const EXPECTED = "Le sac à dos est dans le panier";
 
 function option(name: string): string | null {
   const index = process.argv.indexOf(name);
@@ -46,82 +40,96 @@ if (seat.name === "agentws") {
 }
 const sleep = (ms: number): Promise<void> => Bun.sleep(ms);
 
-const { server, origin } = startApp();
-/** The export and the card, shown at the end on pages of their own, served beside the demo application. */
-const shown = new Map<string, { type: string; body: Blob | string }>();
+/** The `steps.md` an agent reads, shown at the end on a page of its own. */
+let agentView = "";
 const viewer = Bun.serve({
   port: 0,
-  fetch(request) {
-    const found = shown.get(new URL(request.url).pathname);
-    return found === undefined
-      ? new Response("", { status: 404 })
-      : new Response(found.body, { headers: { "content-type": found.type } });
-  },
+  fetch: () => new Response(agentView, { headers: { "content-type": "text/html; charset=utf-8" } }),
 });
-const viewerOrigin = `http://127.0.0.1:${String(viewer.port)}`;
 
-const { context, worker, port, profile, downloads } = await launch({
+const { context, worker, port, profile } = await launch({
   headless: false,
   viewport: null,
   env: { ...definedEnv(), ...seat.env },
   args: [
     ...seat.args,
     `--window-size=${String(WINDOW.width)},${String(WINDOW.height)}`,
+    `--force-device-scale-factor=${String(SCALE)}`,
     "--lang=fr",
     "--no-first-run",
   ],
 });
-const popup = popupDriver(worker, port);
+const panel = popupDriver(worker, port, "/popup.html?surface=panel");
+const recording = recordingOf(worker);
 const page = context.pages()[0] ?? (await context.newPage());
-
-const filmed = await film(seat, work);
-const { caption } = filmed;
 
 interface Point {
   readonly x: number;
   readonly y: number;
 }
 
-/** Screen position of the page's top-left corner, read by moving the seat's pointer over the page. */
-async function pageOrigin(): Promise<Point> {
-  await page.evaluate(() => {
-    document.addEventListener("mousemove", (event) => {
-      document.documentElement.setAttribute(
-        "data-pointer",
-        `${String(event.clientX)},${String(event.clientY)}`,
-      );
-    });
-  });
-  await seat.move(640, 500);
+/** Where `box`, in CSS pixels of the document at `corner`, is on the screen. */
+const onScreen = (corner: Point, box: Box): Box => ({
+  x: corner.x + box.x * SCALE,
+  y: corner.y + box.y * SCALE,
+  width: box.width * SCALE,
+  height: box.height * SCALE,
+});
+
+/**
+ * Where a document's top-left corner is on the screen, in the seat's pixels: the pointer is moved to `probe`, over
+ * the document, which `evaluate` runs a script in, and the document says where it felt it, in CSS pixels.
+ */
+async function originOf(
+  evaluate: (expression: string) => Promise<unknown>,
+  probe: Point,
+): Promise<Point> {
+  await evaluate(
+    `document.addEventListener("mousemove", (event) => { document.documentElement.dataset.pointer = event.clientX + "," + event.clientY; }), 1`,
+  );
+  await seat.move(probe.x - 20, probe.y - 20);
+  await sleep(100);
+  await seat.move(probe.x, probe.y);
   await sleep(300);
-  const [x = 0, y = 0] = (
-    await page.evaluate(() => document.documentElement.getAttribute("data-pointer") ?? "0,0")
-  )
+  const [x = 0, y = 0] = String(await evaluate('document.documentElement.dataset.pointer ?? "0,0"'))
     .split(",")
     .map(Number);
-  return { x: 640 - x, y: 500 - y };
+  return { x: probe.x - x * SCALE, y: probe.y - y * SCALE };
 }
 
-async function clickOn(corner: Point, locator: Locator, pause = 700): Promise<void> {
-  const box = await locator.boundingBox();
-  if (box === null) {
-    throw new Error(`${String(locator)} is not on screen.`);
-  }
-  const x = corner.x + box.x + box.width / 2;
-  const y = corner.y + box.y + box.height / 2;
-  await seat.move(x - 60, y - 30);
-  await sleep(250);
+/** Moves the pointer to the middle of `box` (CSS pixels of the document at `corner`) as a hand does, and clicks. */
+async function clickAt(corner: Point, box: Box, pause = 600): Promise<void> {
+  const x = corner.x + (box.x + box.width / 2) * SCALE;
+  const y = corner.y + (box.y + box.height / 2) * SCALE;
+  await seat.move(x - 50, y - 25);
+  await sleep(200);
   await seat.move(x, y);
-  await sleep(350);
+  await sleep(250);
   await seat.click(x, y);
   await sleep(pause);
 }
 
+async function boxOf(locator: Locator): Promise<Box> {
+  await locator.scrollIntoViewIfNeeded();
+  const box = await locator.boundingBox();
+  if (box === null) {
+    throw new Error(`${String(locator)} is not on screen.`);
+  }
+  return box;
+}
+
+async function panelBox(selector: string): Promise<Box> {
+  const rect = await panel.run(
+    `JSON.stringify(document.querySelector(${JSON.stringify(selector)}).getBoundingClientRect())`,
+  );
+  return JSON.parse(String(rect)) as Box;
+}
+
 /** Types as a person does, a character at a time. */
-async function typeSlowly(text: string): Promise<void> {
+async function typeSlowly(text: string, pause = 45): Promise<void> {
   for (const character of text) {
     await seat.type(character);
-    await sleep(70);
+    await sleep(pause);
   }
 }
 
@@ -144,136 +152,165 @@ async function pointWith(letter: string): Promise<void> {
   }
 }
 
-async function exportedZip(): Promise<string> {
-  const root = join(downloads, "stepcapture");
-  for (let attempt = 0; attempt < 50; attempt += 1) {
-    const zip = (await readdir(root).catch((): string[] => [])).find((name) =>
-      name.endsWith(".zip"),
-    );
-    if (zip !== undefined) {
-      return join(root, zip);
-    }
-    await sleep(200);
-  }
-  throw new Error("No export reached the downloads folder.");
+/** Drags on the page from one point to another, the seat's pointer shown at both ends. */
+async function dragOn(corner: Point, from: Point, to: Point): Promise<void> {
+  await seat.move(corner.x + from.x * SCALE, corner.y + from.y * SCALE);
+  await sleep(300);
+  await page.mouse.move(from.x, from.y);
+  await page.mouse.down();
+  await page.mouse.move(to.x, to.y, { steps: 12 });
+  await page.mouse.up();
+  await seat.move(corner.x + to.x * SCALE, corner.y + to.y * SCALE);
+  await sleep(700);
 }
 
 let failed = false;
+let filmed: Film | null = null;
 try {
-  await page.goto(`${origin}/form`);
-  await sleep(1200);
-  const corner = await pageOrigin();
-  await seat.move(900, 300);
+  await page.goto(SHOP);
+  await sleep(1000);
+  const shop = await originOf((expression) => page.evaluate(expression), { x: 300, y: 400 });
+  // A click beside the form takes the focus from the address bar, before any recording.
+  await seat.click(shop.x + 20 * SCALE, shop.y + 300 * SCALE);
+  await sleep(300);
+  filmed = await film(seat, work);
+  const { caption, zoom } = filmed;
 
-  caption("Alt+Shift+S opens Stepcapture: name the scenario, mask typed values, start");
-  await sleep(1500);
+  caption("Alt+Shift+S opens Stepcapture in the side panel: name the test, start");
+  await sleep(1200);
   await seat.shortcut("s");
-  await popup.attach();
+  await panel.attach();
   for (let attempt = 0; attempt < 20; attempt += 1) {
-    if ((await popup.run('document.activeElement?.id ?? ""')) === "name") {
+    if ((await panel.run('document.activeElement?.id ?? ""')) === "name") {
       break;
     }
     await sleep(100);
   }
+  await sleep(400);
+  await typeSlowly("Acheter un sac à dos");
   await sleep(500);
-  await typeSlowly("Créer un employé");
-  await sleep(500);
-  await popup.click("#mask");
-  await sleep(1300);
   await seat.press("Return");
-  await popup.waitText("#summary", (text) => text.startsWith("Enregistre ·"));
-  await sleep(1500);
-  await seat.press("Escape");
-  await sleep(800);
-
-  caption("Test by hand: each click, field and page becomes a step with a screenshot");
-  const field = await page.getByLabel("Nom").boundingBox();
-  await clickOn(corner, page.getByLabel("Nom"));
-  await typeSlowly("Dupont");
-  await clickOn(corner, page.getByLabel("Canton"), 400);
-  await seat.press("Down");
-  await sleep(300);
-  await seat.press("Return");
-  await sleep(700);
-  await clickOn(corner, page.getByLabel("Actif"));
-  await clickOn(
-    corner,
-    page.frameLocator(VALIDATION_FRAME).getByRole("button", { name: "Confirmer la validation" }),
-    900,
-  );
-  await clickOn(corner, page.locator('form[action="/done"] button[type=submit]'));
-  await page.waitForURL(`${origin}/done`);
-  await sleep(1500);
-
-  caption("Alt+Shift+E: point at what proves the result, write it in your own words");
-  await sleep(800);
-  await pointWith("e");
-  await sleep(800);
-  const prompted = new Promise<Dialog>((settle) => {
-    page.once("dialog", settle);
-  });
-  await clickOn(corner, page.locator(".toast"), 300);
-  const dialog = await prompted;
-  await sleep(900);
-  await typeSlowly(NOTE);
-  await sleep(700);
-  await seat.press("Return");
-  await sleep(600);
-  // Where the native Return did not reach the prompt, it is answered with the same words.
-  await dialog.accept(NOTE).catch(() => null);
-  await sleep(1500);
-
-  caption("The popup lists the steps; typed and chosen values are masked");
-  await seat.shortcut("s");
-  await popup.attach();
-  await sleep(3500);
-  caption("Terminer, review, then Valider et exporter: one zip in Downloads");
-  await popup.click("#stop");
-  await popup.waitText("#summary", (text) => text.startsWith("Terminé ·"));
-  await sleep(1800);
-  await popup.click("#export");
-  const exported = await popup.waitText("#exported", (text) => text.startsWith("Exporté"));
-  console.log(exported);
-  await sleep(3200);
-  await seat.press("Escape");
-
-  const zip = await readExport(await exportedZip());
-  const fill = [...zip.entries.keys()].find((name) => /^step-02\.(png|jpg)$/u.test(name));
-  if (fill === undefined) {
-    throw new Error("The export holds no screenshot of step 2.");
-  }
-  shown.set("/step.png", {
-    type: "image/png",
-    body: new Blob([new Uint8Array(zip.entries.get(fill) ?? [])]),
-  });
-  shown.set("/export", { type: HTML, body: exportPage(zip.markdown, fill, field) });
-  caption("steps.md: each step's element, XPaths and context; the name typed reads ••••");
-  await page.goto(`${viewerOrigin}/export`);
-  await sleep(5500);
-
-  caption("Alt+Shift+F copies one element's card, text and image, for a conversation");
-  await page.goto(`${origin}/done`);
+  await panel.waitText("#summary", (text) => text.startsWith("En cours"));
   await sleep(1200);
-  await pointWith("f");
+  const inner = await page.evaluate(() => window.innerWidth);
+  const side = await originOf((expression) => panel.run(expression), {
+    x: shop.x + (inner + 60) * SCALE,
+    y: 500,
+  });
+
+  caption("Test by hand: each click, field and page becomes a step, its element framed");
+  await clickAt(shop, await boxOf(page.locator("#user-name")), 300);
+  await typeSlowly("standard_user", 35);
+  await clickAt(shop, await boxOf(page.locator("#password")), 300);
+  await typeSlowly("secret_sauce", 35);
+  await clickAt(shop, await boxOf(page.locator("#login-button")), 1500);
+  await clickAt(shop, await boxOf(page.locator("#add-to-cart-sauce-labs-backpack")), 1300);
+  await clickAt(shop, await boxOf(page.locator(".shopping_cart_link")), 1600);
+  await recording.settled();
+
+  caption("Alt+Shift+E: point at what proves the result, write it in the card");
+  await pointWith("e");
+  await sleep(500);
+  const proof = await boxOf(page.locator(".cart_item .inventory_item_name"));
+  zoom(onScreen(shop, { ...proof, y: proof.y + 60 }), 1.8);
+  await clickAt(shop, proof, 900);
+  const before = await recording.stepCount();
+  await typeSlowly(EXPECTED, 40);
+  await sleep(500);
+  await seat.press("Return");
+  await recording.stepsReach(before + 1);
+  zoom(null);
+  await sleep(2000);
+
+  caption("Terminer, then Valider et exporter: one zip with steps.md, steps.json, steps.html");
+  await clickAt(side, await panelBox("#stop"), 1200);
+  await panel.waitText("#summary", (text) => text.startsWith("Terminé"));
+  const exportBox = await panelBox("#export");
+  await seat.move(side.x + (exportBox.x + 20) * SCALE, side.y + (exportBox.y + 10) * SCALE);
+  await sleep(400);
+  const zip = await readExport(await exported(worker, panel));
+  await panel.waitText("#exported", (text) => text.startsWith("Exporté"), 30);
+  await sleep(2500);
+  await seat.shortcut("s");
   await sleep(600);
-  await clickOn(corner, page.getByRole("button", { name: "Archiver" }).nth(1), 2500);
-  const card = await seat.clipboardText();
-  shown.set("/card", { type: HTML, body: cardPage(card) });
-  await page.goto(`${viewerOrigin}/card`);
-  await sleep(4500);
+
+  const folder = join(work, "export");
+  await mkdir(folder, { recursive: true });
+  await writeFile(join(folder, "steps.html"), zip.entries.get("steps.html") ?? "");
+  await page.goto(`file://${folder}/steps.html`);
+  await sleep(500);
+  const report = await originOf((expression) => page.evaluate(expression), { x: 600, y: 400 });
+  caption("steps.html, the report for people: every step, its screenshot framed");
+  const added = page.locator("article.step", { hasText: "Add to cart" }).first();
+  await page.evaluate(() => {
+    window.scrollTo({ top: 0 });
+  });
+  await sleep(1500);
+  await page.evaluate(
+    (top) => {
+      window.scrollTo({ top, behavior: "smooth" });
+    },
+    (await boxOf(added)).y - 120,
+  );
+  await sleep(2500);
+
+  caption("Modifier: rename a step, title the parts, mark Given / When / Then");
+  await page.evaluate(() => {
+    window.scrollTo({ top: 0 });
+  });
+  await clickAt(report, await boxOf(page.locator("[data-action=edit]")), 900);
+  await clickAt(report, await boxOf(added.locator(".rename")), 300);
+  await typeSlowly("Ajouter le sac au panier", 40);
+  await sleep(600);
+  const insert = added.locator("xpath=preceding::*[@data-action='section'][1]");
+  await clickAt(report, await boxOf(insert), 300);
+  await typeSlowly("Achat", 60);
+  await sleep(900);
+
+  caption("Draw on a screenshot: an arrow, a frame, a text, or hide an area");
+  await clickAt(report, await boxOf(added.locator("[data-tool=arrow]")), 400);
+  // The screenshot shows in a box that scrolls: the zoom follows the box, the marks are placed on the image.
+  const image = await boxOf(added.locator("figure.shot img"));
+  zoom(onScreen(report, await boxOf(added.locator(".picture"))), 1.7);
+  const at = (x: number, y: number): Point => ({
+    x: image.x + x * image.width,
+    y: image.y + y * image.height,
+  });
+  await dragOn(report, at(0.4, 0.68), at(0.635, 0.59));
+  await clickAt(report, await boxOf(added.locator("[data-tool=label]")), 300);
+  const label = at(0.09, 0.65);
+  await clickAt(report, { ...label, width: 0, height: 0 }, 300);
+  await typeSlowly("Le bouton devient Remove", 40);
+  await seat.press("Escape");
+  await sleep(800);
+  zoom(null);
+  await clickAt(report, await boxOf(page.locator("[data-action=read]")), 0);
+  zoom(onScreen(report, await boxOf(added.locator(".picture"))), 1.7);
+  await sleep(1800);
+  zoom(null);
+
+  caption("Enregistrer keeps the edits in a new file; Exporter gives Markdown, JSON or a PDF");
+  await clickAt(report, await boxOf(page.locator("summary", { hasText: "Exporter" })), 900);
+  await clickAt(report, await boxOf(page.locator("[data-export=pdf]")), 3200);
+  await seat.press("Escape");
+  await sleep(800);
+
+  caption("For the agent: steps.md, each element with its XPaths, context and HTML");
+  agentView = agentPage(zip.markdown, "Add to cart");
+  await page.goto(`http://127.0.0.1:${String(viewer.port)}/`);
+  await sleep(4000);
 } catch (error) {
   failed = true;
   console.error(error);
 } finally {
-  await filmed.stop();
+  await filmed?.stop();
   await context.close();
-  await server.stop(true);
   await viewer.stop(true);
   await rm(profile, { recursive: true, force: true });
   await seat.close();
 }
-if (failed) {
-  console.error(`The run failed; its video is ${filmed.path}.`);
+if (failed || filmed === null) {
+  console.error(`The run failed; its video is ${filmed?.path ?? "not made"}.`);
   process.exit(1);
 }
 

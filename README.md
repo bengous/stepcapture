@@ -2,7 +2,7 @@
 
 A Chrome extension that records a manual browser test as steps an agent can read, and as a report a person can edit. You run the test by hand; each click, typed field and page load becomes a step with the element it acted on (role, accessible name, XPath candidates, the HTML around it) and a screenshot. One zip holds it all: `steps.md` and `steps.json` for the agent that writes the automated test, `steps.html` for people. Nothing leaves the machine.
 
-![A tester records a purchase on a third-party shop in the side panel, points at the confirmation to write the expected result, exports the zip, then opens steps.html, edits it and draws on a screenshot](docs/demo.gif)
+![A tester records a purchase on a third-party shop with the side panel open, points at the cart's line to write the expected result, exports the zip, then opens steps.html, renames a step, titles a part, draws an arrow and a text on a screenshot, and ends on the steps.md an agent reads](docs/demo.gif)
 
 ## Install
 
