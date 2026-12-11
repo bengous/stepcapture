@@ -188,9 +188,11 @@ try {
   );
   const hintShown = "getComputedStyle(document.querySelector('#mask-limit')).display !== 'none'";
   const hiddenUnticked = (await popup.run(hintShown)) === false;
-  const shownTicked = (await popup.run(`document.querySelector('#mask').click(), ${hintShown}`)) === true;
+  const shownTicked =
+    (await popup.run(`document.querySelector('#mask').click(), ${hintShown}`)) === true;
   await popupShot("popup-0-mask-ticked");
-  const hiddenAgain = (await popup.run(`document.querySelector('#mask').click(), ${hintShown}`)) === false;
+  const hiddenAgain =
+    (await popup.run(`document.querySelector('#mask').click(), ${hintShown}`)) === false;
   check(
     "the hint on what the mask leaves visible shows only while the mask checkbox is ticked",
     hiddenUnticked && shownTicked && hiddenAgain,
