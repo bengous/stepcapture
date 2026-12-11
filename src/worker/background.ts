@@ -1,7 +1,7 @@
 import { prettifyError } from "zod";
 
 import { saveCard } from "../card/card-files.ts";
-import { cardMasks, renderCard, warnOnIcon } from "../card/element-card.ts";
+import { cardMasks, renderCard } from "../card/element-card.ts";
 import { exportSession, exportState, forgetExport } from "../export/export.ts";
 import type { Session, StepDraft } from "../export/session.ts";
 import { done, RequestSchema } from "../messages.ts";
@@ -15,6 +15,7 @@ import "../export/settle-downloads.ts";
 import { copyInActiveTab, runShortcut, tellPage } from "./run-command.ts";
 import { fromExtensionPage, isPageRequest } from "./senders.ts";
 import type { PageRequest } from "./senders.ts";
+import { forgetStepLost, saidIfLost } from "./step-lost.ts";
 import { load, removeShots, save, serial } from "./storage.ts";
 import "./surface.ts";
 import { widgetAction, widgetFor, widgetPlace } from "./widget.ts";
@@ -52,20 +53,6 @@ function addStep(draft: StepDraft, capturing: Promise<Capture>): Promise<void> {
   });
 }
 
-/**
- * Adds a step that a page or a navigation of tab `tabId` sent: nothing there can tell the tester that it was not kept,
- * so the toolbar icon says it, until the next shortcut clears it.
- */
-const addHeardStep = (
-  tabId: number,
-  draft: StepDraft,
-  capturing: Promise<Capture>,
-): Promise<void> =>
-  addStep(draft, capturing).catch(async (error: unknown) => {
-    await warnOnIcon(tabId, `une étape n'a pas pu être enregistrée (${messageOf(error)}).`);
-    throw error;
-  });
-
 async function start(name: string, maskValues: boolean): Promise<void> {
   // Every screenshot and the export read the settings: a recording that could keep neither does not start.
   await loadSettings();
@@ -85,6 +72,7 @@ async function start(name: string, maskValues: boolean): Promise<void> {
   await serial(async () => {
     await removeShots();
     await forgetExport();
+    await forgetStepLost();
     await save(session);
   });
   await broadcast(session, true);
@@ -154,6 +142,7 @@ async function clear(): Promise<void> {
     await chrome.storage.local.remove("session");
     await removeShots();
     await forgetExport();
+    await forgetStepLost();
     if (session !== null) {
       await broadcast(session, false);
     }
@@ -194,7 +183,7 @@ async function handlePage(
       return done(message.type, await saveCard(message, sender));
     case "step": {
       if (heard && session.recording && capturing !== null) {
-        await addHeardStep(session.tabId, message.step, capturing);
+        await saidIfLost(session.tabId, addStep(message.step, capturing));
       }
       return done(message.type, null);
     }
@@ -302,7 +291,7 @@ chrome.tabs.onUpdated.addListener((tabId, change, tab) => {
   }
   void load().then(async (session) => {
     if (session !== null && session.recording && session.tabId === tabId) {
-      await addHeardStep(tabId, navigation(tab), captureFor("navigate", tabId, tab));
+      await saidIfLost(tabId, addStep(navigation(tab), captureFor("navigate", tabId, tab)));
     }
   });
 });

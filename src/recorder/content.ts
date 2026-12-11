@@ -76,7 +76,7 @@ function emit(kind: ElementStepKind, element: Element, note: string, point: Poin
     ...(kind === "fill" ? { located: whereIs(mark) } : {}),
     ...(kind === "fill" && top ? { fields: fieldsReport() } : {}),
   }).catch(() => {
-    // The service worker says on the toolbar icon why a step was not kept (`addHeardStep`). A recorder left in the page
+    // The service worker says on the toolbar icon why a step was not kept (`saidIfLost`). A recorder left in the page
     // by a reloaded extension has no service worker left to tell.
   });
 }
