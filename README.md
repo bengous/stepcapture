@@ -10,7 +10,7 @@ The demo runs on the repository's demo application, with native keys and pointer
 
 **Nothing is sent over the network.** The extension makes no request and loads nothing: its pages and service worker run under a policy the browser enforces that forbids any request, the script it puts in pages makes none, and the build refuses an output that holds a network call. The export is a file the tester hands over. See [Network](#network).
 
-**What the tester asks to mask does not come out.** With **Masquer toutes les valeurs saisies** ticked, every value typed or chosen becomes `••••` in `steps.html`, `steps.md`, `steps.json`, the popup and an element card, and a grey box marked `••••` in the screenshots. Passwords are masked whether the box is ticked or not. The mask hides what the tester types and chooses, not the page: what stays visible is listed under [What stays visible](#what-stays-visible).
+**What the tester asks to mask does not come out.** Masking is an option, off unless the tester turns it on: with **Masquer toutes les valeurs saisies** ticked in the popup when the recording starts (or ticked in advance by the settings), every value typed or chosen becomes `••••` in `steps.html`, `steps.md`, `steps.json`, the popup and an element card, and a grey box marked `••••` in the screenshots. Passwords are masked whether the box is ticked or not. The mask hides what the tester types and chooses, not the page: what stays visible is listed under [What stays visible](#what-stays-visible).
 
 ## Install
 
@@ -27,7 +27,7 @@ The extension needs Chrome or Edge 126 or later. It is checked in Chromium, on t
 ## Record a test
 
 1. Open the application on the page where the test starts.
-2. Open the extension (`Alt+Shift+S`, or its toolbar icon), name the scenario, tick **Masquer toutes les valeurs saisies** if typed values must not be kept (the settings can tick it in advance), then **Démarrer l'enregistrement**.
+2. Open the extension (`Alt+Shift+S`, or its toolbar icon), name the scenario, tick **Masquer toutes les valeurs saisies** if typed values must not be kept (it starts unticked unless the settings tick it in advance; its hint on what stays visible shows once it is ticked), then **Démarrer l'enregistrement**.
 3. Run the test by hand. Each click, typed field, text typed in a rich text editor, option chosen, select, checkbox, form submission and page load becomes a step, with a screenshot of the tab taken just after it. The popup lists the steps as they come. What counts as a click's element and when a typed value is written: [What becomes a step](docs/recording.md#what-becomes-a-step).
 4. To record a check, press `Alt+Shift+E` or **Pointer un résultat attendu**, click the element that proves it (the click does not reach the application, `Esc` cancels), and write the expected result in the prompt.
 5. **Terminer**, review the list, delete a wrong step with `×`, **Reprendre** if a step is missing, then **Valider et exporter**.
@@ -51,7 +51,7 @@ The gear in the popup, or **Options** on the extension's page, opens the setting
 
 - **Dossier sur le disque**: a folder anywhere on disk, picked in the browser's own folder dialog, where the export zip is written. None by default. The browser asks to let Stepcapture edit files in it when it is picked, and gives that access back at each export, on the click of **Valider et exporter** (a browser may ask again there). **Ne plus l'utiliser** sends the export back under Downloads. Brave offers the folder dialog only once `brave://flags/#file-system-access-api` is enabled.
 - **Dossier sous Téléchargements**: the sub-folder of Downloads where zips land when no folder on disk is chosen, or when it cannot be written, and where an element's card files always land; `stepcapture` by default. A path that leaves Downloads or a name the browser or Windows would refuse is refused, and the page says why.
-- **Masquer les valeurs saisies par défaut**: ticks the popup's mask box in advance, and masks an element card copied with no recording.
+- **Masquer les valeurs saisies par défaut**: off by default. Ticks the popup's mask box in advance, and masks an element card copied with no recording.
 - **Captures d'écran**: PNG (default) or JPEG (quality 90).
 - **Raccourcis**: the keys the browser assigned, read only.
 

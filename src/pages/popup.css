@@ -75,6 +75,10 @@ label[for="name"] {
   gap: 8px;
   color: var(--muted);
 }
+/* What the mask leaves visible concerns only a tester who asks for it: the hint shows while the box is ticked. */
+#start-form:not(:has(#mask:checked)) #mask-limit {
+  display: none;
+}
 .hint {
   margin-top: -4px;
   padding-left: 24px;
