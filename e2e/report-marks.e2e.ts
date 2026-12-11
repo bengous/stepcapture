@@ -24,6 +24,7 @@ import {
   savedPages,
   shown,
   step,
+  stepScreenshots,
   type,
   writeReport,
 } from "./report-page.ts";
@@ -35,20 +36,8 @@ const VIEW = { width: 1280, height: 800 };
 const browser = await chromium.launch({ channel: "chromium", headless: true });
 const folder = await mkdtemp(join(tmpdir(), "stepcapture-marks-"));
 
-/** One screenshot per step: a page that says which. */
-async function screenshots(): Promise<string[]> {
-  const page = await browser.newPage({ viewport: VIEW });
-  const shots: string[] = [];
-  for (const at of SESSION.steps.keys()) {
-    await page.setContent(`<h1 style="font: 48px sans-serif">Step ${String(at + 1)}</h1>`);
-    shots.push(`data:image/png;base64,${(await page.screenshot()).toString("base64")}`);
-  }
-  await page.close();
-  return shots;
-}
-
 const exported = join(folder, "steps.html");
-await writeReport(exported, { ...SESSION, name: "Annoter" }, await screenshots());
+await writeReport(exported, { ...SESSION, name: "Annoter" }, await stepScreenshots(browser, VIEW));
 
 /** The texts written on a step's screenshot, a tag's lines joined by a space. */
 const texts = (page: Page, ref: number): Promise<string> =>

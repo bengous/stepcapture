@@ -3,13 +3,29 @@
 // window, which cannot be driven, stood in for; a field typed into as a person does; an export downloaded.
 import { writeFile } from "node:fs/promises";
 
-import type { BrowserContext, Page } from "playwright";
+import type { Browser, BrowserContext, Page } from "playwright";
 
 import { framedFile, shotFile } from "../src/export/report.ts";
 import type { Highlight, Session } from "../src/export/session.ts";
+import { SESSION } from "../src/html-report/fixture.ts";
 import { encodeHtml } from "../src/html-report/html.ts";
 import { sessionHtml } from "../src/html-report/render.ts";
 import { reportShot } from "../src/html-report/shot.ts";
+
+/** One screenshot per step of the fixture's session, at the size of `viewport`: a page that says which step. */
+export async function stepScreenshots(
+  browser: Browser,
+  viewport: { readonly width: number; readonly height: number },
+): Promise<string[]> {
+  const page = await browser.newPage({ viewport });
+  const shots: string[] = [];
+  for (const at of SESSION.steps.keys()) {
+    await page.setContent(`<h1 style="font: 48px sans-serif">Step ${String(at + 1)}</h1>`);
+    shots.push(`data:image/png;base64,${(await page.screenshot()).toString("base64")}`);
+  }
+  await page.close();
+  return shots;
+}
 
 /**
  * Writes `file`, the report of `session` with `images`, one data URL per step; `framed` is the step whose screenshot
