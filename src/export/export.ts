@@ -6,8 +6,16 @@
 import { encodeHtml } from "../html-report/html.ts";
 import { EMBEDDED_SHOTS_MAX, sessionHtml } from "../html-report/render.ts";
 import { reportShot } from "../html-report/shot.ts";
-import { JPEG_QUALITY, highlightDrawing, redrawn } from "../screenshots/canvas.ts";
+import {
+  JPEG_QUALITY,
+  bytesOf,
+  dataUrlOf,
+  highlightDrawing,
+  redrawnFile,
+} from "../screenshots/canvas.ts";
+import type { ImageType } from "../screenshots/canvas.ts";
 import { isFramed } from "../screenshots/highlight.ts";
+import type { Framed } from "../screenshots/highlight.ts";
 import type { ImageFormat } from "../settings/defaults.ts";
 import { chosenFolder, unreachableReason, writeInFolder } from "../settings/disk-folder.ts";
 import { loadSettings } from "../settings/settings.ts";
@@ -67,18 +75,10 @@ function formatOf(dataUrl: string, index: number): ImageFormat {
   throw new Error(`The screenshot of step ${String(index + 1)} is neither PNG nor JPEG.`);
 }
 
-function bytesOf(dataUrl: string): Uint8Array<ArrayBuffer> {
-  const binary = atob(dataUrl.slice(dataUrl.indexOf(",") + 1));
-  const bytes = new Uint8Array(binary.length);
-  for (let index = 0; index < binary.length; index += 1) {
-    bytes[index] = binary.codePointAt(index) ?? 0;
-  }
-  return bytes;
-}
-
 interface Shot {
   readonly entry: ZipEntry;
-  readonly dataUrl: string;
+  /** The image as a data URL, for the report to embed it: a framed image's is made only then. */
+  readonly dataUrl: () => string;
 }
 
 /** A step's images in the export. */
@@ -94,18 +94,17 @@ interface StepImages {
 }
 
 /** The screenshot with the step's element framed on it, in its own format. */
-function framedImage(dataUrl: string, highlight: Highlight): Promise<string> {
-  const jpeg = dataUrl.startsWith("data:image/jpeg");
-  return redrawn(dataUrl, ({ width }) => ({
-    ...(jpeg
+function framedImage(
+  dataUrl: string,
+  format: ImageFormat,
+  highlight: Framed,
+): Promise<{ readonly type: ImageType; readonly bytes: Uint8Array<ArrayBuffer> }> {
+  return redrawnFile(dataUrl, ({ width }) => ({
+    ...(format === "jpeg"
       ? { type: "image/jpeg", quality: JPEG_QUALITY }
       : { type: "image/png", compact: true }),
     draw: highlightDrawing(highlight, width / highlight.viewport.width),
   }));
-}
-
-function shotOf(name: string, dataUrl: string): Shot {
-  return { entry: { name, data: bytesOf(dataUrl) }, dataUrl };
 }
 
 /** A step's images: the screenshot stored, and the step's element framed on it unless no frame can be drawn. */
@@ -117,17 +116,18 @@ async function imagesOf(
 ): Promise<StepImages> {
   const format = formatOf(dataUrl, index);
   const highlight = step.highlight;
-  const shown = shotOf(shotFile(index, format), dataUrl);
+  const name = shotFile(index, format);
+  const stored = (): Shot => ({ entry: { name, data: bytesOf(dataUrl) }, dataUrl: () => dataUrl });
   if (!isFramed(highlight)) {
-    return { shown, framed: null, framedName: null, overlay: null };
+    return { shown: stored(), framed: null, framedName: null, overlay: null };
   }
-  const framed = await framedImage(dataUrl, highlight);
+  const { type, bytes } = await framedImage(dataUrl, format, highlight);
   if (!cleanShots) {
-    const only = shotOf(shotFile(index, format), framed);
-    return { shown: only, framed: null, framedName: only.entry.name, overlay: null };
+    const only: Shot = { entry: { name, data: bytes }, dataUrl: () => dataUrlOf(type, bytes) };
+    return { shown: only, framed: null, framedName: name, overlay: null };
   }
-  const beside = { name: framedFile(index, format), data: bytesOf(framed) };
-  return { shown, framed: beside, framedName: beside.name, overlay: highlight };
+  const beside = { name: framedFile(index, format), data: bytes };
+  return { shown: stored(), framed: beside, framedName: beside.name, overlay: highlight };
 }
 
 /**
@@ -160,7 +160,7 @@ async function images(session: Session, cleanShots: boolean): Promise<(StepImage
  * The zip as a data URL, the one way a service worker hands bytes to `chrome.downloads`. A string holds at most
  * about 512 million characters, so a zip over about 380 MiB gets no URL: that is said, not downloaded empty.
  */
-function dataUrlOf(zip: Blob): Promise<string> {
+function zipUrlOf(zip: Blob): Promise<string> {
   const length = ZIP_URL_PREFIX.length + 4 * Math.ceil(zip.size / 3);
   const tooLarge = new Error(
     `l'export pèse ${String(Math.round(zip.size / MEBIBYTE))} Mo, plus que le navigateur ne peut télécharger d'un coup (environ 380 Mo). Supprimez des étapes, ou passez les captures en JPEG dans les réglages pour les prochains enregistrements.`,
@@ -204,7 +204,7 @@ function reportOf(
       shots: shots.map((shot) =>
         shot === null
           ? null
-          : reportShot(shot.shown.entry.name, embed ? shot.shown.dataUrl : null, shot.overlay),
+          : reportShot(shot.shown.entry.name, embed ? shot.shown.dataUrl() : null, shot.overlay),
       ),
       json,
       version: chrome.runtime.getManifest().version,
@@ -220,14 +220,14 @@ async function zipOf(session: Session, cleanShots: boolean): Promise<Blob> {
     shot === null ? null : { shot: shot.shown.entry.name, framed: shot.framedName },
   );
   const entries: ZipEntry[] = [
-    { name: "steps.html", data: reportOf(session, shots, json) },
-    { name: "steps.md", data: encoder.encode(sessionMarkdown(session, files)) },
-    { name: "steps.json", data: encoder.encode(json) },
+    { name: "steps.html", data: reportOf(session, shots, json), deflate: true },
+    { name: "steps.md", data: encoder.encode(sessionMarkdown(session, files)), deflate: true },
+    { name: "steps.json", data: encoder.encode(json), deflate: true },
     ...shots.flatMap((shot) =>
       shot === null ? [] : [shot.shown.entry, ...(shot.framed === null ? [] : [shot.framed])],
     ),
   ];
-  return new Blob(zipParts(entries, new Date()), { type: "application/zip" });
+  return new Blob(await zipParts(entries, new Date()), { type: "application/zip" });
 }
 
 /** The zip written in the chosen folder, or why it could not be; `null` when no folder is chosen. */
@@ -278,7 +278,7 @@ export async function exportSession(): Promise<Exported> {
       return chosen;
     }
     const started: Downloaded = {
-      ...(await startDownload(`${folder}/${file}`, await dataUrlOf(zip))),
+      ...(await startDownload(`${folder}/${file}`, await zipUrlOf(zip))),
       ...(chosen === null ? {} : { unreachable: chosen }),
     };
     // A download that needs no dialog may end before it is stored: it is read once more after.

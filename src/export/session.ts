@@ -113,7 +113,13 @@ const ElementDraftSchema = z.object({
 
 export const StepDraftSchema = z.union([NavigationDraftSchema, ElementDraftSchema]);
 
-const PointSchema = z.object({ x: z.number(), y: z.number() });
+/** A point in CSS pixels of a viewport. */
+export const PointSchema = z.object({ x: z.number(), y: z.number() });
+/** The size of a viewport in CSS pixels. */
+export const ViewportSchema = z.object({
+  width: z.number().nonnegative(),
+  height: z.number().nonnegative(),
+});
 
 /**
  * Where the step's element is on its screenshot, measured as it was taken (`src/screenshots/highlight.ts`): `box` in
@@ -132,7 +138,7 @@ const HighlightSchema = z.object({
     })
     .nullable(),
   point: PointSchema.nullable(),
-  viewport: z.object({ width: z.number().nonnegative(), height: z.number().nonnegative() }),
+  viewport: ViewportSchema,
 });
 
 // A recording stored before steps had `highlight` reads with none.
