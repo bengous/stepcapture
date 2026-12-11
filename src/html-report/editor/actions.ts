@@ -24,7 +24,7 @@ import {
   summarize,
 } from "../story.ts";
 import type { Story, StoryItem } from "../story.ts";
-import { fieldKey } from "./dom.ts";
+import { fieldKey, isField, refOf } from "./dom.ts";
 import { notice } from "./notice.ts";
 
 /** What the controls act through. */
@@ -54,10 +54,6 @@ export function itemAt(story: Story, control: Element): number {
   }
   const ref = Number(owner?.dataset["ref"]);
   return story.items.findIndex((item) => item.type === "step" && item.ref === ref);
-}
-
-function refOf(control: Element): number {
-  return Number(control.closest<HTMLElement>("[data-ref]")?.dataset["ref"]);
 }
 
 /** The node of a step or a part's title in the list of steps. */
@@ -239,9 +235,6 @@ function edit(editor: Editor, field: HTMLInputElement | HTMLTextAreaElement): vo
       break;
   }
 }
-
-const isField = (target: EventTarget | null): target is HTMLInputElement | HTMLTextAreaElement =>
-  target instanceof HTMLInputElement || target instanceof HTMLTextAreaElement;
 
 /**
  * The keys: Ctrl+S saves and Ctrl+Maj+S asks where; while editing, Ctrl+Z and Ctrl+Maj+Z (or Ctrl+Y) undo and redo
