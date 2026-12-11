@@ -1,7 +1,7 @@
 import { quoted } from "../element/describe.ts";
 import type { Attribute } from "../element/describe.ts";
 
-export type Basis =
+type Basis =
   | "test-id"
   | "id"
   | "name"
@@ -81,7 +81,7 @@ export interface LocatorFacts {
 export type LocateXPath = (xpath: string) => Found;
 
 export const TEST_ATTRIBUTES = ["data-testid", "data-test-id", "data-test", "data-qa", "data-cy"];
-export const MAX_XPATHS = 4;
+const MAX_XPATHS = 4;
 const TEXT_LIMIT = 80;
 
 const GENERATED_ID =

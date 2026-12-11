@@ -3,7 +3,7 @@ import { existsSync } from "node:fs";
 import { cp, lstat, mkdir, readlink, rm, symlink } from "node:fs/promises";
 import { dirname, join } from "node:path";
 
-export const ROOT = join(import.meta.dir, "..");
+const ROOT = join(import.meta.dir, "..");
 
 function run(command: readonly string[], cwd: string): { code: number; out: string } {
   const done = Bun.spawnSync([...command], { cwd, stdout: "pipe", stderr: "pipe" });

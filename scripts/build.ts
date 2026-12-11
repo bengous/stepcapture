@@ -17,6 +17,10 @@ const output = join(root, "dist");
 const FORBIDDEN =
   /\b(?:eval|fetch|importScripts)\s*\(|\bnew\s+(?:Function|XMLHttpRequest|WebSocket|EventSource)\b|\bsendBeacon\b/u;
 
+// The content script runs in every frame of every page: no dependency, and no zod, which the service worker alone
+// parses with (AGENTS.md). A module it imports that reaches either fails the build here.
+const KEPT_FROM_PAGES = /^(?:node_modules\/|src\/zod\.ts$)/u;
+
 // Each entry point's folder under src/; its bundle keeps the entry's name at the root of dist/.
 const ENTRY_FOLDERS = {
   background: "worker",
@@ -32,9 +36,19 @@ async function bundle(entry: keyof typeof ENTRY_FOLDERS, format: "esm" | "iife")
     target: "browser",
     format,
     minify: false,
+    metafile: true,
   });
   if (!result.success) {
     throw new AggregateError(result.logs, `${entry}.ts did not build.`);
+  }
+  if (result.metafile === undefined) {
+    throw new Error(`${entry}.ts built without the list of its modules.`);
+  }
+  const kept = Object.keys(result.metafile.inputs).filter((input) => KEPT_FROM_PAGES.test(input));
+  if (entry === "content" && kept.length > 0) {
+    throw new Error(
+      `content.js holds ${kept.join(", ")}: the content script must not import them.`,
+    );
   }
   const code = await Bun.file(join(output, `${entry}.js`)).text();
   const found = FORBIDDEN.exec(code);
