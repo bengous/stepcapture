@@ -52,8 +52,7 @@ export async function widgetOff(tabId: number | undefined): Promise<() => void> 
     // The page went away meanwhile: there is nothing to bring back.
     tell(tabId, false).catch(() => {});
   };
-  // `false`: the page drew a frame with the widget back on (it came back by itself, `CAPTURE_SAFETY_MS`).
-  if (off === "late" || off === false) {
+  if (off === "late") {
     back();
     throw new Error(
       "the page did not take the Stepcapture widget off in time: the screenshot would show it",

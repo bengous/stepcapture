@@ -2,7 +2,8 @@
 // them by phase and shows the last screenshot.
 import type { Step } from "../export/session.ts";
 import { phaseWords } from "../html-report/labels.ts";
-import { isArrival, phasesOf, storyOf } from "../html-report/story.ts";
+import { isArrival, phasesOf } from "../html-report/phases.ts";
+import { storyOf } from "../html-report/story.ts";
 import { stepLine, verbOf } from "./step-line.ts";
 
 /** Deletes the step at `index`, as the service worker is asked to. */
@@ -43,7 +44,7 @@ export function stepItems(steps: readonly Step[], remove: Remove): HTMLLIElement
 
 /**
  * The side panel's list: the steps under the band of each phase they fall in, and a page a click led to set back, as
- * the report shows a recording nobody edited (`src/html-report/story.ts`), guessed from the steps alone.
+ * the report shows a recording nobody edited (`src/html-report/phases.ts`), guessed from the steps alone.
  */
 export function phasedItems(steps: readonly Step[], remove: Remove): HTMLLIElement[] {
   const story = storyOf(steps);

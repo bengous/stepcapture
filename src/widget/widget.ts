@@ -223,21 +223,18 @@ export function showWidget(next: WidgetView | null): void {
 }
 
 /** Resolves once the page has been drawn: the next frame draws what changed before it, the one after has been shown. */
-function drawn(): Promise<void> {
+function drawn(): Promise<true> {
   return new Promise((resolve) => {
     requestAnimationFrame(() => {
       requestAnimationFrame(() => {
-        resolve();
+        resolve(true);
       });
     });
   });
 }
 
-/**
- * Takes the widget off the screen for a capture, answered once the page is drawn without it: whether it is still off
- * then, which it is not if it came back by itself meanwhile. `false` brings it back.
- */
-export function widgetCapturing(on: boolean): Promise<boolean> {
+/** Takes the widget off the screen for a capture, answered once the page is drawn without it; `false` brings it back. */
+export function widgetCapturing(on: boolean): Promise<true> {
   const wasShown = onScreen();
   clearTimeout(safety);
   capturing = on ? capturing + 1 : Math.max(0, capturing - 1);
@@ -248,7 +245,7 @@ export function widgetCapturing(on: boolean): Promise<boolean> {
     }, CAPTURE_SAFETY_MS);
   }
   hostStyle(shows(), scale());
-  return on && wasShown ? drawn().then(() => !onScreen()) : Promise.resolve(true);
+  return on && wasShown ? drawn() : Promise.resolve(true);
 }
 
 /** Takes the widget off while the tester points at an element, which it must neither hide nor be. */
