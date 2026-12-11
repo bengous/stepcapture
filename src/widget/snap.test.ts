@@ -60,6 +60,13 @@ describe("snapped", () => {
     expect(snapped(at(0.4, 0.5), still, size, viewport).x).not.toBe(1);
   });
 
+  test("carries no throw farther than its longest reach", () => {
+    // Thrown hard from the left quarter of a wide viewport: uncapped, it would land past the middle and go right.
+    const wide = { width: 2400, height: 2000 };
+    const released = { left: 100, top: 950 };
+    expect(snapped(released, { left: 10, top: 0 }, size, wide).x).toBe(0);
+  });
+
   test("keeps a throw within the viewport", () => {
     const place = snapped(at(0.5, 0.5), { left: 0, top: -100 }, size, viewport);
     expect(place.y).toBe(0);
