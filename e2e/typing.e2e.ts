@@ -113,7 +113,7 @@ function textBox(app: Page, selector: string, text: string): Promise<Box | null>
 async function replay(zipPath: string): Promise<void> {
   const { exitCode, output } = await replayed(zipPath, origin);
   const summary = output.trimEnd().split("\n").at(-1)?.split(" · ") ?? [];
-  // An XPath does not enter a shadow root (README, Limits): the two steps on the editor in one are lost, and only they.
+  // An XPath does not enter a shadow root (`docs/limits.md`): the two steps on the editor in one are lost, and only they.
   const lost = output.split("\n").filter((line) => line.startsWith("✗"));
   check(
     "not masked: the export replays, the editors typed in again and each choice clicked after its select is opened, but in a shadow root",

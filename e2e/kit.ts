@@ -934,7 +934,11 @@ export async function launch({
         // A sign-in with a password known to have leaked (a demo site's, saucedemo's `secret_sauce`) opens Chromium's
         // "change your password" dialog, which no one closes in a headless browser and which takes every click and
         // key from the page: the page, and the recorder, then hear nothing (issue #40).
-        profile: { password_manager_leak_detection: false },
+        // A shown browser also offers to save the password typed: its bubble covers the page and takes the clicks.
+        profile: { password_manager_leak_detection: false, password_manager_enabled: false },
+        credentials_enable_service: false,
+        // and the downloads bubble opens on each download, over the page.
+        download_bubble: { partial_view_enabled: false },
         // The kit's pages are French and Chromium on Linux takes the system's language, whatever `--lang` says: a
         // shown browser opens its translation bubble over them, which takes the focus, and where Google's service
         // answers (the CI) the page is often translated mid-check: its labels change, the checks find nothing (#37).
@@ -1007,8 +1011,11 @@ async function poll<T>(
   return undefined;
 }
 
-/** The toolbar popup, which Playwright does not list as a page, driven through DevTools. */
-export function popupDriver(worker: Worker, port: number): PopupDriver {
+/**
+ * The toolbar popup, which Playwright does not list as a page, driven through DevTools; with `path`
+ * `/popup.html?surface=panel`, the side panel, which serves the same page.
+ */
+export function popupDriver(worker: Worker, port: number, path = "/popup.html"): PopupDriver {
   let socketUrl: string | null = null;
 
   function run(expression: string): Promise<unknown> {
@@ -1021,7 +1028,7 @@ export function popupDriver(worker: Worker, port: number): PopupDriver {
   async function attach(): Promise<void> {
     const found = await poll(50, 100, async () => {
       const response = await fetch(`http://127.0.0.1:${String(port)}/json/list`);
-      return Targets.parse(await response.json()).find(({ url }) => url.endsWith("/popup.html"))
+      return Targets.parse(await response.json()).find(({ url }) => url.endsWith(path))
         ?.webSocketDebuggerUrl;
     });
     if (found === undefined) {
