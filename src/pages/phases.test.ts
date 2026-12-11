@@ -13,6 +13,7 @@ const open = (path: string): Step => ({
   note: "",
   shot: null,
   shotError: "none",
+  highlight: null,
 });
 
 function act(kind: Exclude<Step["kind"], "navigate">, path: string, openingTag = "<button>"): Step {
@@ -25,6 +26,7 @@ function act(kind: Exclude<Step["kind"], "navigate">, path: string, openingTag =
     note: kind === "expect" ? "Le panier compte 1 article" : "",
     shot: null,
     shotError: "none",
+    highlight: null,
     target: {
       description: {
         tag: "input",

@@ -14,9 +14,10 @@ import {
   withoutRepeats,
 } from "../mask/mask.ts";
 import { rememberStep, rememberText } from "../mask/remember.ts";
-import type { FieldsReport, PageMessage } from "../messages.ts";
+import type { FieldsReport, Located, PageMessage } from "../messages.ts";
 import { answerFields, fieldsReport, inViewTransition } from "../screenshots/fields-report.ts";
 import { rememberedAround, shareRemembered } from "../screenshots/frame-memory.ts";
+import { markStep, whereIs } from "../screenshots/highlight-page.ts";
 import { watchScrolls } from "../screenshots/scrolled.ts";
 import { showWidget, widgetCapturing, widgetPointing } from "../widget/widget.ts";
 import { locator } from "../xpath/locate.ts";
@@ -47,7 +48,10 @@ let lastFill: { readonly element: Element | null; readonly value: string } = {
 };
 let pressed: { readonly element: Element; readonly at: number } | null = null;
 
-function emit(kind: ElementStepKind, element: Element, note: string): void {
+/** Where a click landed in this frame's viewport; `null` for one a key sent, which has no place. */
+type Point = { readonly x: number; readonly y: number } | null;
+
+function emit(kind: ElementStepKind, element: Element, note: string, point: Point): void {
   hideNotice();
   keyChoices.stepped();
   if (kind === "fill") {
@@ -55,6 +59,7 @@ function emit(kind: ElementStepKind, element: Element, note: string): void {
   }
   const top = globalThis.window === globalThis.top;
   rememberStep(kind, element, maskValues);
+  const mark = markStep(element, point);
   ask({
     type: "step",
     step: {
@@ -65,7 +70,10 @@ function emit(kind: ElementStepKind, element: Element, note: string): void {
       target: targetOf(element, locator(element), maskValues),
       note,
     },
-    // A field is left often by what changes the page: where the fields were then is kept for its screenshot.
+    mark,
+    // A field is left often by what changes the page: where the fields were then is kept for its screenshot, and
+    // where the field was, for when its frame is gone by the time the screenshot is taken.
+    ...(kind === "fill" ? { located: whereIs(mark) } : {}),
     ...(kind === "fill" && top ? { fields: fieldsReport() } : {}),
   }).catch(() => {});
 }
@@ -74,14 +82,14 @@ function emit(kind: ElementStepKind, element: Element, note: string): void {
  * A field's `change` fires only when it loses focus, which may come after the next step: the field being typed in is
  * written first, so the steps keep the order the tester acted in.
  */
-function send(kind: ElementStepKind, element: Element, note = ""): void {
+function send(kind: ElementStepKind, element: Element, note = "", point: Point = null): void {
   if (typing !== null && typing !== element) {
     leave(typing);
   }
   if (kind === "fill" && typing === element) {
     typing = null;
   }
-  emit(kind, element, note);
+  emit(kind, element, note, point);
 }
 
 /**
@@ -96,7 +104,7 @@ function leave(field: Element): void {
     lastFill.element !== field ||
     lastFill.value !== editableText(field)
   ) {
-    emit("fill", field, "");
+    emit("fill", field, "", null);
   }
 }
 
@@ -183,7 +191,7 @@ function onClick(event: MouseEvent): void {
     (element instanceof HTMLButtonElement && element.type === "submit") ||
     (element instanceof HTMLInputElement && element.type === "submit");
   lastSubmitClick = submits ? Date.now() : 0;
-  send("click", element);
+  send("click", element, "", event.detail === 0 ? null : { x: event.clientX, y: event.clientY });
 }
 
 function onChange(event: Event): void {
@@ -272,7 +280,7 @@ listen("focusout", onFocusOut, true);
 listen("submit", onSubmit, true);
 
 /** Points at an element, the widget taken off the page meanwhile. */
-function point(pointing: Pointing): void {
+function pointAside(pointing: Pointing): void {
   widgetPointing(true);
   startPointing(pointing, onChosen, () => {
     widgetPointing(false);
@@ -280,7 +288,7 @@ function point(pointing: Pointing): void {
 }
 
 chrome.runtime.onMessage.addListener(
-  (message: PageMessage, _sender, respond: (reply: FieldsReport | true) => void) => {
+  (message: PageMessage, _sender, respond: (reply: FieldsReport | Located | true) => void) => {
     if (message.type === "capturing") {
       if (globalThis.window !== globalThis.top) {
         return false;
@@ -292,6 +300,8 @@ chrome.runtime.onMessage.addListener(
       showWidget(message.view);
     } else if (message.type === "fields") {
       answerFields(message.round, respond);
+    } else if (message.type === "whereIs") {
+      respond(whereIs(message.mark));
     } else if (message.type === "transition") {
       // Asked often while a transition runs: a frame outside one stays silent rather than answer for the others.
       if (inViewTransition()) {
@@ -310,14 +320,14 @@ chrome.runtime.onMessage.addListener(
         },
         () => {},
       );
-      point("copy");
+      pointAside("copy");
     } else if (message.type === "card-saved") {
       // A save dialog may hold the files past the next pointing, whose prompt must stay until it ends.
       if (currentPointing() === null) {
         showNotice(cardSavedNotice(message.files));
       }
     } else if (recording) {
-      point("expect");
+      pointAside("expect");
     }
     return false;
   },

@@ -35,7 +35,9 @@ function check(name: string, passed: boolean, detail = ""): void {
 
 const PlaceSchema = z.object({ x: z.number(), y: z.number(), open: z.boolean() });
 const KeptSchema = z.object({ place: PlaceSchema }).loose();
-const ExportedJson = z.object({ steps: z.array(z.object({ shot: z.string().nullable() })) });
+const ExportedJson = z.object({
+  steps: z.array(z.object({ shot: z.string().nullable(), framedShot: z.string().nullable() })),
+});
 /** The widget's card in the theme's dark scheme, as a screenshot shows it. */
 const WIDGET_FILL = rgbOf(DARK.surface) as [number, number, number];
 
@@ -119,6 +121,19 @@ async function clickPart(app: Page, cdp: CDPSession, name: string, word: string)
     throw new Error(`The widget shows no ${name}=${word}.`);
   }
   await app.mouse.click(part.x + part.width / 2, part.y + part.height / 2);
+}
+
+/** The widget's status line, as DevTools reads it in its closed shadow root. */
+async function statusText(cdp: CDPSession): Promise<string> {
+  const { root } = (await cdp.send("DOM.getDocument", { depth: -1, pierce: true })) as {
+    root: Node;
+  };
+  const node = findNode(root, "class", "exported");
+  if (node === null) {
+    return "";
+  }
+  const { outerHTML } = await cdp.send("DOM.getOuterHTML", { nodeId: node.nodeId });
+  return outerHTML;
 }
 
 /** What the page itself heard, by listeners on its window and document, capturing, as a page's own would be. */
@@ -337,6 +352,15 @@ const downloadsBefore = await worker.evaluate(
   async () => (await chrome.downloads.search({})).length,
 );
 await clickPart(app, cdp, "data-act", "export");
+check(
+  "the widget counts the images as the export prepares them",
+  await until(
+    "the export's progress",
+    async () => /image \d+ sur \d+…/u.test(await statusText(cdp)),
+    200,
+    30,
+  ),
+);
 const zipPath = await (async (): Promise<string> => {
   for (let tried = 0; tried < 100; tried += 1) {
     const [done] = await worker.evaluate(async (count) => {
@@ -355,9 +379,14 @@ const zipPath = await (async (): Promise<string> => {
 check("its export button writes the zip", zipPath.endsWith(".zip"), zipPath);
 
 const zip = await readExport(zipPath);
-const files = ExportedJson.parse(JSON.parse(zip.json)).steps.flatMap(({ shot }) =>
-  shot === null ? [] : [shot],
-);
+// The screenshots as taken and the framed ones.
+const files = [
+  ...new Set(
+    ExportedJson.parse(JSON.parse(zip.json)).steps.flatMap(({ shot, framedShot }) =>
+      [shot, framedShot].filter((file) => file !== null),
+    ),
+  ),
+];
 const counts = await Promise.all(
   files.map((file) => {
     const bytes = zip.entries.get(file);

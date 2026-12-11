@@ -1,12 +1,14 @@
-import type { Shot, ShotKey, StepDraft } from "../export/session.ts";
-import type { FieldsReport, PageMessage, RequestOf, StoredShots } from "../messages.ts";
+import type { Highlight, Shot, ShotKey, StepDraft } from "../export/session.ts";
+import { LocatedSchema } from "../messages.ts";
+import type { FieldsReport, Located, PageMessage, RequestOf, StoredShots } from "../messages.ts";
 import { loadSettings } from "../settings/settings.ts";
 import { widgetOff } from "../widget/out-of-shot.ts";
 // The screenshot of each step, taken of the recorded tab by the service worker, with the fields that show a masked
 // value covered.
-import { coverDrawing, redrawn } from "./canvas.ts";
+import { JPEG_QUALITY, coverDrawing, redrawn } from "./canvas.ts";
 import { coversOf } from "./covers.ts";
 import type { Covers, Measured } from "./covers.ts";
+import { highlightOf } from "./highlight.ts";
 import { measure } from "./measure.ts";
 import { turnsSpaced } from "./turns.ts";
 
@@ -14,7 +16,6 @@ import { turnsSpaced } from "./turns.ts";
 const SHOT_DELAY_MS = 350;
 // Chrome refuses more than two captureVisibleTab calls per second.
 const SHOT_SPACING_MS = 600;
-const JPEG_QUALITY = 0.9;
 
 const sleep = (ms: number): Promise<void> =>
   new Promise((resolve) => {
@@ -32,6 +33,33 @@ export interface Capture {
   readonly measured: Promise<readonly Measured[]>;
   /** The top frame's fields as it sent the step, before the page could change. */
   readonly sent: readonly FieldsReport[];
+  /** Where the step's element is on the capture; `null` for a capture of no step's element. */
+  readonly highlight: Promise<Highlight | null>;
+}
+
+/** The element of a step, which its frame's recorder knows by `mark`, and where a typed field was as it was left. */
+export interface Spot {
+  readonly mark: string;
+  readonly frameId: number;
+  readonly sent: Located | null;
+}
+
+// A recorder answers within milliseconds; one whose page is busy or gone is not waited for longer than this.
+const WHERE_IS_WAIT_MS = 1000;
+
+/** Where the recorder of the step's frame says its element is now; `null` when it does not answer. */
+async function askWhereIs(tabId: number, { mark, frameId }: Spot): Promise<Located | null> {
+  const message: PageMessage = { type: "whereIs", mark };
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const answer: unknown = await Promise.race([
+    chrome.tabs.sendMessage<PageMessage, unknown>(tabId, message, { frameId }).catch(() => null),
+    new Promise<null>((resolve) => {
+      timer = setTimeout(() => resolve(null), WHERE_IS_WAIT_MS);
+    }),
+  ]);
+  clearTimeout(timer);
+  const parsed = LocatedSchema.safeParse(answer);
+  return parsed.success ? parsed.data : null;
 }
 
 const NOT_LOCATED =
@@ -146,7 +174,11 @@ async function pastTransitions(
  * where their fields are as the capture starts, without delaying it, and again once it is taken. A capture during a
  * view transition is taken again as soon as it ends, once for every step that saw it (`pastTransitions`).
  */
-export function capture(tab: Tab, sent: readonly FieldsReport[] = []): Promise<Capture> {
+export function capture(
+  tab: Tab,
+  sent: readonly FieldsReport[] = [],
+  spot: Spot | null = null,
+): Promise<Capture> {
   const asked = Date.now();
   const once = async (): Promise<Capture> => {
     if (!tab.active) {
@@ -157,6 +189,9 @@ export function capture(tab: Tab, sent: readonly FieldsReport[] = []): Promise<C
     const widgetBack = await widgetOff(tab.id);
     const during = tab.id === undefined ? null : measure(tab.id);
     during?.catch(() => {});
+    // Asked with the fields, as the capture starts: the element is placed where the image shows it.
+    const located = tab.id === undefined || spot === null ? null : askWhereIs(tab.id, spot);
+    located?.catch(() => {});
     const png = await chrome.tabs
       .captureVisibleTab(tab.windowId, { format: "png" })
       .finally(widgetBack);
@@ -166,7 +201,14 @@ export function capture(tab: Tab, sent: readonly FieldsReport[] = []): Promise<C
       moments.filter((one) => one !== null),
     );
     measured.catch(() => {});
-    return { png, measured, sent };
+    const highlight =
+      spot === null || located === null
+        ? Promise.resolve(null)
+        : Promise.all([located, during?.catch(() => null) ?? null]).then(([found, moment]) =>
+            highlightOf(found, spot.sent, moment),
+          );
+    highlight.catch(() => {});
+    return { png, measured, sent, highlight };
   };
   return pastTransitions(tab.id, () => once().catch(once));
 }
@@ -193,8 +235,8 @@ function encoded(png: string, covers: Covers | null, jpeg: boolean): Promise<str
 
 /**
  * Stores a capture as the screenshot of a step, in the format the settings ask, the fields that show a masked value
- * covered, or says why there is none. The capture itself is always a PNG taken before any settings read; a JPEG and
- * the covers are drawn on it afterwards.
+ * covered, or says why there is none, with where the step's element is on it. The capture itself is always a PNG
+ * taken before any settings read; a JPEG and the covers are drawn on it afterwards.
  */
 export async function stored(capturing: Promise<Capture>, maskValues: boolean): Promise<Shot> {
   try {
@@ -208,9 +250,10 @@ export async function stored(capturing: Promise<Capture>, maskValues: boolean): 
         : taken.png;
     const shot: ShotKey = `shot:${crypto.randomUUID()}`;
     await chrome.storage.local.set<StoredShots>({ [shot]: dataUrl });
-    return { shot, shotError: null };
+    return { shot, shotError: null, highlight: await taken.highlight.catch(() => null) };
   } catch (error) {
-    return { shot: null, shotError: error instanceof Error ? error.message : String(error) };
+    const shotError = error instanceof Error ? error.message : String(error);
+    return { shot: null, shotError, highlight: null };
   }
 }
 
@@ -224,11 +267,12 @@ export function captureFor(
   tabId: number,
   tab: Tab,
   sent: readonly FieldsReport[] = [],
+  spot: Spot | null = null,
 ): Promise<Capture> {
   const capturing =
     kind === "fill"
-      ? capture(tab, sent)
-      : sleep(SHOT_DELAY_MS).then(async () => capture(await chrome.tabs.get(tabId)));
+      ? capture(tab, sent, spot)
+      : sleep(SHOT_DELAY_MS).then(async () => capture(await chrome.tabs.get(tabId), [], spot));
   // Awaited by `stored`, later: a step waits its turn behind the ones before it.
   capturing.catch(() => {});
   return capturing;
@@ -248,5 +292,9 @@ export function captureOfStep(
     return null;
   }
   const sent = message.fields !== undefined && sender.frameId === 0 ? [message.fields] : [];
-  return captureFor(message.step.kind, tab.id, tab, sent);
+  const spot =
+    message.mark === undefined || sender.frameId === undefined
+      ? null
+      : { mark: message.mark, frameId: sender.frameId, sent: message.located ?? null };
+  return captureFor(message.step.kind, tab.id, tab, sent, spot);
 }

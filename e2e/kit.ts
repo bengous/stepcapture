@@ -668,6 +668,24 @@ const BACKGROUND = `<!doctype html><html lang="fr"><head><title>Titre de l'ongle
 <script>window.bodyScript = 1;</script>
 </body></html>`;
 
+// Each kind of place a step's element can be in as its screenshot is taken (`e2e/highlight.e2e.ts`): a small button, a
+// large canvas clicked off its middle, a button the page replaces by a new one as a framework redraws it, a button it
+// replaces by a much smaller one, and one it replaces by an element of another kind at the same place, a button that
+// scrolls the page, one that removes itself, one that opens a layer over the whole page.
+const HIGHLIGHT = `<!doctype html><html lang="fr"><head><title>Surlignage</title>${STYLE}</head><body>
+<header>Gestion du personnel · Plan</header>
+<main><div class="card"><h6>Actions</h6><button type="button" id="send">Envoyer</button></div>
+  <div class="card"><h6>Plan</h6><canvas id="map" width="420" height="220" style="display:block;background:#e9eef3"></canvas></div>
+  <div class="card"><button type="button" id="add" onclick="const next = document.createElement('button'); next.type = 'button'; next.id = 'added'; next.textContent = 'Retirer'; this.replaceWith(next)">Ajouter</button></div>
+  <div class="card"><button type="button" id="shrink" style="width:120px;height:40px" onclick="const next = document.createElement('button'); next.type = 'button'; next.textContent = '-'; next.style.cssText = 'width:40px;height:40px;margin-left:40px'; this.replaceWith(next)">Réduire</button></div>
+  <div class="card"><button type="button" id="swap" style="width:120px;height:40px" onclick="const next = document.createElement('span'); next.textContent = 'Échangé'; next.style.cssText = 'display:inline-block;width:120px;height:40px'; this.replaceWith(next)">Échanger</button></div>
+  <div class="card"><button type="button" id="down" onclick="window.scrollBy(0, 200)">Descendre</button>
+    <button type="button" id="remove" onclick="this.remove()">Retirer</button>
+    <button type="button" id="open" onclick="document.querySelector('#layer').hidden = false">Ouvrir</button></div>
+  <div style="height:1600px"></div></main>
+<div id="layer" hidden style="position:fixed;inset:0;background:#fff;padding:40px">Fenêtre ouverte</div>
+</body></html>`;
+
 const PAGES: ReadonlyMap<string, string> = new Map([
   ["/form", FORM],
   ["/frame", FRAME],
@@ -694,6 +712,7 @@ const PAGES: ReadonlyMap<string, string> = new Map([
   ["/choices", CHOICES],
   ["/blank-frames", BLANK_FRAMES],
   ["/background", BACKGROUND],
+  ["/highlight", HIGHLIGHT],
 ]);
 
 const EXTENSION = join(import.meta.dir, "../dist");
@@ -1037,13 +1056,17 @@ export async function readExport(path: string): Promise<ExportZip> {
   };
 }
 
-const ExportShots = z.object({ steps: z.array(z.object({ shot: z.string().nullable() })) });
+const ExportShots = z.object({
+  steps: z.array(
+    z.object({ shot: z.string().nullable(), framedShot: z.string().nullable().optional() }),
+  ),
+});
 
 /**
  * How `steps.html` departs from the rest of the zip: the data it holds is not `steps.json`, or its images, in order,
- * are not the zip's, each the file itself or its data URL. Empty when they match.
+ * are not the zip's `shown`, each the file itself or its data URL. Empty when they match.
  */
-function reportMismatch({ entries, html, json }: ExportZip, cited: readonly string[]): string {
+function reportMismatch({ entries, html, json }: ExportZip, shown: readonly string[]): string {
   const data = /<script type="application\/json" id="stepcapture-steps">([^<]*)<\/script>/u.exec(
     html,
   )?.[1];
@@ -1051,9 +1074,9 @@ function reportMismatch({ entries, html, json }: ExportZip, cited: readonly stri
   if (data === undefined || JSON.stringify(JSON.parse(data)) !== JSON.stringify(JSON.parse(json))) {
     problems.push("steps.html does not hold steps.json");
   }
-  const sources = [...html.matchAll(/<img src="([^"]*)"/gu)].map((match) => match[1] ?? "");
-  const shown = sources.map((source, index) => {
-    const file = cited[index] ?? "";
+  const sources = [...html.matchAll(/<img\s+src="([^"]*)"/gu)].map((match) => match[1] ?? "");
+  const same = sources.map((source, index) => {
+    const file = shown[index] ?? "";
     const bytes = entries.get(file);
     if (source === file) {
       return true;
@@ -1064,9 +1087,9 @@ function reportMismatch({ entries, html, json }: ExportZip, cited: readonly stri
       source === `data:image/${type};base64,${Buffer.from(bytes).toString("base64")}`
     );
   });
-  if (sources.length !== cited.length || shown.includes(false)) {
+  if (sources.length !== shown.length || same.includes(false)) {
     problems.push(
-      `steps.html shows ${String(sources.length)} images, ${String(shown.filter(Boolean).length)} of them the zip's, for ${String(cited.length)} cited`,
+      `steps.html shows ${String(sources.length)} images, ${String(same.filter(Boolean).length)} of them the zip's, for ${String(shown.length)} in steps.json`,
     );
   }
   return problems.join("; ");
@@ -1074,18 +1097,23 @@ function reportMismatch({ entries, html, json }: ExportZip, cited: readonly stri
 
 /**
  * What the zip holds beyond what it should, or lacks: `steps.html`, `steps.md` and `steps.json` at its root, then
- * exactly the images `steps.md` cites, which `steps.json` names too and `steps.html` shows, the same bytes. Empty
- * when they match.
+ * each step's images as `steps.json` names them, its screenshot and the one with its element framed. `steps.md`
+ * cites the framed one where there is one, `steps.html` shows the screenshot, the same bytes. Empty when they match.
  */
 export function exportMismatch(zip: ExportZip): string {
   const { entries, markdown, json } = zip;
   const cited = [...markdown.matchAll(/!\[step \d+\]\(([^)]+)\)/gu)].flatMap((match) =>
     match[1] === undefined ? [] : [match[1]],
   );
-  const named = ExportShots.parse(JSON.parse(json)).steps.flatMap(({ shot }) =>
-    shot === null ? [] : [shot],
+  const steps = ExportShots.parse(JSON.parse(json)).steps.flatMap(({ shot, framedShot }) =>
+    shot === null ? [] : [{ shot, framed: framedShot ?? null }],
   );
-  const expected = ["steps.html", "steps.md", "steps.json", ...cited];
+  const shown = steps.map(({ shot }) => shot);
+  const named = steps.map(({ shot, framed }) => framed ?? shot);
+  const files = steps.flatMap(({ shot, framed }) =>
+    framed === null || framed === shot ? [shot] : [shot, framed],
+  );
+  const expected = ["steps.html", "steps.md", "steps.json", ...files];
   const held = [...entries.keys()];
   return [
     ...(JSON.stringify(held) === JSON.stringify(expected)
@@ -1094,7 +1122,7 @@ export function exportMismatch(zip: ExportZip): string {
     ...(JSON.stringify(named) === JSON.stringify(cited)
       ? []
       : [`steps.json names ${named.join(",")}, steps.md cites ${cited.join(",")}`]),
-    reportMismatch(zip, cited),
+    reportMismatch(zip, shown),
   ]
     .filter((problem) => problem !== "")
     .join("; ");

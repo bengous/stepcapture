@@ -13,6 +13,7 @@ function click(name: string, kind: "click" | "expect" = "click", note = ""): Ste
     note,
     shot: null,
     shotError: "none",
+    highlight: null,
     target: {
       description: {
         tag: "button",

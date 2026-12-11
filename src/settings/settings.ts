@@ -11,6 +11,7 @@ export const SettingsSchema = z.object({
   maskByDefault: z.boolean(),
   imageFormat: z.enum(["png", "jpeg"]),
   // Settings saved before this one existed read with its default.
+  cleanShots: z.boolean().default(DEFAULT_SETTINGS.cleanShots),
   surface: z.enum(["panel", "popup", "widget"]).default(DEFAULT_SETTINGS.surface),
 }) satisfies z.ZodType<Settings>;
 

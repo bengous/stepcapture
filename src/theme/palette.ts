@@ -131,9 +131,13 @@ export const PAGE = {
   /** The one message Stepcapture shows in a page. */
   noticeBackground: "#23252b",
   noticeText: "#ffffff",
-  /** The element outlined on an element card's image, and the thin line around that outline. */
-  cardOutline: "#ffd42a",
-  cardOutlineEdge: "#23252b",
+  /**
+   * The outline of an element on an image, and the thin line on each side of it that makes it show on any page: an
+   * element card's element, a step's element on its framed screenshot whatever the step's kind, and the ring where a
+   * click landed on a large element. The report draws the same over a clean screenshot.
+   */
+  highlight: "#ffd42a",
+  highlightEdge: "#23252b",
   /** The toolbar icon's badge when a shortcut did nothing. */
   badge: "#ffd42a",
   badgeText: "#23252b",

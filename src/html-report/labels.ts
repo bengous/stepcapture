@@ -86,6 +86,14 @@ export const WORDS = {
   noShot: "Pas de capture",
   shotOf: (number: string): string => `Capture après l'étape ${number}`,
   zoomOut: "Fermer la capture",
+  /** The switch that shows or hides the frame drawn over the screenshots as taken. */
+  showFrames: "Montrer l'élément de chaque étape sur les captures",
+  /** Under a screenshot, when the step's element is not framed on it, or framed though covered. */
+  frameGone: "Pas de cadre : l'élément n'était plus à l'écran quand la capture a été prise.",
+  frameUnplaced:
+    "Pas de cadre : l'élément est dans un cadre de la page dont la place dans l'onglet est inconnue.",
+  frameCovered:
+    "Cadre en pointillé : l'élément était caché par un autre quand la capture a été prise.",
   details: "Pour automatiser",
   element: "Élément",
   role: "Rôle",
