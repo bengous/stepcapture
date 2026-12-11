@@ -98,22 +98,34 @@ function findNode(node: Node, name: string, word: string): Node | null {
   return null;
 }
 
-/** Where a part of the widget is drawn, read through DevTools, which sees into its closed shadow root. */
+/**
+ * Where a part of the widget is drawn, read through DevTools, which sees into its closed shadow root. The widget draws
+ * its card again as steps come: a part found may be gone by the time it is measured, and is then looked for again.
+ */
 export async function partOf(
   cdp: CDPSession,
   name: string,
   word: string,
 ): Promise<(Box & { readonly nodeId: number }) | null> {
-  const { root } = (await cdp.send("DOM.getDocument", { depth: -1, pierce: true })) as {
-    root: Node;
-  };
-  const node = findNode(root, name, word);
-  if (node === null) {
-    return null;
+  for (let tried = 1; ; tried += 1) {
+    const { root } = (await cdp.send("DOM.getDocument", { depth: -1, pierce: true })) as {
+      root: Node;
+    };
+    const node = findNode(root, name, word);
+    if (node === null) {
+      return null;
+    }
+    try {
+      const { model } = await cdp.send("DOM.getBoxModel", { nodeId: node.nodeId });
+      const [x = 0, y = 0, right = 0, , , bottom = 0] = model.border;
+      return { x, y, width: right - x, height: bottom - y, nodeId: node.nodeId };
+    } catch (error) {
+      if (tried >= 5) {
+        throw error;
+      }
+      await Bun.sleep(100);
+    }
   }
-  const { model } = await cdp.send("DOM.getBoxModel", { nodeId: node.nodeId });
-  const [x = 0, y = 0, right = 0, , , bottom = 0] = model.border;
-  return { x, y, width: right - x, height: bottom - y, nodeId: node.nodeId };
 }
 
 /** Clicks a part of the widget with the mouse, as the tester would. */
