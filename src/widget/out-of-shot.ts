@@ -4,8 +4,8 @@
 // captured without the extra question, which a busy page would delay.
 import type { PageMessage } from "../messages.ts";
 
-/** How long a capture waits for the page to say the widget is off; past that, the page is not drawing anything. */
-const WIDGET_OFF_WAIT_MS = 1000;
+/** How long a capture waits for the page to say the widget is off: a page busy for long draws its frames late. */
+const WIDGET_OFF_WAIT_MS = 3000;
 
 /** The tab the widget shows in: only the recorded tab ever shows it. */
 let shownIn: number | null = null;
@@ -41,7 +41,7 @@ export async function widgetOff(tabId: number | undefined): Promise<() => void> 
   }
   const off = await Promise.race([
     // No recorder in the page answers (it is loading, or gone): nothing there draws the widget either.
-    tell(tabId, true).catch(() => false),
+    tell(tabId, true).catch(() => "absent" as const),
     new Promise<"late">((resolve) => {
       setTimeout(() => {
         resolve("late");
@@ -52,12 +52,13 @@ export async function widgetOff(tabId: number | undefined): Promise<() => void> 
     // The page went away meanwhile: there is nothing to bring back.
     tell(tabId, false).catch(() => {});
   };
-  if (off === "late") {
+  // `false`: the page drew a frame with the widget back on (it came back by itself, `CAPTURE_SAFETY_MS`).
+  if (off === "late" || off === false) {
     back();
     throw new Error(
       "the page did not take the Stepcapture widget off in time: the screenshot would show it",
     );
   }
-  // `false`: no page answered, so no widget is drawn there either (a page of the browser, a page still loading).
+  // `"absent"`: no page answered, so no widget is drawn there either (a page of the browser, a page still loading).
   return back;
 }

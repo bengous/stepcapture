@@ -5,7 +5,7 @@ import type { Replies, RequestOf, RequestType } from "../messages.ts";
 import { askAccess, chosenFolder } from "../settings/disk-folder.ts";
 import { exportFailed, exportLine, PREPARING } from "./export-line.ts";
 import { askAtLoad, NO_ANSWER } from "./page-load.ts";
-import { clearApart, clearConfirmed } from "./panel.ts";
+import { clearConfirmed } from "./panel.ts";
 import { assignedKeys, keyElements } from "./shortcuts.ts";
 import { stepsCount } from "./step-line.ts";
 import { lastShotIn, phasedItems, stepItems } from "./step-list.ts";
@@ -155,7 +155,12 @@ async function run<K extends RequestType>(
 let showsRecording = true;
 
 function showExport(text: string, failed: boolean): void {
+  const appears = exported.hidden !== false;
   exported.hidden = text === "" || !showsRecording;
+  // The export's line takes room from the panel's steps: the last one stays in view.
+  if (inPanel && appears && exported.hidden === false) {
+    steps.scrollTop = steps.scrollHeight;
+  }
   exported.className = failed ? "error" : "notice";
   exported.textContent = text;
 }
@@ -274,8 +279,9 @@ buttons.clear.addEventListener("click", () => {
     void run({ type: "clear" });
   }
 });
+// The side panel stays open the whole test: Effacer goes to its foot, away from the buttons pressed during the test.
 if (inPanel) {
-  clearApart(buttons.clear, tools);
+  tools.append(buttons.clear);
 }
 for (const opener of [
   find("#settings", HTMLButtonElement),

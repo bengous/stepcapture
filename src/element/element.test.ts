@@ -562,6 +562,11 @@ describe("cleanedHtml and contextBlock", () => {
     expect(html).toBe(`<form><input type="password" value="${element.MASK}"><svg></svg></form>`);
   });
 
+  test("leaves out the widget the recorder draws in the page", () => {
+    const body = render(`<div><p>Texte</p><stepcapture-widget></stepcapture-widget></div>`, "div");
+    expect(element.cleanedHtml(body, null, false)).toBe("<div><p>Texte</p></div>");
+  });
+
   test("marks the target and widens to the largest ancestor under the limit", () => {
     const button = render(
       `<main><section><h2>Adresse</h2><label>Rue <input name="rue"></label><button type="submit">Enregistrer</button></section><p>${"x".repeat(3000)}</p></main>`,

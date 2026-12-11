@@ -114,6 +114,9 @@ ${KINDS.map((kind) => `[data-kind="${kind}"] { --kind: ${DARK[kind]}; }`).join("
 .exported { margin: 0; font-size: 11.5px; color: ${DARK.muted}; overflow-wrap: anywhere; }
 .exported.bad { color: ${DARK.bad}; }
 .exported:empty { display: none; }
+@media print {
+  .w { display: none !important; }
+}
 @media (prefers-reduced-motion: reduce) {
   .w, .w.lifted { transition: none; }
   .w.enter, .w.unfolding .card, .line.fresh { animation: none; }

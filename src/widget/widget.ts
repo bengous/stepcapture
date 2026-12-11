@@ -16,8 +16,11 @@ import { Drag } from "./drag.ts";
 import { nudged, pointOf, snapped } from "./snap.ts";
 import type { Point, Size } from "./snap.ts";
 
-/** The widget comes back by itself if the service worker never says the capture is over. */
-const CAPTURE_SAFETY_MS = 3000;
+/**
+ * The widget comes back by itself if the service worker never says the capture is over: later than the service worker
+ * waits for the page to answer (`WIDGET_OFF_WAIT_MS` in `out-of-shot.ts`), so that it never comes back before a capture.
+ */
+const CAPTURE_SAFETY_MS = 5000;
 /** How long the widget takes to appear; it is not animated into place meanwhile. */
 const ENTER_MS = 300;
 
@@ -124,11 +127,27 @@ function settle(): void {
   }
 }
 
-// A page that empties `<html>` or writes its document again takes the widget off: it goes back.
+/** How many times the widget goes back into a page that takes it off, until the service worker sends it again. */
+const PUT_BACK_TRIES = 3;
+/** The wait before it goes back the first time; each next wait is twice the last. */
+const PUT_BACK_FIRST_MS = 100;
+let putBack = 0;
+let putting: ReturnType<typeof setTimeout> | undefined;
+
+// A page that empties `<html>` or writes its document again takes the widget off: it goes back, from a timer and a few
+// times at most. Put back at once, it would meet a page that removes it at once again, both forever, and the tab freezes.
 const keeper = new MutationObserver(() => {
-  if (view !== null && !host.isConnected) {
-    render();
+  if (view === null || host.isConnected || putting !== undefined || putBack >= PUT_BACK_TRIES) {
+    return;
   }
+  putting = setTimeout(
+    () => {
+      putting = undefined;
+      putBack += 1;
+      render();
+    },
+    PUT_BACK_FIRST_MS * 2 ** putBack,
+  );
 });
 
 /** Places the widget without its move animation for the next `frames` frames. */
@@ -194,6 +213,7 @@ function render(): void {
 
 /** Shows the widget as the service worker sends it, or takes it off with `null`. */
 export function showWidget(next: WidgetView | null): void {
+  putBack = 0;
   if (view === null) {
     place = null;
     seen = next?.count ?? 0;
@@ -203,18 +223,21 @@ export function showWidget(next: WidgetView | null): void {
 }
 
 /** Resolves once the page has been drawn: the next frame draws what changed before it, the one after has been shown. */
-function drawn(): Promise<true> {
+function drawn(): Promise<void> {
   return new Promise((resolve) => {
     requestAnimationFrame(() => {
       requestAnimationFrame(() => {
-        resolve(true);
+        resolve();
       });
     });
   });
 }
 
-/** Takes the widget off the screen for a capture, answered once the page is drawn without it; `false` brings it back. */
-export function widgetCapturing(on: boolean): Promise<true> {
+/**
+ * Takes the widget off the screen for a capture, answered once the page is drawn without it: whether it is still off
+ * then, which it is not if it came back by itself meanwhile. `false` brings it back.
+ */
+export function widgetCapturing(on: boolean): Promise<boolean> {
   const wasShown = onScreen();
   clearTimeout(safety);
   capturing = on ? capturing + 1 : Math.max(0, capturing - 1);
@@ -225,7 +248,7 @@ export function widgetCapturing(on: boolean): Promise<true> {
     }, CAPTURE_SAFETY_MS);
   }
   hostStyle(shows(), scale());
-  return on && wasShown ? drawn() : Promise.resolve(true);
+  return on && wasShown ? drawn().then(() => !onScreen()) : Promise.resolve(true);
 }
 
 /** Takes the widget off while the tester points at an element, which it must neither hide nor be. */
@@ -285,8 +308,38 @@ function onKey(event: KeyboardEvent): void {
 const fromWidget = (event: Event): boolean =>
   host.isConnected && event.composedPath().includes(host);
 
+// A press that began on the page goes on over the widget: its moves and its release are the page's (a slider, a column
+// resized, a map panned), until the mouse button is up.
+const PAGE_PRESS_GOES_ON: ReadonlySet<string> = new Set([
+  "pointermove",
+  "pointerup",
+  "pointerover",
+  "pointerout",
+  "mousemove",
+  "mouseup",
+  "mouseover",
+  "mouseout",
+]);
+let pagePress = false;
+
+/** Whether `event`, on the widget, belongs to a press the page started. */
+function ofPagePress(event: Event, onWidget: boolean): boolean {
+  if (event.type === "pointerdown") {
+    pagePress = !onWidget;
+  }
+  const goesOn = pagePress && PAGE_PRESS_GOES_ON.has(event.type);
+  // A mouse's press ends with the `mouseup` after its `pointerup`; a finger's or a pen's with its `pointerup`.
+  const touchUp =
+    event instanceof PointerEvent && event.type === "pointerup" && event.pointerType !== "mouse";
+  if (touchUp || event.type === "mouseup" || event.type === "pointercancel") {
+    pagePress = false;
+  }
+  return goesOn;
+}
+
 function guard(event: Event): void {
-  if (!fromWidget(event)) {
+  const onWidget = fromWidget(event);
+  if (ofPagePress(event, onWidget) || !onWidget) {
     return;
   }
   event.stopImmediatePropagation();

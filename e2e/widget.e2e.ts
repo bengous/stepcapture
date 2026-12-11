@@ -5,20 +5,20 @@
 // step, no focus taken from the field the tester is in. Its buttons point at an expected result, stop and export, and
 // no exported screenshot shows it, while a screenshot of the page taken meanwhile does. On the kit's form, in
 // Playwright's Chromium with the unpacked extension. Usage: bun e2e/widget.e2e.ts (after bun run build).
-import type { CDPSession, Page } from "playwright";
+import type { Page } from "playwright";
 import { z } from "zod";
 
-import { SessionSchema } from "../src/export/session.ts";
-import type { Surface } from "../src/settings/defaults.ts";
 import { DARK } from "../src/theme/palette.ts";
 import { launch, popupDriver, readExport, rgbOf, startApp } from "./kit.ts";
 import { colourIn } from "./pixels.ts";
 import type { Box } from "./pixels.ts";
+import { checker, clickPart, partOf, storeOf, until, widgetShown } from "./widget-kit.ts";
 
 const { server, origin } = startApp();
 const { context, worker, port } = await launch({ headless: true });
 const popup = popupDriver(worker, port);
-const failures: string[] = [];
+const { check, failures } = checker();
+const { session, stepCount, place, chooseSurface } = storeOf(worker);
 const workerErrors: string[] = [];
 worker.on("console", (message) => {
   if (message.type() === "error") {
@@ -26,125 +26,15 @@ worker.on("console", (message) => {
   }
 });
 
-function check(name: string, passed: boolean, detail = ""): void {
-  console.log(`${passed ? "ok  " : "FAIL"} ${name}${passed || detail === "" ? "" : `\n${detail}`}`);
-  if (!passed) {
-    failures.push(name);
-  }
-}
-
-const PlaceSchema = z.object({ x: z.number(), y: z.number(), open: z.boolean() });
 const ExportedJson = z.object({
   steps: z.array(z.object({ shot: z.string().nullable(), framedShot: z.string().nullable() })),
 });
 /** The widget's card in the theme's dark scheme, as a screenshot shows it. */
 const WIDGET_FILL = rgbOf(DARK.surface) as [number, number, number];
 
-async function session(): Promise<z.infer<typeof SessionSchema> | null> {
-  const stored: unknown = await worker.evaluate(
-    async () => (await chrome.storage.local.get("session"))["session"] ?? null,
-  );
-  return SessionSchema.nullable().parse(stored);
-}
-
-const stepCount = async (): Promise<number> => (await session())?.steps.length ?? 0;
-
-async function until(
-  what: string,
-  test: () => Promise<boolean>,
-  tries = 50,
-  everyMs = 100,
-): Promise<boolean> {
-  for (let tried = 0; tried < tries; tried += 1) {
-    if (await test()) {
-      return true;
-    }
-    await Bun.sleep(everyMs);
-  }
-  console.log(`(waited for ${what} in vain)`);
-  return false;
-}
-
-async function place(): Promise<z.infer<typeof PlaceSchema> | null> {
-  const kept: unknown = await worker.evaluate(
-    async () => (await chrome.storage.local.get("widgetPlace"))["widgetPlace"] ?? null,
-  );
-  return PlaceSchema.nullable().parse(kept);
-}
-
-interface Node {
-  readonly nodeId: number;
-  readonly attributes?: readonly string[];
-  readonly children?: readonly Node[];
-  readonly shadowRoots?: readonly Node[];
-}
-
-/** The node of the page's tree, closed shadow roots included, whose attribute `name` holds the word `word`. */
-function findNode(node: Node, name: string, word: string): Node | null {
-  const attributes = node.attributes ?? [];
-  for (let at = 0; at < attributes.length; at += 2) {
-    if (attributes[at] === name && (attributes[at + 1] ?? "").split(" ").includes(word)) {
-      return node;
-    }
-  }
-  for (const child of [...(node.shadowRoots ?? []), ...(node.children ?? [])]) {
-    const found = findNode(child, name, word);
-    if (found !== null) {
-      return found;
-    }
-  }
-  return null;
-}
-
-/** Where a part of the widget is drawn, read through DevTools, which sees into its closed shadow root. */
-async function partOf(
-  cdp: CDPSession,
-  name: string,
-  word: string,
-): Promise<(Box & { readonly nodeId: number }) | null> {
-  const { root } = (await cdp.send("DOM.getDocument", { depth: -1, pierce: true })) as {
-    root: Node;
-  };
-  const node = findNode(root, name, word);
-  if (node === null) {
-    return null;
-  }
-  const { model } = await cdp.send("DOM.getBoxModel", { nodeId: node.nodeId });
-  const [x = 0, y = 0, right = 0, , , bottom = 0] = model.border;
-  return { x, y, width: right - x, height: bottom - y, nodeId: node.nodeId };
-}
-
-async function clickPart(app: Page, cdp: CDPSession, name: string, word: string): Promise<void> {
-  const part = await partOf(cdp, name, word);
-  if (part === null) {
-    throw new Error(`The widget shows no ${name}=${word}.`);
-  }
-  await app.mouse.click(part.x + part.width / 2, part.y + part.height / 2);
-}
-
 /** What the page itself heard, by listeners on its window and document, capturing, as a page's own would be. */
 const heard = (app: Page): Promise<string[]> =>
   app.evaluate(() => (globalThis as unknown as { heard: string[] }).heard.splice(0));
-
-const widgetShown = (app: Page): Promise<boolean> =>
-  app.evaluate(() => {
-    const host = document.querySelector("stepcapture-widget");
-    return host !== null && getComputedStyle(host).visibility === "visible";
-  });
-
-/** Chooses where the recording shows, as the settings page saves it. */
-async function chooseSurface(surface: Surface): Promise<void> {
-  await worker.evaluate(async (chosen) => {
-    await chrome.storage.local.set({
-      settings: {
-        folder: "stepcapture",
-        maskByDefault: false,
-        imageFormat: "png",
-        surface: chosen,
-      },
-    });
-  }, surface);
-}
 
 // The toolbar icon: the side panel by default, the popup once the widget is chosen.
 const opens = (): Promise<{ popup: string; panel: boolean }> =>
@@ -159,16 +49,7 @@ check(
   byDefault.panel && byDefault.popup === "",
   JSON.stringify(byDefault),
 );
-await worker.evaluate(async () => {
-  await chrome.storage.local.set({
-    settings: {
-      folder: "stepcapture",
-      maskByDefault: false,
-      imageFormat: "png",
-      surface: "widget",
-    },
-  });
-});
+await chooseSurface("widget");
 await until("the popup to come back", async () => (await opens()).popup.endsWith("popup.html"));
 const withWidget = await opens();
 check(

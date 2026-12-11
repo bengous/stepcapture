@@ -280,7 +280,7 @@ listen("focusout", onFocusOut, true);
 listen("submit", onSubmit, true);
 
 chrome.runtime.onMessage.addListener(
-  (message: PageMessage, _sender, respond: (reply: FieldsReport | Located | true) => void) => {
+  (message: PageMessage, _sender, respond: (reply: FieldsReport | Located | boolean) => void) => {
     if (message.type === "capturing") {
       if (globalThis.window !== globalThis.top) {
         return false;
