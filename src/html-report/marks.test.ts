@@ -1,11 +1,11 @@
 import { describe, expect, test } from "bun:test";
 
 import {
-  areasOf,
-  drawnMarks,
   LABEL_LIMIT,
+  readHidden,
   readMarks,
   relabel,
+  withHidden,
   withMark,
   withoutMark,
 } from "./marks.ts";
@@ -15,8 +15,7 @@ const SIZE = { width: 1280, height: 800 };
 const ARROW: Mark = { kind: "arrow", x1: 10, y1: 20, x2: 300, y2: 200 };
 const BOX: Mark = { kind: "box", x: 100, y: 100, w: 200, h: 50 };
 const LABEL: Mark = { kind: "label", x: 400, y: 300, text: "Prix" };
-const HIDE: Mark = { kind: "hide", x: 0, y: 0, w: 1280, h: 40 };
-const ALL: Marks = { ...SIZE, items: [ARROW, BOX, LABEL, HIDE] };
+const ALL: Marks = { ...SIZE, items: [ARROW, BOX, LABEL] };
 
 describe("readMarks", () => {
   test("reads back what the page wrote", () => {
@@ -33,6 +32,7 @@ describe("readMarks", () => {
         { ...LABEL, text: "  " },
         { ...LABEL, text: "x".repeat(LABEL_LIMIT + 50) },
         { kind: "circle", x: 1, y: 1 },
+        { kind: "hide", x: 0, y: 0, w: 10, h: 10 },
         { kind: "arrow", x1: Number.NaN, y1: 0, x2: 0, y2: 0 },
         "nonsense",
         null,
@@ -69,7 +69,7 @@ describe("changing a step's marks", () => {
   });
 
   test("takes a mark away, and gives none when it was the last", () => {
-    expect(withoutMark(ALL, 1)?.items).toEqual([ARROW, LABEL, HIDE]);
+    expect(withoutMark(ALL, 1)?.items).toEqual([ARROW, LABEL]);
     expect(withoutMark({ ...SIZE, items: [BOX] }, 0)).toBeUndefined();
     expect(withoutMark(undefined, 0)).toBeUndefined();
   });
@@ -83,10 +83,34 @@ describe("changing a step's marks", () => {
       text: "y".repeat(LABEL_LIMIT),
     });
   });
+});
 
-  test("tells the areas hidden from the marks drawn", () => {
-    expect(areasOf(ALL)).toEqual([HIDE]);
-    expect(drawnMarks(ALL)).toEqual({ ...SIZE, items: [ARROW, BOX, LABEL] });
-    expect(drawnMarks({ ...SIZE, items: [HIDE] })).toBeUndefined();
+describe("areas hidden", () => {
+  const AREA = { kind: "hide", x: 0, y: 0, w: 1280, h: 40 } as const;
+
+  test("are kept with the step they were drawn on and its image's size, a hundred at most", () => {
+    const one = withHidden([], 3, SIZE, AREA);
+    expect(one).toEqual([{ ...AREA, ...SIZE, ref: 3 }]);
+    const full = Array.from({ length: 100 }, () => one[0] ?? { ...AREA, ...SIZE, ref: 3 });
+    expect(withHidden(full, 3, SIZE, AREA)).toBe(full);
+  });
+
+  test("are read back inside their image, on a step of the recording", () => {
+    const kept = { ...AREA, ...SIZE, ref: 2 };
+    expect(
+      readHidden(
+        [
+          kept,
+          { ...kept, ref: 7 },
+          { ...kept, ref: 1.5 },
+          { ...kept, w: 1281 },
+          { ...kept, width: -1 },
+          { ...kept, kind: "box" },
+          "nonsense",
+        ],
+        7,
+      ),
+    ).toEqual([kept, { ...kept, kind: "hide" }]);
+    expect(readHidden("nonsense", 7)).toEqual([]);
   });
 });

@@ -1,13 +1,14 @@
 // What a person changes in the report, kept apart from the recording: the steps' order, the ones set aside, the
-// parts' titles, and for a step its title, its comment, its phase (`phases.ts` guesses it) and its marks. The recording (`steps.json`) is never changed:
-// the report shows the recording through its story, and a story nobody touched is the recording as it was.
+// parts' titles, the areas hidden on the screenshots (`hidden.ts`), and for a step its title, its comment, its phase
+// (`phases.ts` guesses it) and its marks. The recording (`steps.json`) is never changed: the report shows the
+// recording through its story, and a story nobody touched is the recording as it was.
 //
 // The service worker writes the page with the story the recording gives (`storyOf`); the page's script (`editor/`)
 // changes it and writes the page again with it inside. Neither reads it with zod: the page's script carries no zod,
 // so `readStory` takes what it can of a story read back from a page and leaves the rest.
 import type { Step } from "../export/session.ts";
-import { drawnMarks, readMarks } from "./marks.ts";
-import type { Marks } from "./marks.ts";
+import { readHidden, readMarks } from "./marks.ts";
+import type { Hidden, Marks } from "./marks.ts";
 
 /** Where a step sits in a test written as "Given … When … Then …". */
 export type Phase = "given" | "when" | "then";
@@ -46,6 +47,10 @@ export interface Story {
   readonly items: readonly StoryItem[];
   /** The steps set aside, by their index in `steps.json`, in the order they were set aside. */
   readonly removed: readonly number[];
+  /** Of the steps set aside, those the person had titled, commented, phased or marked, kept whole for "↺". */
+  readonly aside?: readonly StoryStep[];
+  /** The areas hidden on the screenshots (`hidden.ts`); none in a page saved, whose images hold them painted over. */
+  readonly hidden?: readonly Hidden[];
 }
 
 /** The story of a recording nobody changed: every step, in the order the tester acted. */
@@ -64,6 +69,7 @@ export function isUntouched(story: Story, stepCount: number): boolean {
     story.title === null &&
     story.summary === "" &&
     story.removed.length === 0 &&
+    (story.hidden ?? []).length === 0 &&
     story.items.length === stepCount &&
     story.items.every(
       (item, at) =>
@@ -116,6 +122,21 @@ function readItem(entry: unknown, isRef: (ref: unknown) => ref is number): Story
 
 const listOf = (value: unknown): readonly unknown[] => (Array.isArray(value) ? value : []);
 
+/** The steps set aside kept whole, read back: one each, of the steps `removed` only. */
+function readAside(value: unknown, removed: readonly number[]): StoryStep[] {
+  const kept = new Set<number>();
+  const isAside = (ref: unknown): ref is number =>
+    typeof ref === "number" && removed.includes(ref) && !kept.has(ref);
+  return listOf(value).flatMap((entry) => {
+    const item = readItem(entry, isAside);
+    if (item?.type !== "step") {
+      return [];
+    }
+    kept.add(item.ref);
+    return [item];
+  });
+}
+
 /**
  * A story read back from a page, for a recording of `stepCount` steps. What is not a story's is left out, a step or
  * a part that comes twice too; a step that is neither shown nor set aside is shown at the end, so that no step of the
@@ -154,11 +175,15 @@ export function readStory(value: unknown, stepCount: number): Story {
       items.push({ type: "step", ref });
     }
   }
+  const hidden = readHidden(raw["hidden"], stepCount);
+  const aside = readAside(raw["aside"], removed);
   return {
     title: text(raw["title"], TITLE_LIMIT) ?? null,
     summary: text(raw["summary"], COMMENT_LIMIT) ?? "",
     items,
     removed,
+    ...(hidden.length === 0 ? {} : { hidden }),
+    ...(aside.length === 0 ? {} : { aside }),
   };
 }
 
@@ -203,10 +228,18 @@ export function removeItem(story: Story, index: number): Story {
   if (item === undefined) {
     return story;
   }
+  if (item.type === "section") {
+    return withItems(
+      story,
+      story.items.filter((_, at) => at !== index),
+    );
+  }
+  const kept = Object.keys(item).length > 2 ? [...(story.aside ?? []), item] : (story.aside ?? []);
   return {
     ...story,
     items: story.items.filter((_, at) => at !== index),
-    removed: item.type === "step" ? [...story.removed, item.ref] : story.removed,
+    removed: [...story.removed, item.ref],
+    ...(kept.length === 0 ? {} : { aside: kept }),
   };
 }
 
@@ -224,8 +257,15 @@ export function restoreStep(story: Story, ref: number): Story {
     }
   }
   const items = [...story.items];
-  items.splice(at, 0, { type: "step", ref });
-  return { ...story, items, removed: story.removed.filter((one) => one !== ref) };
+  items.splice(at, 0, story.aside?.find((one) => one.ref === ref) ?? { type: "step", ref });
+  const { aside: _gone, ...rest } = story;
+  const aside = (story.aside ?? []).filter((one) => one.ref !== ref);
+  return {
+    ...rest,
+    items,
+    removed: story.removed.filter((one) => one !== ref),
+    ...(aside.length === 0 ? {} : { aside }),
+  };
 }
 
 /** Puts a new part's title before the item at `index`. */
@@ -317,19 +357,4 @@ export function retitle(story: Story, title: string): Story {
 
 export function summarize(story: Story, summary: string): Story {
   return { ...story, summary: text(summary, COMMENT_LIMIT) ?? "" };
-}
-
-/** The story as the page saves it: the areas hidden are painted over in the images saved, and drawn no more. */
-export function withoutAreas(story: Story): Story {
-  return withItems(
-    story,
-    story.items.map((item) => {
-      if (item.type !== "step" || item.marks === undefined) {
-        return item;
-      }
-      const { marks, ...step } = item;
-      const drawn = drawnMarks(marks);
-      return drawn === undefined ? step : { ...step, marks: drawn };
-    }),
-  );
 }

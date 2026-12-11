@@ -5,8 +5,8 @@
 // through the templates, which escape every value.
 import type { StepFiles } from "../../export/report.ts";
 import type { Session } from "../../export/session.ts";
+import type { Twins } from "../hidden.ts";
 import type { PageScript } from "../page.ts";
-import type { Twins } from "../pieces.ts";
 import { reportShot } from "../shot.ts";
 import type { ReportShot } from "../shot.ts";
 import { readStory, storyOf } from "../story.ts";

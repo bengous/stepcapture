@@ -17,7 +17,6 @@ import {
   splitByPage,
   storyOf,
   summarize,
-  withoutAreas,
 } from "./story.ts";
 import type { Story } from "./story.ts";
 
@@ -32,7 +31,7 @@ const MARKS = {
   height: 800,
   items: [
     { kind: "box", x: 10, y: 10, w: 100, h: 40 },
-    { kind: "hide", x: 0, y: 0, w: 1280, h: 30 },
+    { kind: "label", x: 20, y: 80, text: "Prix" },
   ],
 } as const;
 
@@ -77,6 +76,23 @@ describe("moving, setting aside, putting back", () => {
     expect(back.removed).toEqual([2]);
     expect(restoreStep(back, 4)).toBe(back);
     expect(order(restoreStep(removeItem(fresh(), 0), 0))).toBe("0 1 2 3 4 5 6");
+  });
+
+  test("gives a step back as the person left it: its title, comment, phase and marks", () => {
+    const shaped = editStep(fresh(), 3, {
+      title: "Se connecter",
+      comment: "Vu",
+      phase: "when",
+      marks: MARKS,
+    });
+    const aside = removeItem(shaped, 3);
+    expect(aside.aside).toEqual([
+      { type: "step", ref: 3, title: "Se connecter", comment: "Vu", phase: "when", marks: MARKS },
+    ]);
+    expect(readStory(JSON.parse(JSON.stringify(aside)), STEPS.length)).toEqual(aside);
+    const back = restoreStep(aside, 3);
+    expect(back).toEqual(shaped);
+    expect(removeItem(fresh(), 3).aside).toBeUndefined();
   });
 
   test("names a new part one past the largest number taken", () => {
@@ -146,16 +162,6 @@ describe("marks", () => {
     expect(marksOf(marked, 3)).toEqual(MARKS);
     expect(marksOf(marked, 2)).toBeUndefined();
     expect(marksOf(editStep(marked, 3, { marks: undefined }), 3)).toBeUndefined();
-  });
-
-  test("are saved without the areas hidden, which the images saved hold painted over", () => {
-    const saved = withoutAreas(
-      editStep(editStep(fresh(), 3, { marks: MARKS }), 4, {
-        marks: { ...MARKS, items: [MARKS.items[1]] },
-      }),
-    );
-    expect(marksOf(saved, 3)?.items).toEqual([MARKS.items[0]]);
-    expect(marksOf(saved, 4)).toBeUndefined();
   });
 });
 

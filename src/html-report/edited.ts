@@ -1,11 +1,10 @@
 // What the report exports of the recording as the person shaped it: `steps.md` and `steps.json` in the story's
-// order, with its parts, phases, titles, comments and the marks drawn on its screenshots. The zip's own `steps.md` and `steps.json` stay the recording
-// as it was: these are made from the page, when the person asks for them.
+// order, with its parts, phases, titles, comments and the marks drawn on its screenshots. The zip's own `steps.md`
+// and `steps.json` stay the recording as it was: these are made from the page, when the person asks for them.
 import { maskLine, recordedLine, STEP_GUIDE, stepMarkdown } from "../export/report.ts";
 import type { StepFiles } from "../export/report.ts";
 import type { Session, Step } from "../export/session.ts";
 import { titleOf } from "./cover.ts";
-import { drawnMarks } from "./marks.ts";
 import type { Mark, Marks } from "./marks.ts";
 import { phasesOf } from "./phases.ts";
 import { expectedOf } from "./step.ts";
@@ -43,7 +42,7 @@ function shaped(session: Session, story: Story): readonly Shaped[] {
         part,
         title: item.title ?? null,
         comment: item.comment ?? null,
-        marks: drawnMarks(item.marks) ?? null,
+        marks: item.marks ?? null,
       });
     }
   }

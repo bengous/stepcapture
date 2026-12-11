@@ -5,12 +5,12 @@ import { folderName } from "../../export/report.ts";
 import { titleOf } from "../cover.ts";
 import { EXPORTERS } from "../exports.ts";
 import type { ExportKind } from "../exports.ts";
+import { withoutHidden } from "../hidden.ts";
 import { encodeHtml } from "../html.ts";
 import { EDIT } from "../labels.ts";
 import { pageHtml } from "../page.ts";
-import { withoutAreas } from "../story.ts";
 import type { Story } from "../story.ts";
-import { savedShots } from "./burn.ts";
+import type { Painter } from "./burn.ts";
 import { notice } from "./notice.ts";
 import type { PageData } from "./page-data.ts";
 import { download, savePage } from "./save.ts";
@@ -23,15 +23,15 @@ export interface Files {
 }
 
 /** The page with `story`, as the file saved: the areas hidden painted over in its screenshots, drawn no more. */
-async function page(data: PageData, story: Story): Promise<Blob> {
+async function page(data: PageData, painter: Painter, story: Story): Promise<Blob> {
   const { session } = data;
-  const shots = await savedShots(data, story);
+  const shots = await painter.saved(story);
   return new Blob(
     [
       encodeHtml(
         pageHtml({
           session,
-          story: withoutAreas(story),
+          story: withoutHidden(story),
           shots,
           json: data.json,
           sheets: data.sheets,
@@ -44,7 +44,7 @@ async function page(data: PageData, story: Story): Promise<Blob> {
   );
 }
 
-export function files(data: PageData): Files {
+export function files(data: PageData, painter: Painter): Files {
   const { session } = data;
   /** The file saved last, which "Enregistrer" writes again. */
   let handle: FileHandle | null = null;
@@ -54,7 +54,7 @@ export function files(data: PageData): Files {
       const name = `${folderName({ startedAt: session.startedAt, name: titleOf(session, story) })}.html`;
       const linked = data.shots.some((shot) => shot !== null && !shot.embedded);
       try {
-        const saved = await savePage(() => page(data, story), name, asNew ? null : handle);
+        const saved = await savePage(() => page(data, painter, story), name, asNew ? null : handle);
         if (saved.how === "cancelled") {
           return false;
         }
@@ -71,7 +71,10 @@ export function files(data: PageData): Files {
     export: (story, kind) => {
       const { make } = EXPORTERS[kind];
       if (make === "print") {
-        window.print();
+        // Printed once the screenshots shown hold the areas hidden painted over, as the file saved does.
+        void painter.ready().then(() => {
+          window.print();
+        });
         return;
       }
       const file = make({ recorded: data.recorded, session, story, files: data.files });

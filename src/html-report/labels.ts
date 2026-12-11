@@ -193,9 +193,23 @@ export const EDIT = {
   markText: "Texte de l'annotation",
   newLabel: "Texte",
   unmark: "Retirer cette annotation",
+  hiddenArea: (steps: number): string =>
+    steps > 1 ? `Zone masquée · ${String(steps)} étapes` : "Zone masquée",
+  hiddenOn: (steps: number): string =>
+    steps > 1
+      ? `Zone masquée sur ${String(steps)} étapes, celles qui montrent cette même capture. Les autres captures restent telles quelles.`
+      : "Zone masquée sur cette étape seule : les autres captures restent telles quelles.",
+  marksFull: "Cette capture a déjà 100 annotations : retirez-en une pour en ajouter.",
+  hiddenFull: "Le rapport a déjà 100 zones masquées : enregistrez, puis masquez les suivantes.",
+  noHide:
+    "Masquer n'est pas proposé : les captures sont des fichiers à côté du rapport, que la page ne peut pas repeindre.",
+  hiddenEverywhere: "Masquée sur chaque étape qui montre cette capture, même retirée",
+  unhide: "Ne plus masquer cette zone",
   markHint: "Choisissez l'outil, puis tracez sur la capture ; Échap le repose.",
   markHideHint:
     "Masquer une zone : elle est peinte dans l'image du fichier enregistré, sur chaque étape qui montre cette image.",
+  hideNote:
+    "Une zone masquée l'est pour de bon une fois le fichier enregistré : l'image enregistrée la garde peinte, sans retour. D'ici là, ✕ ou Annuler la rendent.",
   stepRemoved: "Étape retirée : elle reste dans la liste des étapes, sous « Retirées ».",
   sectionRemoved: "Titre retiré.",
   splitHint: "Met un titre de partie par page visitée, à la place des titres qu'il y a",
@@ -226,5 +240,8 @@ export const CHANGES = {
   split: "découper par page",
   mark: "annoter une capture",
   unmark: "retirer une annotation",
+  hide: "masquer une zone",
+  moveMark: "déplacer une annotation",
+  unhide: "ne plus masquer une zone",
   markText: "le texte d'une annotation",
 } as const;

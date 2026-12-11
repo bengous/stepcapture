@@ -514,6 +514,50 @@ body:not(.editing) .step.arrival .content {
   user-select: none;
   -webkit-user-drag: none;
 }
+/* While editing, a mark of a step is dragged to move it, unless a tool draws; its line and its shape light together. */
+body.editing .picture:not(.drawing) .marks .mark-shape {
+  cursor: move;
+  pointer-events: auto;
+}
+.marks .mark-number circle {
+  fill: var(--annotation-edge);
+  stroke: var(--annotation);
+  stroke-width: 2;
+}
+.marks .mark-number text {
+  font-family: var(--sans);
+  font-weight: 700;
+  text-anchor: middle;
+  fill: var(--annotation);
+}
+.marks .mark-shape[data-lit] :is(line, rect):not(:first-child) {
+  stroke-dasharray: 6 4;
+}
+.mark-list li[data-lit] {
+  outline: 2px solid var(--annotation);
+  outline-offset: 2px;
+  border-radius: 4px;
+}
+.mark-index {
+  display: inline-grid;
+  place-items: center;
+  min-width: 1.4em;
+  height: 1.4em;
+  border: 2px solid var(--annotation);
+  border-radius: 50%;
+  font-size: 0.8em;
+  font-weight: 700;
+  color: var(--ink);
+}
+.hide-note {
+  flex-basis: 100%;
+  margin: 0;
+  font-size: 0.875rem;
+  color: var(--ink);
+}
+.mark-tools:not(:has([data-tool="hide"][aria-pressed="true"], .area-line)) .hide-note {
+  display: none;
+}
 
 /* On a narrow screen, a tighter toolbar, whose secondary buttons keep their sign or a short word. */
 @media (max-width: 40rem) {

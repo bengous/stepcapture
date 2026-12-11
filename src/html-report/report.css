@@ -430,29 +430,28 @@ q {
   overflow: visible;
   pointer-events: none;
 }
-.marks .mark-shape line,
-.marks .mark-shape rect {
+.marks .mark-shape :is(line, rect) {
   fill: none;
-  stroke: var(--highlight);
+  stroke: var(--annotation);
   stroke-linecap: round;
   stroke-linejoin: round;
 }
 .marks .mark-shape :is(line, rect):first-child {
-  stroke: var(--highlight-edge);
+  stroke: var(--annotation-edge);
 }
 .marks .mark-shape polygon {
-  fill: var(--highlight);
-  stroke: var(--highlight-edge);
+  fill: var(--annotation);
+  stroke: var(--annotation-edge);
   stroke-linejoin: round;
 }
-.mark-label rect {
-  fill: var(--highlight);
-  stroke: var(--highlight-edge);
+.marks .mark-label rect {
+  fill: var(--annotation);
+  stroke: var(--annotation-edge);
 }
-.mark-label text {
+.marks .mark-label text {
   font-family: var(--sans);
   font-weight: 600;
-  fill: var(--highlight-edge);
+  fill: var(--annotation-text);
 }
 .mark-area {
   fill: var(--hidden-area);

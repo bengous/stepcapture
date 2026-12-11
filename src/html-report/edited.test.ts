@@ -28,7 +28,6 @@ const STORY = summarize(
             height: 800,
             items: [
               { kind: "arrow", x1: 10, y1: 20, x2: 300, y2: 200 },
-              { kind: "hide", x: 0, y: 0, w: 1280, h: 40 },
               { kind: "label", x: 400, y: 300, text: 'Le "prix"' },
             ],
           },

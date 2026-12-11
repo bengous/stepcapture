@@ -129,7 +129,7 @@ function render(linked = false): string {
 
 /** The tools a page offers to draw on its screenshots. */
 const tools = (markup: string): string[] =>
-  [...markup.matchAll(/data-tool="(\w+)"/gu)].map((found) => found[1] ?? "");
+  [...markup.matchAll(/data-action="tool" data-tool="(\w+)"/gu)].map((found) => found[1] ?? "");
 
 describe("sessionHtml", () => {
   const whole = render();

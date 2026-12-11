@@ -1,14 +1,17 @@
 // Drawing on a step's screenshot with the mouse, while the page is edited: the person picks a tool under the
 // screenshot, then drags on it (an arrow, a frame, an area to hide) or clicks it (a text). What is drawn shows as it
-// is dragged, and becomes a mark of the step on release: one change, which "Annuler" takes back. Échap puts the
-// tool down.
+// is dragged, and becomes a mark of the step on release: one change, which "Annuler" takes back. The page says how
+// many steps an area hidden reaches, and when no more marks fit. Échap puts the tool down.
+import { hide } from "../hidden.ts";
+import type { Twins } from "../hidden.ts";
 import { htmlText } from "../html.ts";
 import { CHANGES, EDIT } from "../labels.ts";
-import { markShape } from "../mark-view.ts";
-import { MARK_KINDS, withMark } from "../marks.ts";
-import type { Mark, MarkKind } from "../marks.ts";
+import { markShape } from "../mark-shapes.ts";
+import { TOOL_KINDS, withMark } from "../marks.ts";
+import type { Drawn, Tool as Kind } from "../marks.ts";
 import { editStep, marksOf } from "../story.ts";
 import type { Editor } from "./actions.ts";
+import { notice } from "./notice.ts";
 
 /** The shortest arrow and the smallest frame drawn, in the image's pixels: less is a slip of the mouse. */
 const SMALLEST = 6;
@@ -25,7 +28,7 @@ interface Point {
 /** The tool picked, and the step whose screenshot it draws on. */
 interface Tool {
   readonly ref: number;
-  readonly kind: MarkKind;
+  readonly kind: Kind;
 }
 
 export interface Drawing {
@@ -33,13 +36,15 @@ export interface Drawing {
   pick: (ref: number, kind: string) => void;
   /** Says on the page which tool is picked, after the page is drawn again. */
   show: () => void;
+  /** Puts the tool down, when the page is read. */
+  drop: () => void;
 }
 
 const clamp = (value: number, most: number): number =>
   Math.round(Math.min(most, Math.max(0, value)));
 
 /** Where `event` is on `image`, in the image's own pixels, inside it. */
-function pointOn(event: PointerEvent, image: HTMLImageElement): Point {
+export function pointOn(event: PointerEvent, image: HTMLImageElement): Point {
   const box = image.getBoundingClientRect();
   return {
     x: clamp(((event.clientX - box.left) / box.width) * image.naturalWidth, image.naturalWidth),
@@ -48,7 +53,7 @@ function pointOn(event: PointerEvent, image: HTMLImageElement): Point {
 }
 
 /** The mark `kind` from `from` to `to`; `null` when it is too small to be meant. */
-function markOf(kind: MarkKind, from: Point, to: Point): Mark | null {
+function markOf(kind: Kind, from: Point, to: Point): Drawn | null {
   switch (kind) {
     case "arrow":
       return Math.hypot(to.x - from.x, to.y - from.y) < SMALLEST
@@ -88,10 +93,18 @@ interface Stroke {
   readonly layer: SVGSVGElement;
 }
 
-/** The tool picked and the stroke under way, which the listeners share. */
+/** The tool picked and the stroke under way, which the listeners share, and the steps that share a screenshot. */
 interface State {
   tool: Tool | null;
   stroke: Stroke | null;
+  readonly twins: Twins;
+}
+
+/** What was drawn on: the step, its image, and the steps that show that image too. */
+interface Kept {
+  readonly ref: number;
+  readonly image: HTMLImageElement;
+  readonly twins: Twins;
 }
 
 const sizeOf = (image: HTMLImageElement): Size => ({
@@ -117,16 +130,27 @@ function pictureUnder(target: EventTarget | null, state: State, editor: Editor):
   return picture !== null && refOf(picture) === state.tool?.ref ? picture : null;
 }
 
-/** Makes what was drawn a mark of the step, and puts a text's field under the focus to write it. */
-function keep(
-  steps: HTMLElement,
-  editor: Editor,
-  ref: number,
-  image: HTMLImageElement,
-  mark: Mark,
-): void {
-  const marks = withMark(marksOf(editor.story, ref), sizeOf(image), mark);
-  editor.change(CHANGES.mark, editStep(editor.story, ref, { marks }));
+/**
+ * Makes what was drawn a mark of the step, or an area hidden on its image, and puts a text's field under the focus to
+ * write it.
+ */
+function keep(steps: HTMLElement, editor: Editor, stroke: Kept, mark: Drawn): void {
+  const { ref, image, twins } = stroke;
+  const { story } = editor;
+  if (mark.kind === "hide") {
+    const next = hide(story, ref, sizeOf(image), mark);
+    const full = next.hidden?.length === story.hidden?.length;
+    editor.change(CHANGES.hide, next);
+    notice(full ? EDIT.hiddenFull : EDIT.hiddenOn(twins(ref).length));
+    return;
+  }
+  const before = marksOf(story, ref);
+  const marks = withMark(before, sizeOf(image), mark);
+  if (marks === before) {
+    notice(EDIT.marksFull);
+    return;
+  }
+  editor.change(CHANGES.mark, editStep(story, ref, { marks }));
   if (mark.kind === "label") {
     const field = steps.querySelector<HTMLInputElement>(
       `article.step[data-ref="${String(ref)}"] [data-field=label][data-mark="${String(marks.items.length - 1)}"]`,
@@ -169,7 +193,7 @@ function listenStrokes(steps: HTMLElement, state: State, editor: Editor): void {
         ? null
         : markOf(tool.kind, stroke.from, pointOn(event, stroke.image));
     if (stroke !== null && tool !== null && mark !== null) {
-      keep(steps, editor, tool.ref, stroke.image, mark);
+      keep(steps, editor, { ref: tool.ref, image: stroke.image, twins: state.twins }, mark);
     }
   });
   steps.addEventListener("pointercancel", () => {
@@ -178,8 +202,8 @@ function listenStrokes(steps: HTMLElement, state: State, editor: Editor): void {
   });
 }
 
-export function listenDrawing(steps: HTMLElement, editor: Editor): Drawing {
-  const state: State = { tool: null, stroke: null };
+export function listenDrawing(steps: HTMLElement, editor: Editor, twins: Twins): Drawing {
+  const state: State = { tool: null, stroke: null, twins };
   listenStrokes(steps, state, editor);
   // A click on a screenshot shows it whole, but not while a tool draws on it.
   steps.addEventListener("click", (event) => {
@@ -195,12 +219,16 @@ export function listenDrawing(steps: HTMLElement, editor: Editor): Drawing {
   });
   return {
     pick: (ref, kind) => {
-      const picked = MARK_KINDS.find((one) => one === kind);
+      const picked = TOOL_KINDS.find((one) => one === kind);
       const same = state.tool?.ref === ref && state.tool.kind === picked;
       state.tool = picked === undefined || same ? null : { ref, kind: picked };
       showTool(steps, state);
     },
     show: () => {
+      showTool(steps, state);
+    },
+    drop: () => {
+      state.tool = null;
       showTool(steps, state);
     },
   };

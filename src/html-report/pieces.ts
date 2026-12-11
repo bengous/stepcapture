@@ -2,11 +2,11 @@
 // the page is edited, between them, the places where a part's title may be put. The page's script draws the list
 // again from these pieces, reusing the steps it has already drawn.
 import type { Session } from "../export/session.ts";
+import { alone, areasFor } from "./hidden.ts";
+import type { Twins } from "./hidden.ts";
 import { html } from "./html.ts";
 import type { Html } from "./html.ts";
 import { EDIT, phaseWords } from "./labels.ts";
-import { areasOf } from "./marks.ts";
-import type { Marks } from "./marks.ts";
 import { isArrival, phasesOf } from "./phases.ts";
 import type { ReportShot } from "./shot.ts";
 import { stepSection } from "./step.ts";
@@ -52,23 +52,6 @@ function insertPoint(at: number): Html {
       ${EDIT.addSection}
     </button>
   </div>`;
-}
-
-/** The steps that show the same screenshot as the step `ref`, itself among them. */
-export type Twins = (ref: number) => readonly number[];
-
-const alone: Twins = (ref) => [ref];
-
-/** The areas hidden on the steps `refs`, which show the same screenshot, in its pixels; `undefined` for none. */
-export function areasFor(story: Story, refs: readonly number[]): Marks | undefined {
-  const marks = story.items.flatMap((item) =>
-    item.type === "step" && item.marks !== undefined && refs.includes(item.ref) ? [item.marks] : [],
-  );
-  const items = marks.flatMap((one) => areasOf(one));
-  const [first] = marks;
-  return first === undefined || items.length === 0
-    ? undefined
-    : { width: first.width, height: first.height, items };
 }
 
 /** One piece of the list of steps: a part's title, a phase's band, a place to insert a title, or a step. */

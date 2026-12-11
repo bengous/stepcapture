@@ -1,7 +1,7 @@
-// What the person draws on a step's screenshot: an arrow, a frame, a text, or an area hidden. Each is placed in the
-// image's own pixels, `width` by `height`, so that it follows the image at any size. A hidden area is not drawn over
-// the image when the page is saved: the image is saved with the area painted over (`editor/burn.ts`), on every step
-// that shows the same image.
+// What the person draws on a step's screenshot: an arrow, a frame or a text, the step's marks; or an area hidden, which
+// belongs to the image and so to every step that shows it. Each is placed in the image's own pixels, `width` by
+// `height`, so that it follows the image at any size. A hidden area is not drawn over the image when the page is
+// saved: the image is saved with the area painted over (`editor/burn.ts`).
 
 export type Mark =
   | {
@@ -18,18 +18,23 @@ export type Mark =
       readonly w: number;
       readonly h: number;
     }
-  | { readonly kind: "label"; readonly x: number; readonly y: number; readonly text: string }
-  | {
-      readonly kind: "hide";
-      readonly x: number;
-      readonly y: number;
-      readonly w: number;
-      readonly h: number;
-    };
+  | { readonly kind: "label"; readonly x: number; readonly y: number; readonly text: string };
 
-export type MarkKind = Mark["kind"];
+/** An area to hide, in the pixels of an image. */
+export interface Area {
+  readonly kind: "hide";
+  readonly x: number;
+  readonly y: number;
+  readonly w: number;
+  readonly h: number;
+}
 
-export const MARK_KINDS: readonly MarkKind[] = ["arrow", "box", "label", "hide"];
+/** What a tool draws: a mark of the step, or an area hidden on its image. */
+export type Drawn = Mark | Area;
+
+export type Tool = Drawn["kind"];
+
+export const TOOL_KINDS: readonly Tool[] = ["arrow", "box", "label", "hide"];
 
 /** A step's marks, on an image of `width` by `height` pixels. */
 export interface Marks {
@@ -38,10 +43,17 @@ export interface Marks {
   readonly items: readonly Mark[];
 }
 
-/** An area hidden, in the pixels of an image. */
-export type Area = Extract<Mark, { readonly kind: "hide" }>;
+/**
+ * An area hidden on the screenshot of the step `ref`, of `width` by `height` pixels, and so on every step that shows
+ * the same image: it belongs to the image, not to the step, and stays when the step is set aside.
+ */
+export interface Hidden extends Area {
+  readonly ref: number;
+  readonly width: number;
+  readonly height: number;
+}
 
-/** The most marks a step keeps, and the longest text, whatever a page edited by hand holds. */
+/** The most marks a step keeps, and areas a story hides, and the longest text, whatever a page edited by hand holds. */
 const MARKS_LIMIT = 100;
 export const LABEL_LIMIT = 200;
 
@@ -63,11 +75,10 @@ function readMark(entry: unknown, width: number, height: number): Mark | null {
         ? { kind: "arrow", x1, y1, x2, y2 }
         : null;
     }
-    case "box":
-    case "hide": {
+    case "box": {
       const { w, h } = raw;
       return isCount(x, width) && isCount(y, height) && isCount(w, width) && isCount(h, height)
-        ? { kind: raw["kind"], x, y, w, h }
+        ? { kind: "box", x, y, w, h }
         : null;
     }
     case "label": {
@@ -114,6 +125,45 @@ export function withMark(
       };
 }
 
+/** The span of a mark across the image, and down it: a text by the point it is written at. */
+function spanOf(mark: Mark): { readonly x: [number, number]; readonly y: [number, number] } {
+  switch (mark.kind) {
+    case "arrow":
+      return {
+        x: [Math.min(mark.x1, mark.x2), Math.max(mark.x1, mark.x2)],
+        y: [Math.min(mark.y1, mark.y2), Math.max(mark.y1, mark.y2)],
+      };
+    case "box":
+      return { x: [mark.x, mark.x + mark.w], y: [mark.y, mark.y + mark.h] };
+    default:
+      return { x: [mark.x, mark.x], y: [mark.y, mark.y] };
+  }
+}
+
+/** `marks` with its mark at `index` moved by `dx` across and `dy` down, as far as the image's edges let it. */
+export function moveMark(marks: Marks, index: number, dx: number, dy: number): Marks {
+  return {
+    ...marks,
+    items: marks.items.map((mark, at) => {
+      if (at !== index) {
+        return mark;
+      }
+      const span = spanOf(mark);
+      const across = Math.round(Math.min(marks.width - span.x[1], Math.max(-span.x[0], dx)));
+      const down = Math.round(Math.min(marks.height - span.y[1], Math.max(-span.y[0], dy)));
+      return mark.kind === "arrow"
+        ? {
+            ...mark,
+            x1: mark.x1 + across,
+            y1: mark.y1 + down,
+            x2: mark.x2 + across,
+            y2: mark.y2 + down,
+          }
+        : { ...mark, x: mark.x + across, y: mark.y + down };
+    }),
+  };
+}
+
 /** `marks` without its mark at `index`; `undefined` when none is left. */
 export function withoutMark(marks: Marks | undefined, index: number): Marks | undefined {
   const items = marks?.items.filter((_, at) => at !== index) ?? [];
@@ -134,13 +184,39 @@ export function relabel(marks: Marks | undefined, index: number, text: string): 
   };
 }
 
-/** The areas `marks` hides. */
-export function areasOf(marks: Marks | undefined): readonly Area[] {
-  return (marks?.items ?? []).filter((mark): mark is Area => mark.kind === "hide");
+/** One area hidden read back, on a step of a recording of `stepCount` steps; `null` when it is not one. */
+function readOneHidden(entry: unknown, stepCount: number): Hidden | null {
+  if (typeof entry !== "object" || entry === null) {
+    return null;
+  }
+  // Each key is read as unknown and checked before it is kept.
+  const { ref, width, height, x, y, w, h } = entry as Record<string, unknown>;
+  return typeof ref === "number" &&
+    Number.isInteger(ref) &&
+    isCount(ref, stepCount - 1) &&
+    isCount(width, 100_000) &&
+    isCount(height, 100_000) &&
+    isCount(x, width) &&
+    isCount(y, height) &&
+    isCount(w, width) &&
+    isCount(h, height)
+    ? { kind: "hide", ref, width, height, x, y, w, h }
+    : null;
 }
 
-/** `marks` without the areas it hides, which the image saved holds painted over; `undefined` when none is left. */
-export function drawnMarks(marks: Marks | undefined): Marks | undefined {
-  const items = marks?.items.filter((mark) => mark.kind !== "hide") ?? [];
-  return marks === undefined || items.length === 0 ? undefined : { ...marks, items };
+/** The areas hidden read back from a page, for a recording of `stepCount` steps. */
+export function readHidden(value: unknown, stepCount: number): readonly Hidden[] {
+  return Array.isArray(value)
+    ? value.slice(0, MARKS_LIMIT).flatMap((entry) => readOneHidden(entry, stepCount) ?? [])
+    : [];
+}
+
+/** `hidden` with `area` hidden too, on the image of the step `ref`, of `size`; none past a hundred. */
+export function withHidden(
+  hidden: readonly Hidden[],
+  ref: number,
+  size: { readonly width: number; readonly height: number },
+  area: Area,
+): readonly Hidden[] {
+  return hidden.length >= MARKS_LIMIT ? hidden : [...hidden, { ...area, ...size, ref }];
 }

@@ -5,6 +5,7 @@ import { pathOf } from "../../export/report.ts";
 import type { Step } from "../../export/session.ts";
 import { isExportKind } from "../exports.ts";
 import type { ExportKind } from "../exports.ts";
+import { unhide } from "../hidden.ts";
 import { CHANGES, EDIT } from "../labels.ts";
 import { relabel, withoutMark } from "../marks.ts";
 import { choosePhase } from "../phases.ts";
@@ -188,10 +189,13 @@ function actOnItem(editor: Editor, control: HTMLElement, action: string): void {
       break;
     case "unmark": {
       const ref = refOf(control);
-      const marks = withoutMark(marksOf(story, ref), Number(control.dataset["mark"]));
+      const marks = withoutMark(marksOf(story, ref), Number(control.dataset["index"]));
       editor.change(CHANGES.unmark, editStep(story, ref, { marks }));
       break;
     }
+    case "unhide":
+      editor.change(CHANGES.unhide, unhide(story, Number(control.dataset["index"])));
+      break;
     default:
       actOnPage(editor, control, action);
       break;

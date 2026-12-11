@@ -149,3 +149,82 @@ export async function exportFile(from: Page, kind: string): Promise<string> {
   ]);
   return Bun.file((await download.path()) ?? "").text();
 }
+
+/** A step's article in the report, by its index in the recording. */
+export const step = (ref: number): string => `article.step[data-ref="${String(ref)}"]`;
+
+/** Drags on a step's screenshot from one point to another, each a fraction of the image's width and height. */
+export async function drag(
+  page: Page,
+  ref: number,
+  from: readonly [number, number],
+  to: readonly [number, number],
+): Promise<void> {
+  const image = page.locator(`${step(ref)} figure.shot img`);
+  // In the middle of the screen, away from the bar that stays at its top, at once: the page scrolls smoothly.
+  await image.evaluate((node) => {
+    node.scrollIntoView({ block: "center", behavior: "instant" });
+  });
+  const box = await image.boundingBox();
+  if (box === null) {
+    throw new Error(`Step ${String(ref + 1)} shows no screenshot.`);
+  }
+  const at = ([x, y]: readonly [number, number]): [number, number] => [
+    box.x + x * box.width,
+    box.y + y * box.height,
+  ];
+  await page.mouse.move(...at(from));
+  await page.mouse.down();
+  await page.mouse.move(...at(to), { steps: 5 });
+  await page.mouse.up();
+}
+
+/** What a step's screenshot shows drawn over it, in order: `arrow`, `box`, `label`, `area`. */
+export const drawn = (page: Page, ref: number): Promise<string> =>
+  page.$$eval(`${step(ref)} svg.marks > *`, (shapes) =>
+    shapes
+      .map((shape) =>
+        shape.classList.contains("mark-area")
+          ? "area"
+          : (/\bmark-(arrow|box|label)\b/u.exec(shape.getAttribute("class") ?? "")?.[1] ?? "?"),
+      )
+      .join(" "),
+  );
+
+/** The `src` of a step's screenshot in the page. */
+export const shownSource = (page: Page, ref: number): Promise<string> =>
+  page.locator(`${step(ref)} figure.shot img`).evaluate((image) => image.getAttribute("src") ?? "");
+
+/** The screenshots' `src` of a saved page, by step's index in the recording, wherever the page shows the step. */
+export function sourcesOf(saved: string): string[] {
+  const sources: string[] = [];
+  for (const [, number = "", src = ""] of saved.matchAll(
+    /<figure class="shot" id="shot-(\d+)">.*?<img\s+src="([^"]+)"/gsu,
+  )) {
+    sources[Number(number) - 1] = src;
+  }
+  return sources;
+}
+
+export const hex = (colour: string): number[] =>
+  [1, 3, 5].map((at) => Number.parseInt(colour.slice(at, at + 2), 16));
+
+/** The colour of a pixel of a screenshot, `[x, y]` in its pixels, decoded by the page. */
+export const pixelOf = (page: Page, src: string, x: number, y: number): Promise<number[]> =>
+  page.evaluate(
+    async ([url, left, top]) => {
+      const image = new Image();
+      image.src = url;
+      await image.decode();
+      const canvas = document.createElement("canvas");
+      canvas.width = image.naturalWidth;
+      canvas.height = image.naturalHeight;
+      const drawing = canvas.getContext("2d");
+      drawing?.drawImage(image, 0, 0);
+      return [...(drawing?.getImageData(left, top, 1, 1).data ?? [])].slice(0, 3);
+    },
+    [src, x, y] as const,
+  );
+
+export const near = (pixel: readonly number[], rgb: readonly number[], by = 8): boolean =>
+  pixel.length === 3 && pixel.every((value, at) => Math.abs(value - (rgb[at] ?? 0)) <= by);

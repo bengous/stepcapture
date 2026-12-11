@@ -4,6 +4,7 @@ import { pathOf } from "../export/report.ts";
 import type { Step } from "../export/session.ts";
 import { automation } from "./automation.ts";
 import { contextText } from "./context.ts";
+import type { Areas } from "./hidden.ts";
 import { html } from "./html.ts";
 import type { Content, Html } from "./html.ts";
 import { ACTIONS, EDIT, phaseWords, WORDS } from "./labels.ts";
@@ -29,8 +30,8 @@ export interface StepView {
   readonly arrival: boolean;
   /** What the person drew on its screenshot. */
   readonly marks: Marks | undefined;
-  /** The areas hidden on any step that shows the same screenshot. */
-  readonly areas: Marks | undefined;
+  /** The areas hidden on its screenshot, from any step that shows it. */
+  readonly areas: Areas | undefined;
 }
 
 type ElementStep = Extract<Step, { readonly target: object }>;
@@ -296,7 +297,7 @@ export function stepSection(
     <div class="content">
       ${editBar(view)} ${titles(step, view, anchor)} ${whereAndExpected(step)} ${facts(step)}
       ${comment(view)} ${screenshot(step, anchor, number, shot, marksLayer(view))}
-      ${shot === null || step.shot === null ? null : markTools(view.marks, shot.embedded)}
+      ${shot === null || step.shot === null ? null : markTools(view, shot.embedded)}
       ${step.kind === "navigate" ? null : automation(step.target)}
     </div>
   </article>`;
