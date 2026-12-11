@@ -127,11 +127,13 @@ async function enlarge(browser: Launched, app: Page): Promise<number> {
 
 /**
  * Holds the export of the recording `enlarge` made at its second screenshot, once it has stored that it read the first,
- * until the function it gives back is called: a popup opened meanwhile meets the zip being built, however fast the
- * machine builds it. The export reads each screenshot from storage, and the hold is a wrapper of that read in the
- * service worker.
+ * until `release` is called: a popup opened meanwhile meets the zip being built, however fast the machine builds it.
+ * The export reads each screenshot from storage, and the hold is a wrapper of that read in the service worker.
+ * `reached` waits until the export is held there, its count stored for the popup.
  */
-async function holdExport(browser: Launched): Promise<() => Promise<void>> {
+async function holdExport(
+  browser: Launched,
+): Promise<{ reached: () => Promise<void>; release: () => Promise<void> }> {
   await browser.worker.evaluate(() => {
     const local = chrome.storage.local;
     const { get } = local;
@@ -150,10 +152,25 @@ async function holdExport(browser: Launched): Promise<() => Promise<void>> {
         keys === "shot:large-1" ? held.then(() => read(keys, ...rest)) : read(keys, ...rest),
     });
   });
-  return () =>
-    browser.worker.evaluate(() => {
-      (globalThis as unknown as { releaseExport: () => void }).releaseExport();
-    });
+  return {
+    reached: () =>
+      browser.worker.evaluate(async (of) => {
+        for (let attempt = 0; attempt < 600; attempt += 1) {
+          const { export: state } = await chrome.storage.local.get<{ export?: unknown }>("export");
+          if (JSON.stringify(state) === JSON.stringify({ images: 1, of })) {
+            return;
+          }
+          await new Promise((resolve) => {
+            setTimeout(resolve, 50);
+          });
+        }
+        throw new Error("The export was never held at its second screenshot.");
+      }, LARGE_STEPS),
+    release: () =>
+      browser.worker.evaluate(() => {
+        (globalThis as unknown as { releaseExport: () => void }).releaseExport();
+      }),
+  };
 }
 
 /** Lets the popup close and opens it again, as a tester who clicked elsewhere then on the icon. */
@@ -226,8 +243,10 @@ try {
   await app.bringToFront();
   await popup.open();
   await popup.waitText("#summary", (text) => text.includes(`${String(LARGE_STEPS)} étapes`));
-  const release = await holdExport(asking);
+  const hold = await holdExport(asking);
   await popup.click("#export");
+  // Opened again before the worker says the build started, the popup would rightly show the last outcome.
+  await hold.reached();
   await reopen(popup, app);
   const building = await popup.waitText("#exported", (text) => text !== "");
   check(
@@ -241,7 +260,7 @@ try {
     counted === `Préparation de l'export : image 1 sur ${String(LARGE_STEPS)}…`,
     counted,
   );
-  await release();
+  await hold.release();
   // The zip of a hundred full-size screenshots takes some seconds to build, more on a loaded machine (issue #53).
   const again = await popup.waitText(
     "#exported",
