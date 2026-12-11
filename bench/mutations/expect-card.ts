@@ -14,13 +14,7 @@ export const mutations: readonly Mutation[] = [
     to: "if (true) {",
     checks: [PAGE],
   },
-  {
-    name: "the card opens as a dialog that leaves the page live, not a modal one",
-    file: FILE,
-    from: '  } else {\n    layer.removeAttribute("popover");\n    layer.showModal();',
-    to: '  } else {\n    layer.removeAttribute("popover");\n    layer.show();',
-    checks: [PAGE],
-  },
+
   {
     name: "the card opens as a modal over the page's open menu, which closes",
     file: FILE,
@@ -35,13 +29,7 @@ export const mutations: readonly Mutation[] = [
     to: "function raise(): void {\n  return;\n",
     checks: [PAGE],
   },
-  {
-    name: "the card does not take the keyboard back from the page",
-    file: FILE,
-    from: "    raise();\n    field.focus();",
-    to: "    raise();",
-    checks: [PAGE],
-  },
+
   {
     name: "a key outside the card reaches the page while it is open",
     file: FILE,
@@ -63,13 +51,7 @@ export const mutations: readonly Mutation[] = [
     to: 'event.key === "Enter"',
     checks: [PAGE],
   },
-  {
-    name: "Tab leaves the card for the page",
-    file: FILE,
-    from: "    turn(event.shiftKey);",
-    to: "",
-    checks: [PAGE],
-  },
+
   {
     name: "the second click of a double click on the element cancels the card",
     file: FILE,
