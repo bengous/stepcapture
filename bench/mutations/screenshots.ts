@@ -50,9 +50,30 @@ export const mutations: readonly Mutation[] = [
   {
     name: "a capture during a view transition kept as it is (#60)",
     file: "src/screenshots/shots.ts",
-    from: "if (!inTransition(await taken.measured.catch(() => []))) {",
-    to: "if (taken.png !== '' || !inTransition(await taken.measured.catch(() => []))) {",
+    from: "if (placed(await taken.measured.catch(() => []))) {",
+    to: "if (taken.png !== '' || placed(await taken.measured.catch(() => []))) {",
     checks: ["e2e:shot-route"],
+  },
+  {
+    name: "a capture kept when its last measure, not its first, says no view transition runs",
+    file: "src/screenshots/shots.ts",
+    from: "  const [asStarted] = moments;",
+    to: "  const asStarted = moments.at(-1);",
+    checks: ["unit:src/screenshots"],
+  },
+  {
+    name: "a capture kept when the page did not say, as it started, whether a view transition ran",
+    file: "src/screenshots/shots.ts",
+    from: "asStarted !== undefined && asStarted.top !== null && ",
+    to: "asStarted !== undefined && ",
+    checks: ["unit:src/screenshots"],
+  },
+  {
+    name: "a capture that started before a view transition taken again once it ends",
+    file: "src/screenshots/shots.ts",
+    from: "    (asStarted !== undefined && asStarted.top !== null && !inTransition([asStarted]))",
+    to: "    false",
+    checks: ["unit:src/screenshots"],
   },
   {
     name: "a view transition in a frame of another origin not heard while it runs (#60)",
