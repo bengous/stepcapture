@@ -39,6 +39,11 @@ describe("rangesOf", () => {
   test("values that overlap, or share a character, make one range", () => {
     expect(rangesOf(loosened("abcdef"), ["abcd", "cdef"])).toEqual([[0, 6]]);
     expect(rangesOf(folded("ﬁ"), ["f", "i"])).toEqual([[0, 1]]);
+    // Two values side by side stay two.
+    expect(rangesOf(loosened("abcdefgh"), ["abcd", "efgh"])).toEqual([
+      [0, 4],
+      [4, 8],
+    ]);
   });
 
   test("a value of thousands of words is a string, not a pattern: Chromium refuses such a pattern", () => {
@@ -74,6 +79,12 @@ describe("a run of marks", () => {
     expect(
       rangesOf(loosened("x \u0E19\u0E4D\u0E49\u0E32 y"), [looseKey("\u0E19\u0E49\u0E33")]),
     ).toEqual([[2, 6]]);
+  });
+
+  test("marks put back in order map to their own letters, never to the one after them", () => {
+    expect(rangesOf(loosened("x \u0E1B\u0E48\u0E38yz"), [looseKey("\u0E1B\u0E38\u0E48")])).toEqual([
+      [2, 5],
+    ]);
   });
 
   test("a run of marks with a nikhahit folds again to itself", () => {

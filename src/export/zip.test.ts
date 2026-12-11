@@ -19,6 +19,10 @@ const ENTRIES = [
 ];
 const MODIFIED = new Date(2026, 11, 4, 9, 26, 53);
 
+/** `count` empty files, named by their rank. */
+const empty = (count: number): ZipEntry[] =>
+  Array.from({ length: count }, (_, index) => ({ name: String(index), data: new Uint8Array(0) }));
+
 const archive = async (entries: readonly ZipEntry[] = ENTRIES): Promise<Uint8Array> =>
   Buffer.concat(await zipParts(entries, MODIFIED));
 
@@ -87,6 +91,30 @@ describe("zipParts", () => {
     const { code, out } = await withTool((file) => ["bsdtar", "-tf", file]);
     expect(code).toBe(0);
     expect(out.trim().split("\n")).toEqual(ENTRIES.map(({ name }) => name));
+  });
+
+  test("says, in little-endian as the format asks, the version 2.0 every reader handles and its count of entries", async () => {
+    const bytes = await archive();
+    const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
+    // The local header of the first entry: version needed to extract.
+    expect(view.getUint16(4, true)).toBe(20);
+    // The end of central directory record, last: entries on this disk and in all, then where the directory starts.
+    const end = bytes.length - 22;
+    expect(view.getUint32(end, true)).toBe(0x06_05_4b_50);
+    expect([view.getUint16(end + 8, true), view.getUint16(end + 10, true)]).toEqual([4, 4]);
+    // The central directory record of the first entry: version made by, then version needed.
+    const central = view.getUint32(end + 16, true);
+    expect(view.getUint32(central, true)).toBe(0x02_01_4b_50);
+    expect([view.getUint16(central + 4, true), view.getUint16(central + 6, true)]).toEqual([
+      20, 20,
+    ]);
+  });
+
+  test("holds as many files as its 16-bit counts say, and refuses one more rather than wrap", async () => {
+    const parts = await zipParts(empty(0xff_ff), MODIFIED);
+    const end = new DataView((parts.at(-1) ?? new Uint8Array(0)).buffer);
+    expect(end.getUint16(10, true)).toBe(0xff_ff);
+    await expect(zipParts(empty(0x1_00_00), MODIFIED)).rejects.toThrow("at most 65535 files");
   });
 
   test("an empty archive is still a zip", async () => {

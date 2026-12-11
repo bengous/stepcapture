@@ -24,7 +24,8 @@ function distance(byte: number): number {
   return byte < 128 ? byte : 256 - byte;
 }
 
-function paeth(left: number, up: number, upLeft: number): number {
+/** The Paeth predictor, ties broken as the PNG specification says: a reader computes the same. */
+export function paeth(left: number, up: number, upLeft: number): number {
   const toLeft = Math.abs(up - upLeft);
   const toUp = Math.abs(left - upLeft);
   const toUpLeft = Math.abs(left + up - 2 * upLeft);

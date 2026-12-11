@@ -116,6 +116,16 @@ describe("rows", () => {
     });
   });
 
+  test("a grid without header rows counts its rows from the first, the last one of a count it gives", () => {
+    const context = contextAt(`<div role="grid" aria-rowcount="3">
+      <div role="row" aria-rowindex="2"><div role="gridcell">b</div></div>
+      <div role="row" aria-rowindex="3"><div role="gridcell" id="t">c</div></div></div>`);
+    expect(context?.row).toMatchObject({ index: 3, of: 3 });
+    const fewer = contextAt(`<div role="grid" aria-rowcount="2">
+      <div role="row" aria-rowindex="3"><div role="gridcell" id="t">c</div></div></div>`);
+    expect(fewer?.row).toMatchObject({ index: 3, of: null });
+  });
+
   test("a row index the header rows contradict gives no context", () => {
     expect(
       contextAt(`<div role="grid"><div role="row" aria-rowindex="3"><div role="columnheader">N°</div></div>
@@ -137,6 +147,20 @@ describe("spans", () => {
     ).toEqual({ index: 2, header: "B" });
   });
 
+  test("a cell spanning rows holds its column in those rows only", () => {
+    for (const span of [2, 3]) {
+      const rows = Array.from(
+        { length: 4 },
+        (_, index) =>
+          `<tr>${index === 0 ? `<td rowspan="${String(span)}">RH</td>` : ""}<td>Anne</td><td>Clos</td></tr>`,
+      );
+      // The row just past the span starts at the first column again.
+      rows[span] = `<tr><td>Luc</td><td id="t">Clos</td></tr>`;
+      const html = `<table><thead><tr><th>Service</th><th>Nom</th><th>Statut</th></tr></thead><tbody>${rows.slice(0, span + 1).join("")}</tbody></table>`;
+      expect(contextAt(html)?.column).toEqual({ index: 2, header: "Nom" });
+    }
+  });
+
   test("an outsize span is clamped", () => {
     const started = performance.now();
     const context = contextAt(`<table><tr><th colspan="999999999">A</th><th>B</th></tr>
@@ -147,6 +171,13 @@ describe("spans", () => {
 });
 
 describe("cell text", () => {
+  test("an inline element inside a word keeps the word whole", () => {
+    // happy-dom computes no display from the default stylesheet: the one Chromium computes is given.
+    const html = `<table><tr><th>Titre</th><th>Action</th></tr><tr>
+      <td>Ré<b style="display: inline">sumé</b> <span style="display: contents">an<i style="display: inline">nuel</i></span></td><td id="t">x</td></tr></table>`;
+    expect(textsOf(html)).toEqual(["Résumé annuel", "x"]);
+  });
+
   test("a hidden input gives nothing and a button input its label, never masked", () => {
     const html = `<table><tr><th>N°</th><th>Action</th></tr><tr>
       <td>1<input type="hidden" value="s3cr3t"></td>

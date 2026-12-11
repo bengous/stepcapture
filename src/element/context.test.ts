@@ -79,6 +79,12 @@ describe("forms and groups", () => {
     ).toEqual([{ kind: "form", name: "", heading: "Informations personnelles" }]);
   });
 
+  test("a form's heading may stand before the box around it", () => {
+    expect(
+      contextAt(`<h2>Nouvel employé</h2><div class="card"><form><input id="t"></form></div>`),
+    ).toEqual([{ kind: "form", name: "", heading: "Nouvel employé" }]);
+  });
+
   test("an unnamed form with no heading near it is left out", () => {
     expect(
       contextAt(`<h1>Loin</h1><p>1</p><p>2</p><p>3</p><p>4</p><form><input id="t"></form>`),
@@ -219,6 +225,16 @@ describe("lists", () => {
     ).toMatchObject({ item: { text: "Code •••• Voir" } });
   });
 
+  test("a list inside a list of options is named as masked: its name may be a choice", () => {
+    const html = `<div role="listbox" aria-label="Canton"><ul aria-label="Romandie"><li id="t">Genève</li></ul></div>`;
+    expect(contextAt(html)[0]).toMatchObject({ kind: "list", name: "••••" });
+    document.body.innerHTML = html;
+    const item = document.querySelector("#t");
+    expect(item === null ? [] : contexts.contextOf(item, masked, false)).toMatchObject([
+      { kind: "list", name: "Romandie" },
+    ]);
+  });
+
   test("an item's text leaves out a list nested in it", () => {
     expect(
       contextAt(
@@ -331,6 +347,45 @@ describe("popups and nesting", () => {
       column: { index: 2, header: "Rôle" },
       row: { index: 2, of: 2, cells: [{ header: "Agent", text: "Marc" }, { header: "Rôle" }] },
     });
+  });
+
+  test("a control that says it opens a popup, or has it open, owns the list it names", () => {
+    const list = `<ul id="lb" role="listbox"><li role="option">A</li><li role="option" id="t">B</li></ul>`;
+    for (const opens of ['aria-haspopup="listbox"', 'aria-expanded="true"']) {
+      expect(
+        contextAt(`<button ${opens} aria-controls="lb">Ville</button>${list}`)[0],
+      ).toMatchObject({ owner: { role: "button", name: "Ville" } });
+    }
+    expect(
+      contextAt(
+        `<button aria-haspopup="false" aria-expanded="false" aria-controls="lb">Ville</button>${list}`,
+      )[0],
+    ).toMatchObject({ owner: null });
+  });
+
+  test("a combobox owns the list whose option it names as active", () => {
+    expect(
+      contextAt(`<input role="combobox" aria-label="Ville" aria-activedescendant="t">
+        <ul role="listbox"><li role="option">Sion</li><li role="option" id="t">Sierre</li></ul>`)[0],
+    ).toMatchObject({ owner: { role: "combobox", name: "Ville" }, item: { index: 2, of: 2 } });
+  });
+
+  test("an item is counted in its innermost group, and an item inside another item is no item of the list", () => {
+    expect(
+      contextAt(`<div role="listbox"><div role="group"><div role="group"><div role="option">A</div>
+        <div role="option" id="t">B</div></div><div role="option">C</div></div></div>`)[0],
+    ).toMatchObject({ item: { index: 2, of: 2 } });
+    expect(
+      contextAt(
+        `<ul aria-label="Liste"><li>A</li><li><span role="option" id="t">x</span></li></ul>`,
+      )[0],
+    ).toMatchObject({ name: "Liste", item: { index: 2, of: 2 } });
+  });
+
+  test("a size the page gives smaller than the position is not believed", () => {
+    expect(
+      contextAt(`<ul><li aria-posinset="5" aria-setsize="3" id="t">e</li></ul>`)[0],
+    ).toMatchObject({ item: { index: 5, of: null } });
   });
 
   test("an element that names a list it does not open is no owner", () => {

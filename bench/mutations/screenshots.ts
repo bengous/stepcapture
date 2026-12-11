@@ -1,7 +1,7 @@
 // The protections of the screenshots' covers for frames drawn at another size (#62) or turned and mirrored (#95), for
 // frames scrolled or nested in a scaled frame (#65), against a view transition's old view (#60), and of the one capture
-// taken again as a transition ends (#103): `bun run bench mutate bench/mutations/screenshots.ts`. Each must turn its
-// check red.
+// taken again as a transition ends (#103), and of the redrawing of a capture that only the headless flow sees (its
+// encoding, its covers, its format): `bun run bench mutate bench/mutations/screenshots.ts`. Each must turn its check red.
 import type { Mutation } from "../mutate.ts";
 
 export const mutations: readonly Mutation[] = [
@@ -158,5 +158,61 @@ export const mutations: readonly Mutation[] = [
     from: "(transformed && anyShown)",
     to: "(transformed && !anyShown && maskValues)",
     checks: ["unit:src/screenshots"],
+  },
+  {
+    name: "a capture read from its data URL with the comma left in",
+    file: "src/screenshots/canvas.ts",
+    from: 'atob(dataUrl.slice(dataUrl.indexOf(",") + 1))',
+    to: 'atob(dataUrl.slice(dataUrl.indexOf(",")))',
+    checks: ["e2e:shot-mask"],
+  },
+  {
+    name: "a capture redrawn only where no 2D canvas is to be had",
+    file: "src/screenshots/canvas.ts",
+    from: "if (context === null) {",
+    to: "if (context !== null) {",
+    checks: ["e2e:shot-mask"],
+  },
+  {
+    name: "a framed copy encoded as the canvas writes it, not compacted",
+    file: "src/screenshots/canvas.ts",
+    from: 'if (compact && encoded === "image/png") {',
+    to: 'if (compact && encoded !== "image/png") {',
+    checks: ["e2e:highlight"],
+  },
+  {
+    name: "the covers of a capture never drawn",
+    file: "src/screenshots/shots.ts",
+    from: "...(covers === null ? {} :",
+    to: "...(covers !== null ? {} :",
+    checks: ["e2e:shot-mask"],
+  },
+  {
+    name: "a capture stored as a JPEG when the settings ask for PNG, and the other way round",
+    file: "src/screenshots/shots.ts",
+    from: 'const jpeg = imageFormat === "jpeg";',
+    to: 'const jpeg = imageFormat !== "jpeg";',
+    checks: ["e2e:settings"],
+  },
+  {
+    name: "a PNG capture redrawn only when it is a JPEG too",
+    file: "src/screenshots/shots.ts",
+    from: "jpeg || (covers !== null && covers.rects.length > 0)",
+    to: "jpeg && (covers !== null && covers.rects.length > 0)",
+    checks: ["e2e:shot-mask"],
+  },
+  {
+    name: "a PNG capture redrawn only when nothing is to be covered",
+    file: "src/screenshots/shots.ts",
+    from: "jpeg || (covers !== null && covers.rects.length > 0)",
+    to: "jpeg || (covers === null && covers.rects.length > 0)",
+    checks: ["e2e:shot-mask"],
+  },
+  {
+    name: "a PNG capture redrawn whenever covers were sought, none drawn or not",
+    file: "src/screenshots/shots.ts",
+    from: "jpeg || (covers !== null && covers.rects.length > 0)",
+    to: "jpeg || (covers !== null || covers.rects.length > 0)",
+    checks: ["e2e:shot-mask", "e2e:export"],
   },
 ];

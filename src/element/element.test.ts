@@ -2,8 +2,17 @@ import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 
 import { Window } from "happy-dom";
 
-import { rememberChoice } from "../mask/choice.ts";
-import { hidingRepeats, rememberPassword, rememberValue } from "../mask/mask.ts";
+import { rememberChoice, shownEchoes } from "../mask/choice.ts";
+import { looseKey } from "../mask/fold.ts";
+import {
+  hidingRepeats,
+  isEditable,
+  maskingAlso,
+  maskRepeats,
+  rememberPassword,
+  rememberValue,
+  withoutRepeats,
+} from "../mask/mask.ts";
 import { xpathCandidates } from "../xpath/locators.ts";
 import type { Found } from "../xpath/locators.ts";
 import { descriptionOf } from "./describe.ts";
@@ -129,6 +138,19 @@ describe("descriptionOf", () => {
       "#c",
     );
     expect(descriptionOf(title, false).heading).toBe("Page");
+    const closer = render('<h1>Page</h1><h2>Carte B</h2><h2 id="c">Carte C</h2>', "#c");
+    expect(descriptionOf(closer, false).heading).toBe("Page");
+  });
+
+  test("passes over a heading the page hides or makes no heading", () => {
+    for (const between of [
+      '<h3 style="display: none">Caché</h3>',
+      '<h3 role="presentation">Décor</h3>',
+    ]) {
+      expect(headingAbove(render(`<h2>Adresse</h2>${between}<input id="t">`, "#t"))).toBe(
+        "Adresse",
+      );
+    }
   });
 
   test("finds the heading before a shadow root's host, or before the element in that root", () => {
@@ -200,6 +222,12 @@ describe("anchors", () => {
     expect(anchors.textAfter(boxes[0] as Element, true)).toBe("");
   });
 
+  test("no text after a field other than an unlabelled box or radio button, nor after a control holding text", () => {
+    document.body.innerHTML = `<input type="text"> Nom <input type="radio"> Oui <input type="checkbox"><select><option>Oui</option></select>`;
+    const fields = [...document.querySelectorAll("input")];
+    expect(fields.map((field) => anchors.textAfter(field, false))).toEqual(["", "Oui", ""]);
+  });
+
   test("a box named by the text after it gets a candidate on it", () => {
     document.body.innerHTML = `<form id="checkboxes"><input type="checkbox"> checkbox 1<br><input type="checkbox"> checkbox 2</form>`;
     const box = document.querySelectorAll("input")[1] as Element;
@@ -229,6 +257,39 @@ describe("targetOf", () => {
       disabled: false,
       visible: true,
     });
+  });
+});
+
+describe("the structures around a target", () => {
+  test("show the value a list box built of elements shows, in an item, masked with the mask", () => {
+    const html =
+      '<ul><li><div role="combobox">Lausanne</div><button id="t">Effacer</button></li><li>b</li></ul>';
+    const itemText = (maskValues: boolean): unknown => {
+      const target = element.targetOf(render(html, "#t"), ONE, maskValues).context[0];
+      return target?.kind === "list" ? target.item.text : null;
+    };
+    expect(itemText(true)).toBe("•••• Effacer");
+    expect(itemText(false)).toBe("Lausanne Effacer");
+  });
+});
+
+describe("stateOf", () => {
+  test("says whether a box or a radio is ticked, and nothing for another field", () => {
+    for (const type of ["checkbox", "radio"]) {
+      const box = render(`<input type="${type}" checked>`, "input");
+      expect(element.stateOf(box, false).checked).toBe(true);
+    }
+    expect(element.stateOf(render('<input type="text">', "input"), false).checked).toBeNull();
+  });
+
+  test("an element the page says is disabled is disabled, natively or by aria-disabled", () => {
+    const states = [
+      "<button disabled>",
+      '<button aria-disabled="true">',
+      '<button aria-disabled="false">',
+      "<button>",
+    ].map((html) => element.stateOf(render(`${html}Ok</button>`, "button"), false).disabled);
+    expect(states).toEqual([true, true, false, false]);
   });
 });
 
@@ -290,6 +351,42 @@ describe("locatorFacts", () => {
     ]);
   });
 
+  test("names an item by its nearest item's longest text, the first of equals", () => {
+    const button = render(
+      `<ul><li><span>contrat.pdf</span><ol><li><span>Version</span> <span>Annexe2</span><button>Ouvrir</button></li></ol></li></ul>`,
+      "button",
+    );
+    expect(element.locatorFacts(button, descriptionOf(button, false), false).around).toEqual([
+      { tag: "li", role: null, by: "contains", text: "Version" },
+    ]);
+  });
+
+  test("an option's text names its item without the mask, never with it", () => {
+    const button = render(
+      `<table><tr><td><div role="listbox"><span role="option">Genève centre</span></div><span role="option">Lausanne</span></td><td><button>Voir</button></td></tr></table>`,
+      "button",
+    );
+    expect(element.locatorFacts(button, descriptionOf(button, false), false).around).toEqual([
+      { tag: "tr", role: null, by: "contains", text: "Lausanne" },
+    ]);
+    expect(element.locatorFacts(button, descriptionOf(button, true), true).around).toEqual([]);
+  });
+
+  test("names a dialog by the title its aria-labelledby names, when the dialog holds it", () => {
+    const inside = render(
+      `<div role="dialog" aria-labelledby="t"><h2>Étape 2</h2><p id="t">Pièces jointes</p><button>Fermer</button></div>`,
+      "button",
+    );
+    expect(element.locatorFacts(inside, descriptionOf(inside, false), false).around).toEqual([
+      { tag: "div", role: "dialog", by: "holds", text: "Pièces jointes" },
+    ]);
+    const outside = render(
+      `<p id="t">Pièces jointes</p><div role="dialog" aria-labelledby="t"><button>Fermer</button></div>`,
+      "button",
+    );
+    expect(element.locatorFacts(outside, descriptionOf(outside, false), false).around).toEqual([]);
+  });
+
   test("reads the label an aria-labelledby names outside the element, never its own value", () => {
     const select = render(
       `<label id="l">Canton</label><div role="combobox" aria-labelledby="l v"><span id="v">Valais</span></div>`,
@@ -306,6 +403,28 @@ describe("locatorFacts", () => {
     expect(
       element.locatorFacts(unnamed, descriptionOf(unnamed, false), false).labelledBy,
     ).toBeNull();
+  });
+
+  test("passes over an empty heading for the scope of the next one up", () => {
+    const button = render(
+      "<section><h2>Adresse</h2><div><h3></h3><button>Ok</button></div></section>",
+      "button",
+    );
+    expect(element.scopeOf(button, false)).toEqual({
+      tag: "section",
+      headingTag: "h2",
+      headingText: "Adresse",
+    });
+  });
+
+  test("says whether the element holds no other element", () => {
+    for (const [html, leaf] of [
+      ["<button>Ok</button>", true],
+      ["<button><b>Ok</b></button>", false],
+    ] as const) {
+      const button = render(html, "button");
+      expect(element.locatorFacts(button, descriptionOf(button, false), false).leaf).toBe(leaf);
+    }
   });
 
   test("finds no scope without a heading among the near ancestors", () => {
@@ -998,6 +1117,48 @@ describe("a choice in a select built from other elements, with the mask", () => 
     );
   });
 
+  test("what describes an option inside its list, beside the options, is masked as the option is", () => {
+    document.body.innerHTML = `<div role="listbox"><span id="d-arc" hidden>Sur la côte</span><div role="option" id="arc" aria-describedby="d-arc">Arcadia</div><div role="option" aria-describedby="d-bel">Belmont</div><span id="d-bel" hidden>Dans les <b>terres</b></span></div>`;
+    const option = document.querySelector("#arc");
+    const neighbour = document.querySelector("#d-bel");
+    if (option === null || neighbour === null) {
+      throw new Error("No option");
+    }
+    rememberChoice(option);
+    expect(JSON.stringify(element.targetOf(neighbour, ONE, true))).not.toMatch(/terres/u);
+    expect(JSON.stringify(element.targetOf(neighbour, ONE, false))).toMatch(/terres/u);
+    // Clicked, even on a part of it, it is a choice of its option: what it says is masked where the page repeats it.
+    rememberChoice(neighbour.querySelector("b") ?? neighbour);
+    expect(hidingRepeats(true, () => withoutRepeats("Région : Dans les terres"))).toBe(
+      "Région : ••••",
+    );
+  });
+
+  test("in a shadow root, what describes an option is masked as the option is", () => {
+    document.body.innerHTML = `<div id="host"></div>`;
+    const root = document.querySelector("#host")?.attachShadow({ mode: "open" });
+    if (root === undefined) {
+      throw new Error("No host");
+    }
+    root.innerHTML = `<div role="listbox"><div role="option" id="s-1" aria-describedby="s-d1">Odessa</div><div role="option" id="s-2" aria-describedby="s-d2">Riga</div></div><p id="s-d2">Port de la Baltique</p>`;
+    const option = root.querySelector("#s-1");
+    const neighbour = root.querySelector("#s-d2");
+    if (option === null || neighbour === null) {
+      throw new Error("No option");
+    }
+    rememberChoice(option);
+    expect(JSON.stringify(element.targetOf(neighbour, ONE, true))).not.toMatch(/Baltique/u);
+  });
+
+  test("each text in an option chosen is remembered on its own", () => {
+    const option = render(
+      `<ul role="listbox"><li role="option" id="nr"><span>Norvège</span> <span>+47</span></li><li role="option"><span>Danemark</span> <span>+45</span></li></ul>`,
+      "#nr",
+    );
+    rememberChoice(option);
+    expect(hidingRepeats(true, () => withoutRepeats("Pays : Norvège"))).toBe("Pays : ••••");
+  });
+
   test("an option alone in its list masks nothing around the list, whatever other option the page holds", () => {
     document.body.innerHTML = `<section id="sec-a"><h2>Recherche</h2><div class="field" id="field-a"><input id="qa" role="combobox" aria-controls="lb-a"><div role="listbox" id="lb-a" class="panel-a"><div role="option" id="opt-a1" data-code="QXRM">Quillotine</div></div></div></section>
       <section id="sec-b"><div role="listbox" id="lb-b"><div role="option" id="ob1">Alpha</div><div role="option" id="ob2">Bravo</div></div></section>
@@ -1183,6 +1344,21 @@ describe("a choice in a select built from other elements, with the mask", () => 
     expect(paid.block.html).toContain("Livraison express</h2>");
   });
 
+  test("an option's own card is the ancestor it names, past a wrapper with an id of its own", () => {
+    document.body.innerHTML = `<h2>Montres</h2><div class="cards">
+      <div id="card-7" class="card"><h3>Ostrava Prime</h3><div id="actions-7"><div role="option" id="pick-7" aria-labelledby="card-7">Sélectionner</div></div></div>
+      <div id="card-8" class="card"><h3>Valmor Sport</h3><div id="actions-8"><div role="option" id="pick-8" aria-labelledby="card-8">Sélectionner</div></div></div>
+    </div>`;
+    const option = document.querySelector("#pick-7");
+    if (option === null) {
+      throw new Error("No card");
+    }
+    rememberChoice(option);
+    const chosen = element.targetOf(option, ONE, true);
+    expect(JSON.stringify(chosen)).not.toMatch(/Ostrava|Valmor/u);
+    expect(chosen.description.heading).toBe("Montres");
+  });
+
   test("a list four levels above its option is its list: the option's wrapper is masked as its part (#68)", () => {
     document.body.innerHTML = `<div class="menu"><div class="slot" data-slot="SLOT-QXV"><div><div><div role="option">Quixvane</div></div></div></div><div class="slot" data-slot="SLOT-ORB"><div><div><div role="option">Orbelle</div></div></div></div></div>`;
     const option = document.querySelector("[data-slot='SLOT-QXV'] [role=option]");
@@ -1270,5 +1446,105 @@ describe("a choice in a select built from other elements, with the mask", () => 
     const xpaths = element.targetOf(box, ONE, true).xpaths.map(({ xpath }) => xpath);
     expect(xpaths.some((xpath) => xpath.includes("Clause"))).toBe(false);
     expect(hidingRepeats(true, () => anchors.textAfter(box, false))).toBe("••••");
+  });
+});
+
+/** The option `selector` finds in a list holding `html`, chosen. */
+const optionIn = (html: string, selector: string): Element => {
+  const option = render(`<ul role="listbox">${html}</ul>`, selector);
+  rememberChoice(option);
+  return option;
+};
+
+describe("what the mask remembers of an option chosen", () => {
+  test("a number the same in every option, or each option's place, says nothing of the option", () => {
+    const option = optionIn(
+      `<li role="option" id="menu-3-option-0">Ten</li><li role="option" id="menu-3-option-1">Twenty</li><li role="option" id="menu-3-option-2">Thirty</li>`,
+      "#menu-3-option-1",
+    );
+    expect(shownEchoes(option, true)(["id", "menu-3-option-1"])).toBe("menu-3-option-1");
+  });
+
+  test("an option's class names that name it read as one mask beside the shared ones", () => {
+    const option = optionIn(
+      `<li role="option" class="pick pick-qa flag-qa">Qatar</li><li role="option" class="pick pick-om flag-om">Oman</li>`,
+      ".pick-om",
+    );
+    expect(shownEchoes(option, true)(["class", "pick pick-om flag-om"])).toBe("pick ••••");
+  });
+
+  test("an option's text is remembered as a value, not a password", () => {
+    optionIn(
+      `<li role="option">Kirghizistan</li><li role="option">Tadjikistan</li>`,
+      "li:last-child",
+    );
+    expect(hidingRepeats(false, () => withoutRepeats("Pays : Tadjikistan"))).toBe(
+      "Pays : Tadjikistan",
+    );
+    expect(hidingRepeats(true, () => withoutRepeats("Pays : Tadjikistan"))).toBe("Pays : ••••");
+  });
+
+  test("neither its style, its handlers nor a single character are remembered as what names it", () => {
+    optionIn(
+      `<li role="option" style="color: teal" onclick="pick('teal')" data-key="t">Sarcelle</li><li role="option" style="color: plum" onclick="pick('plum')" data-key="p">Prune</li>`,
+      "li:last-child",
+    );
+    const outside = render("<p>Couleur</p>", "p");
+    const shown = shownEchoes(outside, true);
+    expect(shown(["data-color", "color: plum"])).toBe("color: plum");
+    expect(shown(["data-action", "pick('plum')"])).toBe("pick('plum')");
+    expect(shown(["data-key", "p"])).toBe("p");
+  });
+
+  test("a state the page writes is never masked as a value an option chosen carries", () => {
+    optionIn(
+      `<li role="option" data-open="false">Fermé</li><li role="option" data-open="true">Ouvert</li>`,
+      "li:last-child",
+    );
+    const outside = render("<button>Menu</button>", "button");
+    const shown = shownEchoes(outside, true);
+    expect(shown(["aria-expanded", "true"])).toBe("true");
+    expect(shown(["data-open", "true"])).toBe("••••");
+  });
+});
+
+/** `text` as a step shows it without the mask: the passwords alone hidden. */
+const unmasked = (text: string): string => hidingRepeats(false, () => withoutRepeats(text));
+
+describe("the values the mask hides", () => {
+  afterAll(() => maskingAlso(() => new Map()));
+
+  test("a value another frame remembers is hidden as that frame knows it, a password staying one", () => {
+    rememberValue("Locale-claire-4411", false);
+    rememberValue("Locale-secrete-4412", true);
+    maskingAlso(
+      () =>
+        new Map([
+          [looseKey("Locale-claire-4411"), false],
+          [looseKey("Locale-secrete-4412"), false],
+          [looseKey("Voisine-claire-4413"), false],
+        ]),
+    );
+    expect(unmasked("Locale-claire-4411")).toBe("Locale-claire-4411");
+    expect(unmasked("Locale-secrete-4412")).toBe("••••");
+    expect(unmasked("Voisine-claire-4413")).toBe("Voisine-claire-4413");
+    expect(hidingRepeats(true, () => withoutRepeats("Voisine-claire-4413"))).toBe("••••");
+  });
+
+  test("a value in one element is masked there alone, the text beside it kept", () => {
+    rememberValue("Zq7-name-7707", false);
+    const paragraph = render("<p><b>Zq7-name-7707</b> est connecté</p>", "p");
+    hidingRepeats(true, () => maskRepeats(paragraph));
+    expect(paragraph.innerHTML).toBe("<b>••••</b> est connecté");
+  });
+
+  test("a document in design mode makes its body editable, not each element in it", () => {
+    const paragraph = render("<p>Texte</p>", "p");
+    document.designMode = "on";
+    try {
+      expect([isEditable(document.body), isEditable(paragraph)]).toEqual([true, false]);
+    } finally {
+      document.designMode = "off";
+    }
   });
 });

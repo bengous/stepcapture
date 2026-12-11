@@ -16,7 +16,7 @@ Kinds (`basis`), most stable first:
 - `test-id` (`data-testid` and kin)
 - `id` unless it looks generated (`mat-input-3`, `:r1:`, long digit runs)
 - `name`, with `value` too for a radio button or a checkbox (`//input[@name='gender'][@value='male']`)
-- `label` (around the field, its whole text for an `<input>` and a part of it for another control, by `for`, or just before it, else the element outside it that its `aria-labelledby` names, found by its tag and text: `//mat-select[contains(concat(' ', normalize-space(@aria-labelledby), ' '), concat(' ', //label[@id][normalize-space()='Canton']/@id, ' '))]`; for a box or a radio button with none, the text right after it: `<input type="checkbox"> checkbox 1`)
+- `label` (around the field, its whole text for an `<input>` and a part of it for another control, or by `for`, else the element outside it that its `aria-labelledby` names, found by its tag and text: `//mat-select[contains(concat(' ', normalize-space(@aria-labelledby), ' '), concat(' ', //label[@id][normalize-space()='Canton']/@id, ' '))]`; for a box or a radio button with none, the text right after it: `<input type="checkbox"> checkbox 1`)
 - `aria-label`
 - `text`, the visible text of buttons, links, options and leaf elements
 - `placeholder`

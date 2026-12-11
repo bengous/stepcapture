@@ -29,6 +29,8 @@ describe("roleOf", () => {
   test("a select is a combobox unless it shows several options; a decorative image has none", () => {
     expect(roleOf("select", [])).toBe("combobox");
     expect(roleOf("select", [["size", "4"]])).toBe("listbox");
+    expect(roleOf("select", [["size", "1"]])).toBe("combobox");
+    expect(roleOf("select", [["size", "2"]])).toBe("listbox");
     expect(roleOf("img", [["alt", ""]])).toBe("");
     expect(roleOf("img", [["alt", "Logo"]])).toBe("img");
   });

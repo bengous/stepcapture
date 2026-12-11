@@ -42,7 +42,7 @@ export interface Scope {
   readonly headingText: string;
 }
 
-export type LabelMode = "wrapped" | "for" | "sibling";
+export type LabelMode = "wrapped" | "for";
 
 /**
  * A list item, a table row or a dialog around the element, by its tag, or by its `role` attribute when it has one, and by a text:
@@ -137,7 +137,7 @@ interface Built extends Candidate {
   readonly step: string | null;
 }
 
-/** The field found through its label, as the label is tied to it: around it, by `for`, just before it, or by `aria-labelledby`. */
+/** The field found through its label, as the label is tied to it: around it, by `for`, or by `aria-labelledby`. */
 function labelXPath({ tag, label, labelMode, labelledBy }: LocatorFacts): string | null {
   if (label === "" || labelMode === null) {
     if (labelledBy === null) {
@@ -153,10 +153,7 @@ function labelXPath({ tag, label, labelMode, labelledBy }: LocatorFacts): string
       ? `//label[normalize-space()=${literal}]//${tag}`
       : `//label[contains(normalize-space(), ${literal})]//${tag}`;
   }
-  if (labelMode === "for") {
-    return `//${tag}[@id=//label[normalize-space()=${literal}]/@for]`;
-  }
-  return `//label[normalize-space()=${literal}]/following::${tag}[1]`;
+  return `//${tag}[@id=//label[normalize-space()=${literal}]/@for]`;
 }
 
 // The first sibling after a node that is neither a comment nor blank text, as `after` in `LocatorFacts` is read.

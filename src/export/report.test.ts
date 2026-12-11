@@ -1,7 +1,9 @@
 import { describe, expect, test } from "bun:test";
 
-import { cardMarkdown, folderName, sessionMarkdown, shotFile } from "./report.ts";
-import type { Session } from "./session.ts";
+import { cardMarkdown, folderName, framedFile, sessionMarkdown, shotFile } from "./report.ts";
+import type { Session, Step } from "./session.ts";
+
+type ElementStep = Exclude<Step, { kind: "navigate" }>;
 
 const SESSION: Session = {
   name: "Créer un employé",
@@ -123,6 +125,11 @@ describe("sessionMarkdown", () => {
     expect(shotFile(11, "jpeg")).toBe("step-12.jpg");
     expect(markdown).toContain("- screenshot: ![step 1](step-01.png)");
     expect(markdown).toContain("- screenshot: none (the recorded tab was not the visible one)");
+  });
+
+  test("numbers framed copies after their step, with their format's extension", () => {
+    expect(framedFile(0, "png")).toBe("step-01-framed.png");
+    expect(framedFile(11, "jpeg")).toBe("step-12-framed.jpg");
   });
 
   test("names each image as the export writes it", () => {
@@ -340,6 +347,71 @@ describe("sessionMarkdown", () => {
   });
 });
 
+/** `step` with its element in another state. */
+const withState = (
+  step: ElementStep,
+  state: Partial<ElementStep["target"]["state"]>,
+): ElementStep => ({
+  ...step,
+  target: { ...step.target, state: { ...step.target.state, ...state } },
+});
+
+describe("a step's lines", () => {
+  const [, typed, expectation] = SESSION.steps as [unknown, ElementStep, ElementStep];
+  /** The section `sessionMarkdown` writes for one step, without the header, without a screenshot. */
+  const sectionOf = (step: ElementStep, session: Partial<Pick<Session, "name">> = {}): string =>
+    sessionMarkdown({ ...SESSION, ...session, steps: [{ ...step, shot: null, shotError: "-" }] }, [
+      null,
+    ]);
+  test("gives the value chosen or typed, and none for a field left with no value", () => {
+    expect(sectionOf({ ...typed, kind: "select" })).toContain("- value: `Dupont`");
+    expect(sectionOf(withState(typed, { value: null }))).not.toContain("- value:");
+  });
+
+  test("gives an expectation's value and ticked state only when the element has them", () => {
+    expect(sectionOf(expectation)).toContain("- state now: visible true · disabled false\n");
+    expect(sectionOf(withState(expectation, { value: "42", checked: true }))).toContain(
+      "- state now: visible true · disabled false · value `42` · checked true\n",
+    );
+  });
+
+  test("names the page's title only when it has one, and the frame when the element is in one", () => {
+    expect(sectionOf({ ...typed, title: "" })).toContain("- page: /pim/add\n");
+    expect(sectionOf(typed)).not.toContain("- frame:");
+    expect(sectionOf({ ...typed, frameUrl: "https://forms.test/frame" })).toContain(
+      "- frame: https://forms.test/frame\n",
+    );
+  });
+
+  test("says an element inside a frame placed nowhere is not placed on the screenshot", () => {
+    const markdown = sessionMarkdown(
+      {
+        ...SESSION,
+        steps: [
+          {
+            ...typed,
+            shot: "shot:b",
+            shotError: null,
+            highlight: {
+              seen: "unplaced",
+              box: null,
+              point: null,
+              viewport: { width: 1, height: 1 },
+            },
+          },
+        ],
+      },
+      [{ shot: "step-01.png", framed: null }],
+    );
+    expect(markdown).toContain("- element on the screenshot: not placed");
+  });
+
+  test("heads a scenario without a name as unnamed", () => {
+    expect(sectionOf(typed, { name: "" })).toStartWith("# Scenario: (unnamed)\n");
+    expect(sectionOf(typed)).toStartWith("# Scenario: Créer un employé\n");
+  });
+});
+
 describe("cardMarkdown", () => {
   const [, , expectation] = SESSION.steps;
   if (expectation === undefined || expectation.kind === "navigate") {
@@ -372,6 +444,14 @@ describe("cardMarkdown", () => {
     expect(cardMarkdown(card, { kind: "none", error: "the tab was not visible" })).toContain(
       "- screenshot: none (the tab was not visible)",
     );
+  });
+
+  test("heads an element by its name when it has one, not by its text", () => {
+    const named = {
+      ...card,
+      target: { ...card.target, description: { ...card.target.description, name: "Statut" } },
+    };
+    expect(cardMarkdown(named, { kind: "pasted" })).toStartWith('## Element: div "Statut"\n');
   });
 
   test("heads an element without a name by its visible text, cut", () => {

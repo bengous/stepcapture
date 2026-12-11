@@ -199,7 +199,8 @@ function foundIn({ offsets, text }: ReturnType<typeof textOfPlace>, sought: Soug
     { loose: false, secret: true, keys: sought.exact.secret },
     { loose: true, secret: false, keys: sought.loose.plain },
     { loose: true, secret: true, keys: sought.loose.secret },
-  ].filter(({ keys }) => keys.length > 0);
+  ];
+  // Each search folds the text once, when it is first given a key to seek.
   const exact = exactRangesOf(text);
   const loose = looseRangesOf(text);
   const found: Found = new Map();
