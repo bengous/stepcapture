@@ -7,7 +7,7 @@
 import { looseKey, looseRangesOf, REPEAT_FLOOR, typedLength } from "./fold.ts";
 import { describedAround, isChoice, roleOf } from "./option-list.ts";
 
-export { choiceAround, isChoice, roleOf } from "./option-list.ts";
+export { choiceAround, isChoice } from "./option-list.ts";
 
 export const MASK = "••••";
 

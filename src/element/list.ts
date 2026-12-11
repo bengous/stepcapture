@@ -6,7 +6,7 @@ import { shownTextOf } from "./shown-text.ts";
 import type { FieldValue } from "./shown-text.ts";
 
 const LIST_ROLES = ["list", "listbox", "menu", "menubar", "tree", "tablist"] as const;
-export type ListRole = (typeof LIST_ROLES)[number];
+type ListRole = (typeof LIST_ROLES)[number];
 
 /**
  * Where the target sits in a list. `item.of` is `null` when the true count is unknown; `item.text` is the item's own

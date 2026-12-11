@@ -1,0 +1,17 @@
+{
+  "$schema": "https://unpkg.com/knip@6/schema.json",
+  "entry": [
+    "src/worker/background.ts",
+    "src/recorder/content.ts",
+    "src/pages/popup.ts",
+    "src/pages/options.ts",
+    "scripts/*.ts",
+    "e2e/*.ts",
+    "bench/record.ts",
+    "bench/mutations/*.ts"
+  ],
+  "project": ["src/**/*.ts", "scripts/**/*.ts", "e2e/**/*.ts", "bench/**/*.ts"],
+  "ignore": ["src/**/*.d.css.ts"],
+  "ignoreBinaries": ["agentws", "ffmpeg", "chezmoi"],
+  "ignoreUnresolved": ["scripts/build.ts"]
+}

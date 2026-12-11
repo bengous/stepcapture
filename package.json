@@ -6,7 +6,7 @@
   "scripts": {
     "build": "bun scripts/build.ts",
     "typecheck": "tsgo --noEmit -p tsconfig.json && tsgo --noEmit -p tsconfig.tools.json",
-    "lint": "oxlint",
+    "lint": "oxlint && oxlint --type-aware --ignore-pattern \"src/**/*.test.ts\" --ignore-pattern \"src/**/*.js\" src",
     "fmt": "oxfmt",
     "fmt:check": "oxfmt --check",
     "test": "bun test ./src ./scripts",
@@ -16,10 +16,12 @@
     "demo-app": "bun e2e/demo-app.ts",
     "replay": "bun scripts/replay.ts",
     "bench": "bun bench/cli.ts",
-    "check:fast": "bun run typecheck && bun run lint && bun run fmt:check && bun run test",
+    "check:fast": "bun run typecheck && bun run lint && bun run fmt:check && bun run unused && bun run docs:check && bun run test",
     "check": "bun run check:fast && bun run test:e2e",
     "install:brave": "bun scripts/install-brave.ts",
-    "release": "bun scripts/release.ts"
+    "release": "bun scripts/release.ts",
+    "unused": "knip",
+    "docs:check": "bun scripts/docs-check.ts"
   },
   "dependencies": {
     "zod": "4.6.7"
@@ -29,8 +31,10 @@
     "@types/chrome": "0.3.9",
     "@typescript/native-preview": "7.0.0-dev.20260707.2",
     "happy-dom": "21.0.4",
+    "knip": "6.53.0",
     "oxfmt": "0.80.0",
     "oxlint": "1.95.0",
+    "oxlint-tsgolint": "7.0.2009",
     "playwright": "1.65.1"
   }
 }
