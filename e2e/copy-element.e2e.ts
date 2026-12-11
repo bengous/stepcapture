@@ -495,7 +495,7 @@ try {
   );
 
   await page.evaluate(() => {
-    document.querySelector("#out")!.textContent = "";
+    document.querySelector("#out")?.replaceChildren();
   });
   await page.bringToFront();
   await popup.open();

@@ -25,6 +25,7 @@ export function rememberedIn(view: Window | null, into: Map<string, boolean>): v
   }
   try {
     const read: unknown = Reflect.get(view, KEY);
+    // oxlint-disable-next-line typescript/no-unsafe-call -- what it answers is checked below, as unknown.
     const pairs: unknown = typeof read === "function" ? read() : null;
     if (!Array.isArray(pairs)) {
       return;

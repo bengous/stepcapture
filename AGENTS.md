@@ -38,18 +38,20 @@ This file holds what every change needs. What concerns some files only is a rule
 | `tests.md` | the unit tests, how an XPath is counted, `e2e/`, the live check and its seats, the CI |
 | `bench.md` | the verification bench, `bench/` |
 | `release.md` | a change to what the build writes (its fragment), `VERSION`, the release script and job |
+| `checks.md` | the lint, the unused-code and docs checks, their budgets and exceptions |
 
-The `verify-stepcapture` skill (`.agents/skills/`, linked from `.claude/skills/`) is how a change is shown to work: the behavior, from the headless flow to the user's Brave. A pull request is proven by its author, who leaves a proof sheet in its description (`author.md` there), then by one re-tester, an agent other than the author, who replays the sheet through every round and merges (`retest.md`); how deep each goes follows the most sensitive thing the diff touches, and `checklist.md` lists, by a trigger read from the diff, what a change of that kind can break. Its `bench.md` is how a change is compared with main with `bun run bench`.
+The `verify-stepcapture` skill (`.agents/skills/`, linked from `.claude/skills/`) is how a change is shown to work: the behavior, from the headless flow to the user's Brave. A pull request is proven by its author, who leaves a proof sheet in its description (`author.md` there), then by one re-tester, an agent other than the author, who replays the sheet through every round and merges (`retest.md`); how deep each goes follows the most sensitive thing the diff touches, and `checklist.md` lists, by a trigger read from the diff, what a change of that kind can break. Its `bench.md` is how a change is compared with main with `bun run bench`. The re-tester also reads the code as a reviewer (`review.md` there), and after a feature merges, an agent that did not write it simplifies it with the feature kept (`refine.md` there).
 
 ## What every change keeps
 
 - `bun run build` writes `dist/`, the unpacked folder a browser loads and the one handed to testers. Source is `src/`; `dist/` is never edited. The build output stays readable, never minified: whoever installs it may read what it loads.
 - The runtime sends nothing over the network. The README promises it to whoever installs the extension, and `connect-src 'none'` enforces it for the popup and the service worker only; the content script runs under the page's policy, so that promise rests on its code. The build refuses an output that holds a network call (`FORBIDDEN` in `scripts/build.ts`): a runtime dependency must pass it.
 - The MV3 CSP forbids `eval` and `new Function`. zod, the one runtime dependency, runs `jitless` (`src/zod.ts`, which every schema imports `z` from); the proof is the end-to-end check that the service worker logs no CSP refusal.
-- zod stays out of the content script, which runs in every frame of every page: no module it imports reaches `src/zod.ts`, it takes only types from the schema modules (`import type`) and asks through `src/ask.ts`, and the service worker alone parses (`RequestSchema`, `SessionSchema`).
+- zod stays out of the content script, which runs in every frame of every page: no module it imports reaches `src/zod.ts`, it takes only types from the schema modules (`import type`) and asks through `src/ask.ts`, and the service worker alone parses (`RequestSchema`, `SessionSchema`). The build refuses a `content.js` that holds a module of `node_modules/` or `src/zod.ts` (`KEPT_FROM_PAGES` in `scripts/build.ts`).
 - What the tester asks to mask does not come out, in the export, the popup or an element card. The README's "What stays visible" and "Limits", and `docs/masking.md`, say what is masked and what stays visible, for whoever installs the extension: they change with the code. How it is done is in `masking.md` and `screenshot-covers.md`.
 - A change to what `dist/` holds adds a fragment under `release-notes.d/` for testers, and leaves `VERSION` in `src/manifest.ts` to the release, which merging to `main` publishes (`release.md`).
 - `src/manifest.ts` is the manifest. Its `key` fixes the ID `dfbdjffmipjbpnkljiabijmhmclgmdjn`, on which the user's toolbar pin and shortcuts depend.
+- The code is the context the next agent works from, and what it finds it copies. A check is never weakened, skipped or re-baselined to pass (`checks.md`): a part that could pass only that way stays unshipped, and goes in `IMPOSSIBLE.md` with its cause.
 
 ## Types
 
@@ -59,7 +61,7 @@ The `verify-stepcapture` skill (`.agents/skills/`, linked from `.claude/skills/`
 
 ## Commands
 
-- `bun run check:fast`: typecheck, lint, format check, unit tests. Run it while iterating; `bun test src/FOLDER` runs one subject's unit tests.
+- `bun run check:fast`: typecheck, lint (with the rules that read types, on the runtime), format check, unused files and exports (`knip`), the docs against the tree (`scripts/docs-check.ts`), unit tests. Run it while iterating; `bun test src/FOLDER` runs one subject's unit tests.
 - `bun run check`: `check:fast`, then the headless flow (`bun run test:e2e`, `scripts/e2e.ts`): every `e2e/*.e2e.ts`, several at a time (`jobs` in `scripts/e2e.ts`), on pages `e2e/kit.ts` serves on the loopback, reaching no other host. With enough jobs, it lasts about as long as its longest file; it ends on a total and answers by its exit code. `bun run test:e2e NAME…` runs those files only.
 - The CI (`.github/workflows/check.yml`) runs `check:fast` and the build, the headless flow, and `verify:live` on a virtual X screen, on every pull request and on `main`; on a pull request, `release notes` too, and on `main`, the release. Green `types, lint, format, unit tests, build` and `headless flow` on a branch's head are the proof of those: read them, do not run them again to show it. The live job does not block (`continue-on-error`). `tests.md` says how to read it and what it leaves out.
 - `bun run bench compare` records the trap pages with main's build and the working tree's, masked and not, and reports what differs; `bun run bench` alone lists its commands.
