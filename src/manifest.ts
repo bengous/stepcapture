@@ -1,6 +1,6 @@
 import { COPY_COMMAND, PICK_COMMAND } from "./commands.ts";
 
-const VERSION = "0.17.0";
+const VERSION = "0.18.0";
 
 /** What the build derives from the service worker's code (`scripts/worker-file.ts`). */
 export interface WorkerBuild {
