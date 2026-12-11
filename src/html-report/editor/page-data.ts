@@ -6,8 +6,8 @@
 import type { StepFiles } from "../../export/report.ts";
 import type { Session } from "../../export/session.ts";
 import type { PageScript } from "../page.ts";
-import { reportShot } from "../step.ts";
-import type { ReportShot } from "../step.ts";
+import { reportShot } from "../shot.ts";
+import type { ReportShot } from "../shot.ts";
 import { readStory, storyOf } from "../story.ts";
 import type { Story } from "../story.ts";
 

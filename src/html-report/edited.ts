@@ -82,7 +82,6 @@ export function editedJson(
 function addedLines(one: Shaped, at: number): string[] {
   return [
     `- phase: ${one.phase}${one.chosen ? "" : " (guessed)"}`,
-    ...(one.title === null ? [] : [`- title (person): ${one.title}`]),
     ...(one.comment === null ? [] : [`- comment (person): ${one.comment.replaceAll("\n", " ")}`]),
     ...(one.ref === at ? [] : [`- recorded as step ${String(one.ref + 1)}`]),
   ];
@@ -101,6 +100,7 @@ export function editedMarkdown(
     ...(story.summary === "" ? [] : [story.summary, ""]),
     `${recordedLine(session)}, then shaped in its report: ${String(steps.length)} of the ${String(session.steps.length)} recorded steps, in the order the person chose, grouped in parts, each in a phase (given: where the test starts; when: what the tester does; then: what must show). A phase the person did not choose was guessed.`,
     STEP_GUIDE,
+    "The images it names are the export's files: keep this file in the folder the export's zip was extracted to.",
     maskLine(session),
   ];
   const sections: string[] = [header.join("\n")];
@@ -111,7 +111,10 @@ export function editedMarkdown(
     }
     part = one.part;
     sections.push(
-      stepMarkdown(one.step, String(at + 1), files[one.ref] ?? null, addedLines(one, at)),
+      stepMarkdown(one.step, String(at + 1), files[one.ref] ?? null, {
+        ...(one.title === null ? {} : { title: one.title }),
+        added: addedLines(one, at),
+      }),
     );
   }
   if (story.removed.length > 0) {

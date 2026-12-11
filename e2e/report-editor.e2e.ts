@@ -15,7 +15,8 @@ import { z } from "zod";
 import { framedFile, shotFile } from "../src/export/report.ts";
 import { SESSION } from "../src/html-report/fixture.ts";
 import { encodeHtml } from "../src/html-report/html.ts";
-import { reportShot, sessionHtml } from "../src/html-report/render.ts";
+import { sessionHtml } from "../src/html-report/render.ts";
+import { reportShot } from "../src/html-report/shot.ts";
 
 const failures: string[] = [];
 
@@ -224,12 +225,19 @@ check(
     (await page.title()).startsWith("Achat d'un sac à dos"),
 );
 
-await page.click("#step-2 [data-action=remove]");
+await page.locator("#step-2 [data-action=remove]").focus();
+await page.keyboard.press("Enter");
 check(
   "a step removed leaves the list, is offered back in the index, and the steps after it are renumbered",
   (await order(page)) === "1 3 4 5 6 7" &&
     (await page.locator("#step-3 .number").textContent()) === "2" &&
     (await page.locator("nav.index [data-action=restore][data-ref='1']").count()) === 1,
+);
+check(
+  "a step removed by the keyboard gives the focus to the Retirer of the step that takes its place",
+  await page.evaluate(
+    () => document.activeElement?.matches("#step-3 [data-action=remove]") === true,
+  ),
 );
 await page.click("[data-action=undo]");
 const undone = await order(page);
@@ -254,14 +262,20 @@ check(
 
 await page.click("#step-7 [data-action=up]");
 check("↑ moves a step above the one before it", (await order(page)) === "1 3 4 5 7 6");
-await page.locator("#step-7 .rename").focus();
+await type(page, "#step-7 .comment-input", "Vu");
+await page.keyboard.press("Alt+ArrowUp");
 await page.keyboard.press("Alt+ArrowDown");
+await page.keyboard.press("Alt+ArrowDown");
+await page.keyboard.type(" deux fois");
 check(
-  "Alt+↓ moves the step the focus is in, which keeps the focus",
+  "Alt+↑ and Alt+↓ while typing move the step, and the typing goes on in the same field",
   (await order(page)) === "1 3 4 5 6 7" &&
-    (await page.evaluate(() => document.activeElement?.closest("article")?.id)) === "step-7",
+    (await page.evaluate(() => document.activeElement?.closest("article")?.id)) === "step-7" &&
+    (await page.locator("#step-7 .comment-input").inputValue()) === "Vu deux fois",
   await order(page),
 );
+await page.keyboard.press("Control+A");
+await page.keyboard.press("Delete");
 await page
   .locator("nav.index li[data-kind=navigate]")
   .first()
@@ -275,6 +289,39 @@ check(
 );
 await page.keyboard.press("Control+Z");
 check("Ctrl+Z undoes the drag", (await order(page)) === "1 3 4 5 6 7", await order(page));
+// A screen tall enough to show the two steps, whose screenshots make them tall.
+await page.setViewportSize({ width: 1280, height: 2400 });
+await page.locator("#step-6").scrollIntoViewIfNeeded();
+await page.locator("#step-7 .handle").dragTo(page.locator("#step-6"), {
+  targetPosition: { x: 40, y: 10 },
+});
+check(
+  "a step dragged by its handle lands above the step it is dropped on",
+  (await order(page)) === "1 3 4 5 7 6",
+  await order(page),
+);
+await page.keyboard.press("Control+Z");
+await page.setViewportSize({ width: 1280, height: 720 });
+
+// Printing, as the PDF export does, from Modifier: the page prints as it reads.
+await page.evaluate(() => {
+  window.addEventListener("beforeprint", () => {
+    document.documentElement.dataset["printedEditing"] = String(
+      document.body.classList.contains("editing"),
+    );
+  });
+});
+await page.pdf();
+check(
+  "printed from Modifier, the page prints as it reads, and is edited again after",
+  (await page.locator("html").getAttribute("data-printed-editing")) === "false" &&
+    (await page.locator("body.editing").count()) === 1,
+  String(await page.locator("html").getAttribute("data-printed-editing")),
+);
+
+await page.click("summary:has-text('Exporter')");
+await page.click(".cover .when");
+check("the Exporter menu closes at a click outside it", !(await shown(page, ".menu-list")));
 
 check(
   "the framed step keeps its frame over its screenshot after it is drawn again, and the switch hides and shows it",
@@ -379,7 +426,7 @@ check(
   "the Markdown export follows the person's order, parts, titles and phases",
   markdown.startsWith("# Scenario: Achat d'un sac à dos") &&
     markdown.includes("## Part: Boutique") &&
-    markdown.includes("- title (person): Ajouter le sac au panier") &&
+    /^## Step \d+: Ajouter le sac au panier\n\n- recorded as: /mu.test(markdown) &&
     markdown.includes("Set aside by the person, not part of the scenario: recorded steps 2."),
   markdown.slice(0, 600),
 );

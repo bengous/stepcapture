@@ -31,7 +31,7 @@ export interface StorySection {
   readonly title: string;
 }
 
-type StoryItem = StoryStep | StorySection;
+export type StoryItem = StoryStep | StorySection;
 
 export interface Story {
   /** The scenario's name as the person wrote it; `null` keeps the recorded one. */
@@ -75,9 +75,9 @@ export function isUntouched(story: Story, stepCount: number): boolean {
 const text = (value: unknown, limit: number): string | undefined =>
   typeof value === "string" && value.trim() !== "" ? value.slice(0, limit) : undefined;
 
-/** The longest title, comment and part's id a story keeps, whatever a page edited by hand holds. */
-const TITLE_LIMIT = 300;
-const COMMENT_LIMIT = 10_000;
+/** The longest title, comment and part's id a story keeps, whatever a page edited by hand holds: its fields say so. */
+export const TITLE_LIMIT = 300;
+export const COMMENT_LIMIT = 10_000;
 const SECTION_ID_LIMIT = 40;
 
 /** One item of a story read back, or `null` when it is not one; `isRef` says whether a step may still come. */

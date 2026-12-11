@@ -198,19 +198,21 @@ function screenshotLine(step: Step, files: StepFiles | null, number: string): st
 }
 
 /**
- * One step's section; `number` is its place in the scenario, from 1. `added` are lines put first under its heading:
- * what the report's export adds of the person's.
+ * One step's section; `number` is its place in the scenario, from 1. What the report's export adds of the person's:
+ * `title`, which heads it in place of what was recorded, and `added`, lines put first under its heading.
  */
 export function stepMarkdown(
   step: Step,
   number: string,
   files: StepFiles | null,
-  added: readonly string[] = [],
+  shaped: { readonly title?: string; readonly added?: readonly string[] } = {},
 ): string {
   const noteLabel = step.kind === "expect" ? "expected" : "note";
+  const { title, added = [] } = shaped;
   return [
-    `## Step ${number}: ${headline(step)}`,
+    `## Step ${number}: ${title ?? headline(step)}`,
     "",
+    ...(title === undefined ? [] : [`- recorded as: ${headline(step)}`]),
     ...added,
     `- page: ${pathOf(step.url)}${step.title === "" ? "" : ` · "${step.title}"`}`,
     ...(step.frameUrl === null ? [] : [`- frame: ${step.frameUrl}`]),

@@ -42,8 +42,8 @@ const editor: Editor = {
   get editing() {
     return document.body.classList.contains("editing");
   },
-  change: (label, next) => {
-    if (changes.apply(label, next)) {
+  change: (label, next, group) => {
+    if (changes.apply(label, next, group)) {
       redraw();
     }
   },
@@ -76,7 +76,16 @@ const editor: Editor = {
 };
 
 listen(editor);
-listenDrag(parts.index, editor);
+listenDrag(parts.index, parts.steps, editor);
+// On paper, the page as it reads, whatever the mode: the PDF export and the browser's own printing alike.
+let editingBeforePrint = false;
+window.addEventListener("beforeprint", () => {
+  editingBeforePrint = editor.editing;
+  editor.setEditing(false);
+});
+window.addEventListener("afterprint", () => {
+  editor.setEditing(editingBeforePrint);
+});
 window.addEventListener("beforeunload", (event) => {
   if (changes.dirty) {
     event.preventDefault();

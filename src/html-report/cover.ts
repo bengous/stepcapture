@@ -6,7 +6,7 @@ import { html } from "./html.ts";
 import type { Html } from "./html.ts";
 import { EDIT, KINDS, phaseWords, WORDS } from "./labels.ts";
 import { duration, recordedTitle } from "./step.ts";
-import { phasesOf, shownSteps } from "./story.ts";
+import { COMMENT_LIMIT, phasesOf, shownSteps, TITLE_LIMIT } from "./story.ts";
 import type { Phase, Story } from "./story.ts";
 
 /** The scenario's name as the page shows it. */
@@ -88,17 +88,20 @@ function framesSwitch(): Html {
 export function heading(session: Session, story: Story): Html {
   const title = titleOf(session, story);
   return html`<h1 class="read-only">${title}</h1>
-    <input
-      class="title-input edit-only"
+    <textarea
+      class="title-input one-line edit-only"
       data-field="scenario"
-      value="${title}"
+      rows="1"
+      maxlength="${TITLE_LIMIT}"
       aria-label="${EDIT.scenarioName}"
-    />
+    >
+${title}</textarea>
     ${story.summary === "" ? null : html`<p class="summary read-only">${story.summary}</p>`}
     <textarea
       class="summary-input edit-only"
       data-field="summary"
       rows="2"
+      maxlength="${COMMENT_LIMIT}"
       placeholder="${EDIT.summary}"
       aria-label="${EDIT.summary}"
     >
@@ -116,9 +119,7 @@ export function cover(
     <div class="heading">${heading(session, story)}</div>
     <p class="when">
       ${dates(session, timeZone)}
-      <span class="counted"
-        >${WORDS.steps(shown)}.${EDIT.stepsKept(shown, story.removed.length)}</span
-      >
+      <span class="counted">${EDIT.counted(shown, story.removed.length)}</span>
     </p>
     ${
       session.maskValues

@@ -90,7 +90,7 @@ describe("editedMarkdown", () => {
       '## Part: Shop\n\n## Step 4: expect button "Cart"\n\n- phase: then (guessed)\n- recorded as step 7\n',
     );
     expect(markdown).toContain(
-      '## Step 6: click button "Add to cart"\n\n- phase: then\n- title (person): Add the backpack\n- comment (person): Two lines of comment\n',
+      '## Step 6: Add the backpack\n\n- recorded as: click button "Add to cart"\n- phase: then\n- comment (person): Two lines of comment\n',
     );
     expect(markdown).toContain(
       "## Step 1: navigate to /login?next=%2F\n\n- phase: given (guessed)\n- page:",

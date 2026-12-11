@@ -1,68 +1,107 @@
-// Moving a step or a part by dragging its line in the index, while the page is edited. A line shows a bar above or
-// below it where the dragged one would land; the drop moves it in the story, which draws the page again.
+// Moving a step or a part by dragging, while the page is edited: a line of the index, or a step by its handle in the
+// list of steps. The line or the step under the pointer shows a bar above or below it where the dragged one would
+// land; the drop moves it in the story, which draws the page again.
 import { CHANGES } from "../labels.ts";
 import { moveItem } from "../story.ts";
+import { itemAt } from "./actions.ts";
 import type { Editor } from "./actions.ts";
 
-/** Where the dragged line would land, above or below the line under the pointer. */
+/** Where the dragged one would land, above or below the one under the pointer. */
 const DROPS = ["drop-before", "drop-after"] as const;
 const MARKS = ["dragging", ...DROPS] as const;
 
-/** Takes `marks` off every line of `index`. */
-function unmark(index: HTMLElement, marks: readonly string[]): void {
-  for (const marked of index.querySelectorAll(marks.map((mark) => `.${mark}`).join(", "))) {
+/**
+ * A list whose items are dragged: `item` selects them, `handle` what a drag starts from, and `at` gives an item's
+ * index in the story.
+ */
+interface DragList {
+  readonly within: HTMLElement;
+  readonly item: string;
+  readonly handle: string;
+  readonly at: (item: HTMLElement) => number;
+}
+
+/** Takes `marks` off every item of `within`. */
+function unmark(within: HTMLElement, marks: readonly string[]): void {
+  for (const marked of within.querySelectorAll(marks.map((mark) => `.${mark}`).join(", "))) {
     marked.classList.remove(...marks);
   }
 }
 
-function lineOf(event: DragEvent): HTMLElement | null {
-  return event.target instanceof Element ? event.target.closest<HTMLElement>("li[data-at]") : null;
-}
-
-/** Whether the pointer is on the lower half of `line`: the dragged one lands after it. */
-function below(event: DragEvent, line: HTMLElement): boolean {
-  const box = line.getBoundingClientRect();
+/** Whether the pointer is on the lower half of `item`: the dragged one lands after it. */
+function below(event: DragEvent, item: HTMLElement): boolean {
+  const box = item.getBoundingClientRect();
   return event.clientY > box.top + box.height / 2;
 }
 
-export function listenDrag(index: HTMLElement, editor: Editor): void {
-  /** The dragged line's item in the story, -1 while nothing is dragged. */
+function listenList({ within, item, handle, at }: DragList, editor: Editor): void {
+  const itemOf = (event: DragEvent): HTMLElement | null =>
+    event.target instanceof Element ? event.target.closest<HTMLElement>(item) : null;
+  /** The dragged item's index in the story, -1 while nothing is dragged. */
   let dragged = -1;
-  index.addEventListener("dragstart", (event) => {
-    const line = lineOf(event);
-    if (line === null || !editor.editing) {
+  within.addEventListener("dragstart", (event) => {
+    const one = itemOf(event);
+    const fromHandle = event.target instanceof Element && event.target.closest(handle) !== null;
+    if (one === null || !fromHandle) {
+      return;
+    }
+    if (!editor.editing) {
       event.preventDefault();
       return;
     }
-    dragged = Number(line.dataset["at"]);
-    event.dataTransfer?.setData("text/plain", line.textContent.trim());
+    dragged = at(one);
     if (event.dataTransfer !== null) {
+      event.dataTransfer.setData("text/plain", one.textContent.trim().slice(0, 200));
       event.dataTransfer.effectAllowed = "move";
+      event.dataTransfer.setDragImage(one, 16, 16);
     }
-    line.classList.add("dragging");
+    one.classList.add("dragging");
   });
-  index.addEventListener("dragover", (event) => {
-    const line = lineOf(event);
-    if (dragged < 0 || line === null) {
+  within.addEventListener("dragover", (event) => {
+    const one = itemOf(event);
+    if (dragged < 0 || one === null) {
       return;
     }
     event.preventDefault();
-    unmark(index, DROPS);
-    line.classList.add(below(event, line) ? "drop-after" : "drop-before");
+    unmark(within, DROPS);
+    one.classList.add(below(event, one) ? "drop-after" : "drop-before");
   });
-  index.addEventListener("drop", (event) => {
-    const line = lineOf(event);
-    if (dragged < 0 || line === null) {
+  within.addEventListener("drop", (event) => {
+    const one = itemOf(event);
+    if (dragged < 0 || one === null) {
       return;
     }
     event.preventDefault();
-    const to = Number(line.dataset["at"]) + (below(event, line) ? 1 : 0);
+    const to = at(one) + (below(event, one) ? 1 : 0);
     const from = dragged;
     dragged = -1;
+    unmark(within, MARKS);
     editor.change(CHANGES.move, moveItem(editor.story, from, to));
   });
-  index.addEventListener("dragend", () => {
+  within.addEventListener("dragend", () => {
     dragged = -1;
-    unmark(index, MARKS);
+    unmark(within, MARKS);
   });
+}
+
+/** Lets the index's lines be dragged, and the steps by their handle. */
+export function listenDrag(index: HTMLElement, steps: HTMLElement, editor: Editor): void {
+  listenList(
+    {
+      within: index,
+      item: "li[data-at]",
+      handle: "li[data-at]",
+      at: (line) => Number(line.dataset["at"]),
+    },
+    editor,
+  );
+  listenList(
+    {
+      within: steps,
+      item: "article.step[data-ref], .section[data-section]",
+      handle: ".handle",
+      at: (one) => itemAt(editor.story, one),
+    },
+    editor,
+  );
 }

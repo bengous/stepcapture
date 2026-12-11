@@ -3,7 +3,8 @@ import { describe, expect, test } from "bun:test";
 import type { Session, Step } from "../export/session.ts";
 import { FONT_FILES } from "../theme/palette.ts";
 import { htmlText } from "./html.ts";
-import { reportShot, sessionHtml } from "./render.ts";
+import { sessionHtml } from "./render.ts";
+import { reportShot } from "./shot.ts";
 import { duration, elapsed } from "./step.ts";
 
 const HOSTILE = `</script><img src=x onerror="alert(1)">`;
@@ -169,7 +170,7 @@ describe("sessionHtml", () => {
     has(page, "Valeurs saisies masquées.");
     has(
       page,
-      'Enregistré le mercredi 2 décembre 2026 à 09:15, en 1 min 30 s. <span class="counted">4 étapes.</span>',
+      'Testé le mercredi 2 décembre 2026 à 09:15, en 1 min 30 s. <span class="counted">4 étapes.</span>',
     );
     has(page, "est remplacé par ••••");
     has(page, "le libellé d&#39;une case cochée");
@@ -222,11 +223,30 @@ describe("sessionHtml", () => {
     has(flat(render(true)), "<figcaption>step-01.png</figcaption>");
   });
 
-  test("writes an expected result, the state found, the context and the candidates", () => {
+  test("titles a check by the result the tester expected, with the element checked under it", () => {
     has(
       page,
-      `<span class="expected-label">Attendu</span> Un message confirme l&#39;enregistrement`,
+      `<h2 class="headline expected read-only"><span class="expected-label">Attendu</span> Un message confirme l&#39;enregistrement</h2>`,
     );
+    has(page, `<p class="checked-on"><span class="action">Vérifier</span>`);
+    has(
+      page,
+      `<span class="index-action">Vérifier</span><span class="index-what">Un message confirme`,
+    );
+  });
+
+  test("shows the value typed beside the step's action and in the index, as the recording holds it", () => {
+    has(page, `<span class="role">textbox</span> <span class="typed">→ ••••</span></h2>`);
+    has(page, `<span class="index-what">Nom <span class="typed">→ ••••</span></span>`);
+  });
+
+  test("limits each field to what a story keeps, and says what a phase holds only while editing", () => {
+    has(page, `data-field="title" rows="1" maxlength="300"`);
+    has(page, `data-field="comment" rows="2" maxlength="10000"`);
+    has(page, `<span class="phase-hint edit-only">`);
+  });
+
+  test("writes an expected result, the state found, the context and the candidates", () => {
     has(page, "visible, activé, texte <q>Enregistré</q>");
     has(page, "Dans le dialogue « Créer »");
     has(page, "Dans le tableau « Dossiers », ligne 5 sur 42, colonne « Statut »");

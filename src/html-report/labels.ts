@@ -59,8 +59,8 @@ export const WORDS = {
   steps: (count: number): string => (count === 1 ? "1 étape" : `${String(count)} étapes`),
   recorded: (day: string, at: string, lasted: string | null): string =>
     lasted === null
-      ? `Enregistré le ${day} à ${at}, enregistrement en cours.`
-      : `Enregistré le ${day} à ${at}, en ${lasted}.`,
+      ? `Testé le ${day} à ${at}, test en cours.`
+      : `Testé le ${day} à ${at}, en ${lasted}.`,
   masked: "Valeurs saisies masquées",
   maskedLong:
     "Ce que le testeur a tapé ou choisi dans une liste est remplacé par •••• dans ce rapport et couvert d'un cadre gris sur les captures, là où la page le répète aussi. Restent visibles, comme dans steps.md : le libellé d'une case cochée ou d'un bouton radio, ce que la page affichait avant la saisie (une valeur par défaut), et les autres cas que la documentation de Stepcapture liste sous « What stays visible ».",
@@ -153,7 +153,7 @@ export const EDIT = {
   save: "Enregistrer",
   saveAs: "Enregistrer sous…",
   unsaved: "Modifications non enregistrées",
-  savedAt: (when: string): string => `Enregistré ${when}`,
+  savedAt: (when: string): string => `Fichier enregistré à ${when}`,
   saved: (name: string): string =>
     `Enregistré dans ${name}. Les prochains « Enregistrer » écrivent ce même fichier.`,
   downloaded: (name: string): string =>
@@ -167,13 +167,13 @@ export const EDIT = {
   phase: "Phase",
   guessed: "devinée",
   guessedHint: "deviné, à corriger si besoin",
-  handle: "Glisser dans la liste des étapes, ou Alt+↑ et Alt+↓",
+  handle: "Glisser pour déplacer l'étape, ou Alt+↑ et Alt+↓",
   up: "Monter",
   down: "Descendre",
   remove: "Retirer",
   removeStep: "Retirer l'étape",
   removeSection: "Retirer ce titre",
-  rename: (original: string): string => `${original} (titre d'origine : écrivez pour renommer)`,
+  renameHint: "Écrivez pour renommer l'étape ; vide, elle garde son titre d'origine.",
   stepTitle: "Titre de l'étape",
   wasTitle: (original: string): string => `à l'origine : ${original}`,
   comment: "Commentaire",
@@ -186,14 +186,17 @@ export const EDIT = {
   showShot: "voir la capture",
   stepRemoved: "Étape retirée : elle reste dans la liste des étapes, sous « Retirées ».",
   sectionRemoved: "Titre retiré.",
-  splitDone: "Un titre par page visitée : renommez-les, ou retirez-en.",
+  splitHint: "Met un titre de partie par page visitée, à la place des titres qu'il y a",
+  splitDone: (replaced: number): string =>
+    replaced === 0
+      ? "Un titre par page visitée : renommez-les, ou retirez-en."
+      : `Un titre par page visitée, à la place de ${replaced === 1 ? "votre titre" : `vos ${String(replaced)} titres`} : « Annuler » (Ctrl+Z) ${replaced === 1 ? "le" : "les"} rend.`,
   undone: (what: string): string => `Annulé : ${what}`,
   redone: (what: string): string => `Rétabli : ${what}`,
   page: (path: string): string => `Page ${path}`,
-  stepsKept: (shown: number, removed: number): string =>
-    removed === 0
-      ? ""
-      : ` ${String(shown)} montrées, ${String(removed)} retirée${removed > 1 ? "s" : ""}.`,
+  /** The steps shown, and those the person set aside. */
+  counted: (shown: number, removed: number): string =>
+    `${WORDS.steps(shown)}${removed === 0 ? "" : `, ${String(removed)} retirée${removed > 1 ? "s" : ""}`}.`,
 } as const;
 
 /** What each change is called in "Annuler" and "Rétablir". */

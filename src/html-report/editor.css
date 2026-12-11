@@ -189,15 +189,15 @@ body.editing .read-only {
   color: var(--phase-ink);
   background: var(--phase);
 }
-.phase-band.guessed {
+.editing .phase-band.guessed {
   border-style: dashed;
   color: var(--ink);
   background: transparent;
 }
-.phase-band.guessed[data-phase="given"] {
+.editing .phase-band.guessed[data-phase="given"] {
   border-color: var(--muted);
 }
-.phase-band.guessed[data-phase="then"] {
+.editing .phase-band.guessed[data-phase="then"] {
   border-color: var(--expect);
 }
 .phase-word {
@@ -228,7 +228,7 @@ body.editing .read-only {
 .index li[data-phase] a {
   box-shadow: inset 3px 0 0 var(--phase);
 }
-.index li.dragging {
+.dragging {
   opacity: 0.4;
 }
 .index li.drop-before {
@@ -236,6 +236,12 @@ body.editing .read-only {
 }
 .index li.drop-after {
   box-shadow: 0 2px 0 var(--accent-text);
+}
+.steps .drop-before {
+  box-shadow: 0 -4px 0 var(--accent-text);
+}
+.steps .drop-after {
+  box-shadow: 0 4px 0 var(--accent-text);
 }
 .editing .index li[draggable] a {
   cursor: grab;
@@ -314,6 +320,8 @@ body:not(.editing) .step.arrival .content {
 }
 .handle {
   padding: 0 0.25rem;
+  cursor: grab;
+  user-select: none;
   letter-spacing: -2px;
   color: var(--muted);
 }
@@ -353,9 +361,25 @@ body:not(.editing) .step.arrival .content {
 .summary-input:placeholder-shown {
   border-style: dashed;
 }
+.rename::placeholder {
+  font-weight: 400;
+  color: var(--muted);
+}
 .comment-input,
 .summary-input {
   resize: vertical;
+}
+/* A title takes one line, and wraps as it grows: Entrée adds no line to it. */
+.one-line {
+  min-height: 0;
+  overflow: hidden;
+  resize: none;
+  field-sizing: content;
+}
+.field-hint {
+  margin: -0.25rem 0 0.75rem;
+  font-size: 0.8125rem;
+  color: var(--muted);
 }
 .title-input {
   max-width: none;
@@ -438,6 +462,23 @@ body:not(.editing) .step.arrival .content {
 .notice.shown {
   translate: -50% 0;
   opacity: 1;
+}
+
+/* On a narrow screen, the toolbar scrolls away with the page, and its secondary buttons keep their sign alone. */
+@media (max-width: 40rem) {
+  .toolbar {
+    position: static;
+    gap: 0.35rem;
+    padding: 0.4rem 1rem;
+  }
+  .toolbar .label {
+    display: none;
+  }
+  .toolbar .status:not(:empty) {
+    order: 1;
+    flex-basis: 100%;
+    font-size: 0.8125rem;
+  }
 }
 
 @media print {

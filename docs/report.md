@@ -4,10 +4,10 @@ The export's page for a person: the scenario read in a browser, with no Markdown
 
 ## What it shows
 
-- The scenario's name, a summary when the person wrote one, when it was recorded, its number of steps, what the mask hid, and two strips of one segment per step: the colour of its kind (each a link to its step), and its phase.
+- The scenario's name, a summary when the person wrote one, when it was tested (**Testé le…**), its number of steps, what the mask hid, and two strips of one segment per step: the colour of its kind (each a link to its step), and its phase.
 - An index of the steps on the left, kept in view while the page scrolls (hidden on a narrow window), with the parts' titles.
-- The steps grouped by phase, **Étant donné** (where the test starts: the page opened, the sign-in), **Quand** (what the tester does) and **Alors** (what must show), and by the parts the person titled.
-- Each step: its number and the time since the recording started, what the tester did (`Cliquer`, `Saisir`, `Choisir`, `Cocher`, `Décocher`, `Envoyer`, `Vérifier`, `Ouvrir la page`) and on what, or the person's own title with the recorded one under it, where it sits (dialog, form, group, list, table), the value typed or chosen, the expected result and what the page showed for a check, the person's comment, the page, the screenshot (a click shows it whole, another click closes it), and, folded under **Pour automatiser**, the element's facts, the XPath candidates with the number of elements each found, and the HTML around the element. A page opened by the click before it reads as one line, **→ arrive sur**, with a link to its screenshot.
+- The steps grouped by phase, **Étant donné** (where the test starts: the page opened, the sign-in), **Quand** (what the tester does) and **Alors** (what must show), and by the parts the person titled. While reading, a phase's band holds its word alone; while editing, what the phase holds too, and whether the page guessed it.
+- Each step: its number and the time since the recording started, what the tester did (`Cliquer`, `Saisir`, `Choisir`, `Cocher`, `Décocher`, `Envoyer`, `Vérifier`, `Ouvrir la page`) and on what, with the value typed or chosen (in the index too), or the person's own title with the recorded one under it; a check the tester wrote an expected result for is titled by that sentence, in yellow, with the element checked under it; where it sits (dialog, form, group, list, table), the value typed or chosen, the expected result and what the page showed for a check, the person's comment, the page, the screenshot (a click shows it whole, another click closes it), and, folded under **Pour automatiser**, the element's facts, the XPath candidates with the number of elements each found, and the HTML around the element. A page opened by the click before it reads as one line, **→ arrive sur**, with a link to its screenshot.
 - On each screenshot as taken, the yellow frame around the step's element and, on a large element, the ring where the click landed, drawn by the page over the image ([Screenshot and frame](steps-format.md#screenshot-and-frame)); under it, one line when the frame is dashed because another element covered the element, or when there is none because the element was no longer on screen. **Montrer l'élément de chaque étape sur les captures**, at the top, hides or shows every frame: the stylesheet reads the box. When the settings keep only the framed images, the page shows those, with no frame of its own and no switch.
 - The data of `steps.json`, whole and unchanged, inside the page (`<script type="application/json" id="stepcapture-steps">`), and, once the person changed something, what they changed beside it (`#stepcapture-story`).
 
@@ -19,18 +19,20 @@ The bar at the top: **Lire** and **Modifier**, **Annuler** and **Rétablir**, **
 
 - the scenario's name and a summary;
 - each step's title, a comment, and its phase: the page guesses it (an expected result is **Alors**; the page opened first is **Étant donné**, and so is the whole first page when a password is typed there and the scenario goes on elsewhere; the rest is **Quand**), shown dashed until the person chooses one;
-- the order: ↑ and ↓ on a step or a part, Alt+↑ and Alt+↓ from inside it, or a line dragged in the index;
-- a step taken out with **Retirer**: it waits under **Retirées** in the index, where **↺** puts it back after the step recorded last before it;
-- a part's title between two steps (**＋ titre ici**), or one per page visited (**Découper par page**);
-- Ctrl+Z and Ctrl+Maj+Z (or Ctrl+Y) undo and redo outside a field; inside one they are the field's own.
+- the order: ↑ and ↓ on a step or a part, Alt+↑ and Alt+↓ from inside it, a step dragged by its handle **⋮⋮**, or a line dragged in the index; a step moved by ↑, ↓ or Alt stays where it was on the screen;
+- a step taken out with **Retirer**, which gives the focus to the **Retirer** of the step that takes its place: it waits under **Retirées** in the index, where **↺** puts it back after the step recorded last before it;
+- a part's title between two steps (**＋ titre ici**), or one per page visited (**Découper par page**), which replaces the titles there were and says so: **Annuler** gives them back;
+- Ctrl+Z and Ctrl+Maj+Z (or Ctrl+Y) undo and redo outside a field; inside one they are the field's own. What is typed in a field counts at once, so that **Enregistrer** and the page's closing find it, and **Annuler** takes back the letters typed in one field in a row as one change. A title takes 300 characters at most, a comment or the summary 10,000: the field takes no more.
+
+On a narrow screen the bar scrolls away with the page, and **Annuler**, **Rétablir** and **Découper par page** show their sign alone.
 
 **Enregistrer** (Ctrl+S) writes the whole page again, with what the person changed, its screenshots, its stylesheets and its script, as a new file that opens, reads and edits again the same way, without the extension. The first time Chrome asks where (its **Save as** window), and the next ones write that same file while the page stays open; **Enregistrer sous…** (Ctrl+Maj+S) asks again. Where the browser has no such window, the file is downloaded, named after the scenario. A report whose screenshots are files beside it (past 64 MiB) saves without them: the saved file is kept in that folder. The page asks before it is closed with changes not saved.
 
 **Exporter** gives, from the page:
 
-- **Markdown**: `steps.md` in the person's order, with the parts (`## Part:`), each step's phase, title and comment, and the steps set aside named at the end;
+- **Markdown**: `steps.md` in the person's order, with the parts (`## Part:`), each step under the person's title when there is one, its phase and comment, and the steps set aside named at the end; the images it names are the export's files, beside it once it is put in the folder the zip was extracted to;
 - **JSON**: `steps.json` as the person shaped it, still one that `bun run replay` reads ([The edited `steps.json`](steps-format.md#the-edited-stepsjson));
-- **PDF**: the browser's print window, where **Save as PDF** writes the page as it reads.
+- **PDF**: the browser's print window, where **Save as PDF** writes the page as it reads, in **Modifier** too: the page prints as read, with no field and no control.
 
 The zip's own `steps.md` and `steps.json` stay the recording as it was; the edited ones come from the report, when the person asks for them. Nothing is changed in the recording: the page keeps it whole and shows it through what the person changed, so an edit is always undone back to it.
 
@@ -53,7 +55,7 @@ The report lives in `src/html-report/`. A change there changes `dist/`, and so t
 | `render.ts` | the export's entry, `sessionHtml`: the page with the theme, the fonts and the script the build puts in |
 | `page.ts` | the whole page from its parts, and its policy |
 | `cover.ts`, `index-nav.ts`, `pieces.ts`, `toolbar.ts` | the head, the index, the list of steps with its parts and phases, the bar |
-| `step.ts` | one step's section |
+| `step.ts`, `shot.ts` | one step's section; its screenshot, with the frame drawn over it |
 | `context.ts`, `automation.ts` | where an element sits, in words; the folded part of a step |
 | `story.ts` | what the person changes, kept apart from the recording, and each change as a function that gives a new one; the guessed phases |
 | `edited.ts`, `exports.ts` | the edited `steps.md` and `steps.json`; the list **Exporter** offers |

@@ -60,7 +60,7 @@ function element(markup: Html): Element {
 }
 
 /** What a field or a button is, in its step, its part or the heading: the same after its node is drawn again. */
-function fieldKey(field: Element | null): string | null {
+export function fieldKey(field: Element | null): string | null {
   if (!(field instanceof HTMLElement) || field === document.body) {
     return null;
   }
@@ -76,38 +76,37 @@ const isField = (node: Element): node is HTMLInputElement | HTMLTextAreaElement 
   node instanceof HTMLInputElement || node instanceof HTMLTextAreaElement;
 
 /**
- * Draws `within` again with `draw`, keeping each text field the person may be in: a field is put back in place of
- * its new copy, with the text the story gives it unless the focus is in it. A field left for another fires its
- * change, which draws the page again, before the focus reaches the other: the other must still be in the page then.
- * The focus, lost when its node leaves the page, goes back to the same field or button.
+ * Draws `within` again with `draw`, keeping the focus where it was: the text field being typed in is put back in place
+ * of its new copy, with its text, its caret and its undo, and a button is replaced by its new copy. A node that leaves
+ * the page, moved or drawn again, loses the focus.
  */
-function keepingFields(within: HTMLElement, draw: () => void): void {
-  const focused = fieldKey(document.activeElement);
-  const fields = new Map<string, HTMLInputElement | HTMLTextAreaElement>();
-  for (const field of within.querySelectorAll("[data-field]")) {
-    const key = fieldKey(field);
-    if (key !== null && isField(field)) {
-      fields.set(key, field);
-    }
-  }
+function keepingFocus(within: HTMLElement, draw: () => void): void {
+  const focused = document.activeElement;
+  const key = within.contains(focused) ? fieldKey(focused) : null;
+  const caret =
+    focused !== null && isField(focused)
+      ? { field: focused, start: focused.selectionStart, end: focused.selectionEnd }
+      : null;
   draw();
-  for (const fresh of within.querySelectorAll("[data-field]")) {
-    const kept = fields.get(fieldKey(fresh) ?? "");
-    if (kept !== undefined && kept !== fresh && isField(fresh)) {
-      if (kept !== document.activeElement && kept.value !== fresh.value) {
-        kept.value = fresh.value;
-      }
-      fresh.replaceWith(kept);
-    }
-  }
-  if (focused === null || within.contains(document.activeElement)) {
+  if (key === null) {
     return;
   }
-  for (const control of within.querySelectorAll<HTMLElement>("[data-field], [data-action]")) {
-    if (fieldKey(control) === focused) {
-      control.focus();
-      return;
-    }
+  const fresh = [...within.querySelectorAll<HTMLElement>("[data-field], [data-action]")].find(
+    (control) => fieldKey(control) === key,
+  );
+  if (fresh === undefined) {
+    return;
+  }
+  if (caret === null) {
+    fresh.focus();
+    return;
+  }
+  if (fresh !== caret.field) {
+    fresh.replaceWith(caret.field);
+  }
+  if (document.activeElement !== caret.field) {
+    caret.field.focus();
+    caret.field.setSelectionRange(caret.start, caret.end);
   }
 }
 
@@ -139,6 +138,15 @@ export function drawStatus(toolbar: HTMLElement, history: History, savedAt: Date
 
 /** What a step's node shows, but its number, which is set in place. */
 const shows = (step: StepView): string => JSON.stringify({ ...step, number: 0 });
+
+/** Sets a step's number, which its node is kept without, and its screenshot's text, which names it. */
+function renumber(node: Element, number: string): void {
+  const mark = node.querySelector(".number");
+  if (mark !== null) {
+    mark.textContent = number;
+  }
+  node.querySelector("figure.shot img")?.setAttribute("alt", WORDS.shotOf(number));
+}
 
 /**
  * Draws the list of steps for a story. Each step's node is kept, by its index in `steps.json`, with what it shows:
@@ -182,10 +190,7 @@ function stepsDrawer(
         return element(piece.html);
       }
       const node = stepNode(piece.view, piece.html);
-      const number = node.querySelector(".number");
-      if (number !== null) {
-        number.textContent = String(piece.view.number);
-      }
+      renumber(node, String(piece.view.number));
       return node;
     });
     parts.steps.replaceChildren(...list);
@@ -199,14 +204,14 @@ export function view(data: PageData, parts: PageParts): (story: Story) => void {
   const { session } = data;
   const drawSteps = stepsDrawer(data, parts);
   return (story) => {
-    keepingFields(parts.steps, () => {
+    keepingFocus(parts.steps, () => {
       drawSteps(story);
     });
-    keepingFields(parts.heading, () => {
+    keepingFocus(parts.heading, () => {
       parts.heading.replaceChildren(nodes(heading(session, story)));
     });
     const shown = shownSteps(story).length;
-    parts.counted.textContent = `${WORDS.steps(shown)}.${EDIT.stepsKept(shown, story.removed.length)}`;
+    parts.counted.textContent = EDIT.counted(shown, story.removed.length);
     parts.overview.replaceChildren(nodes(overview(session, story)));
     parts.index.replaceChildren(nodes(indexNav(session, story)));
     document.title = `${titleOf(session, story)} — ${WORDS.title}`;

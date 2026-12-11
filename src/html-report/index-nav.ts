@@ -5,7 +5,7 @@ import type { Session } from "../export/session.ts";
 import { html } from "./html.ts";
 import type { Html } from "./html.ts";
 import { EDIT, WORDS } from "./labels.ts";
-import { actionOf, recordedTitle, whatOf } from "./step.ts";
+import { actionOf, recordedTitle, typedOf, whatOf } from "./step.ts";
 import { phasesOf } from "./story.ts";
 import type { Story } from "./story.ts";
 
@@ -53,7 +53,11 @@ export function indexNav(session: Session, story: Story): Html {
           <a href="#step-${item.ref + 1}"
             ><span class="index-number">${number}</span
             ><span class="index-action">${item.title === undefined ? actionOf(step) : "✎"}</span
-            ><span class="index-what">${item.title ?? whatOf(step)}</span></a
+            ><span class="index-what"
+              >${item.title ?? whatOf(step)}${
+                typedOf(step) === "" ? null : html` <span class="typed">→ ${typedOf(step)}</span>`
+              }</span
+            ></a
           >
         </li>`;
       })}

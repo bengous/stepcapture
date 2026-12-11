@@ -8,13 +8,11 @@ import { themeSheet } from "../theme/sheet.ts";
 import type { Html } from "./html.ts";
 import { pageScript } from "./page-script.js" with { type: "macro" };
 import { pageHtml } from "./page.ts";
-import type { ReportShot } from "./step.ts";
+import type { ReportShot } from "./shot.ts";
 import { storyOf } from "./story.ts";
 
 import editorStyles from "./editor.css" with { type: "text" };
 import styles from "./report.css" with { type: "text" };
-
-export { reportShot } from "./step.ts";
 
 const FONTS = fontDataUrls();
 /** The theme the extension's pages share (`src/theme/`), its fonts inside it: the report loads no file. */

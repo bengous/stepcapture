@@ -27,6 +27,25 @@ describe("history", () => {
     expect(changes.story).toBe(opened);
   });
 
+  test("undoes the changes of one group in a row as one, and a change between starts another", () => {
+    const opened = storyOf(STEPS);
+    const changes = history(opened);
+    changes.apply("rename", retitle(opened, "C"), "title");
+    changes.apply("rename", retitle(changes.story, "Ch"), "title");
+    changes.apply("rename", retitle(changes.story, "Che"), "title");
+    expect(changes.undo()).toBe("rename");
+    expect(changes.story).toBe(opened);
+    changes.redo();
+    changes.apply("rename", retitle(changes.story, "Chec"), "title");
+    changes.apply("move", moveItem(changes.story, 0, 2));
+    changes.apply("rename", retitle(changes.story, "Check"), "title");
+    expect(changes.undo()).toBe("rename");
+    expect(changes.story.title).toBe("Chec");
+    expect(changes.undo()).toBe("move");
+    expect(changes.undo()).toBe("rename");
+    expect(changes.story.title).toBe("Che");
+  });
+
   test("takes no change that says what the story says already", () => {
     const opened = storyOf(STEPS);
     const changes = history(opened);

@@ -12,7 +12,7 @@ import type { Html } from "./html.ts";
 import { indexNav } from "./index-nav.ts";
 import { WORDS } from "./labels.ts";
 import { pieces, setAsideStep } from "./pieces.ts";
-import type { ReportShot } from "./step.ts";
+import type { ReportShot } from "./shot.ts";
 import { isUntouched } from "./story.ts";
 import type { Story } from "./story.ts";
 import { toolbar } from "./toolbar.ts";

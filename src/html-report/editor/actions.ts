@@ -20,8 +20,9 @@ import {
   splitByPage,
   summarize,
 } from "../story.ts";
-import type { Story } from "../story.ts";
+import type { Story, StoryItem } from "../story.ts";
 import { notice } from "./notice.ts";
+import { fieldKey } from "./view.ts";
 
 /** What the controls act through. */
 export interface Editor {
@@ -29,7 +30,8 @@ export interface Editor {
   readonly steps: readonly Step[];
   /** The recorded name, which the scenario's name falls back to. */
   readonly recordedName: string;
-  change: (label: string, next: Story) => void;
+  /** Takes a change; those of one `group` in a row are undone as one. */
+  change: (label: string, next: Story, group?: string) => void;
   undo: () => void;
   redo: () => void;
   save: (asNew: boolean) => void;
@@ -39,7 +41,7 @@ export interface Editor {
 }
 
 /** The index in the story's items of the step or the part `control` is in; -1 for none. */
-function itemAt(story: Story, control: Element): number {
+export function itemAt(story: Story, control: Element): number {
   const owner = control.closest<HTMLElement>("[data-ref], [data-section]");
   const section = owner?.dataset["section"];
   if (section !== undefined) {
@@ -53,12 +55,46 @@ function refOf(control: Element): number {
   return Number(control.closest<HTMLElement>("[data-ref]")?.dataset["ref"]);
 }
 
-/** Moves the item at `index` one place up (`-1`) or down (`1`). */
+/** The node of a step or a part's title in the list of steps. */
+function nodeOf(item: StoryItem | undefined): HTMLElement | null {
+  if (item === undefined) {
+    return null;
+  }
+  return document.querySelector<HTMLElement>(
+    item.type === "step"
+      ? `main.steps [data-ref="${String(item.ref)}"]`
+      : `main.steps [data-section="${item.id}"]`,
+  );
+}
+
+/** Moves the item at `index` one place up (`-1`) or down (`1`), keeping it where it was on the screen. */
 function move(editor: Editor, index: number, by: -1 | 1): void {
   const to = index + by;
-  if (index >= 0 && to >= 0 && to < editor.story.items.length) {
-    editor.change(CHANGES.move, moveItem(editor.story, index, by < 0 ? to : to + 1));
+  const item = editor.story.items[index];
+  if (item === undefined || to < 0 || to >= editor.story.items.length) {
+    return;
   }
+  const top = nodeOf(item)?.getBoundingClientRect().top;
+  editor.change(CHANGES.move, moveItem(editor.story, index, by < 0 ? to : to + 1));
+  const moved = nodeOf(item)?.getBoundingClientRect().top;
+  if (top !== undefined && moved !== undefined) {
+    window.scrollBy({ top: moved - top, behavior: "instant" });
+  }
+}
+
+/** Takes the item at `index` out, and gives the focus to the "Retirer" of the one that takes its place. */
+function remove(editor: Editor, index: number): void {
+  const { story } = editor;
+  const item = story.items[index];
+  if (item === undefined) {
+    return;
+  }
+  editor.change(CHANGES.remove, removeItem(story, index));
+  notice(item.type === "section" ? EDIT.sectionRemoved : EDIT.stepRemoved);
+  const { items } = editor.story;
+  nodeOf(items[index] ?? items.at(-1))
+    ?.querySelector<HTMLElement>("[data-action=remove]")
+    ?.focus();
 }
 
 /** A part's title for each page visited, when the person splits the steps by page. */
@@ -88,10 +124,12 @@ function actOnPage(editor: Editor, control: HTMLElement, action: string): void {
     case "redo":
       editor.redo();
       break;
-    case "split":
+    case "split": {
+      const replaced = editor.story.items.filter((item) => item.type === "section").length;
       editor.change(CHANGES.split, splitByPage(editor.story, editor.steps, pageTitle));
-      notice(EDIT.splitDone);
+      notice(EDIT.splitDone(replaced));
       break;
+    }
     case "export": {
       control.closest("details")?.removeAttribute("open");
       const kind = control.dataset["export"] ?? "";
@@ -127,15 +165,9 @@ function actOnItem(editor: Editor, control: HTMLElement, action: string): void {
     case "phase":
       setPhase(editor, refOf(control), control.dataset["phase"]);
       break;
-    case "remove": {
-      const index = itemAt(story, control);
-      const item = story.items[index];
-      if (item !== undefined) {
-        editor.change(CHANGES.remove, removeItem(story, index));
-        notice(item.type === "section" ? EDIT.sectionRemoved : EDIT.stepRemoved);
-      }
+    case "remove":
+      remove(editor, itemAt(story, control));
       break;
-    }
     case "restore":
       editor.change(CHANGES.restore, restoreStep(story, refOf(control)));
       break;
@@ -148,25 +180,31 @@ function actOnItem(editor: Editor, control: HTMLElement, action: string): void {
   }
 }
 
+/** The text of a field, taken at each letter typed, so that a save or the page's closing finds it there. */
 function edit(editor: Editor, field: HTMLInputElement | HTMLTextAreaElement): void {
   const { story } = editor;
   const { value } = field;
+  const group = fieldKey(field) ?? undefined;
   switch (field.dataset["field"]) {
     case "title":
-      editor.change(CHANGES.stepTitle, editStep(story, refOf(field), { title: value }));
+      editor.change(CHANGES.stepTitle, editStep(story, refOf(field), { title: value }), group);
       break;
     case "comment":
-      editor.change(CHANGES.comment, editStep(story, refOf(field), { comment: value }));
+      editor.change(CHANGES.comment, editStep(story, refOf(field), { comment: value }), group);
       break;
     case "scenario":
-      editor.change(CHANGES.title, retitle(story, value === editor.recordedName ? "" : value));
+      editor.change(
+        CHANGES.title,
+        retitle(story, value === editor.recordedName ? "" : value),
+        group,
+      );
       break;
     case "summary":
-      editor.change(CHANGES.summary, summarize(story, value));
+      editor.change(CHANGES.summary, summarize(story, value), group);
       break;
     case "section": {
       const id = field.closest<HTMLElement>("[data-section]")?.dataset["section"] ?? "";
-      editor.change(CHANGES.sectionTitle, renameSection(story, id, value));
+      editor.change(CHANGES.sectionTitle, renameSection(story, id, value), group);
       break;
     }
     default:
@@ -186,11 +224,13 @@ function press(editor: Editor, event: KeyboardEvent): void {
   const key = event.key.toLowerCase();
   if (command && key === "s") {
     event.preventDefault();
-    // The field's own change fires only when it is left: what it holds is taken now, so that the file has it.
-    if (isField(event.target)) {
-      edit(editor, event.target);
-    }
     editor.save(event.shiftKey);
+    return;
+  }
+  if (event.key === "Enter" && event.target instanceof HTMLTextAreaElement) {
+    if (event.target.classList.contains("one-line")) {
+      event.preventDefault();
+    }
     return;
   }
   if (!editor.editing) {
@@ -216,6 +256,12 @@ function press(editor: Editor, event: KeyboardEvent): void {
 
 export function listen(editor: Editor): void {
   document.addEventListener("click", (event) => {
+    // A menu open closes at a click outside it, as Échap closes it.
+    for (const menu of document.querySelectorAll("details.menu[open]")) {
+      if (!(event.target instanceof Node && menu.contains(event.target))) {
+        menu.removeAttribute("open");
+      }
+    }
     const control =
       event.target instanceof Element ? event.target.closest<HTMLElement>("[data-action]") : null;
     const action = control?.dataset["action"];
@@ -223,7 +269,7 @@ export function listen(editor: Editor): void {
       actOnItem(editor, control, action);
     }
   });
-  document.addEventListener("change", (event) => {
+  document.addEventListener("input", (event) => {
     if (isField(event.target)) {
       edit(editor, event.target);
     }

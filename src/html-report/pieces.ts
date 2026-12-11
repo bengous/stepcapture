@@ -5,9 +5,10 @@ import type { Session } from "../export/session.ts";
 import { html } from "./html.ts";
 import type { Html } from "./html.ts";
 import { EDIT, phaseWords } from "./labels.ts";
+import type { ReportShot } from "./shot.ts";
 import { stepSection } from "./step.ts";
-import type { ReportShot, StepView } from "./step.ts";
-import { isArrival, phasesOf } from "./story.ts";
+import type { StepView } from "./step.ts";
+import { isArrival, phasesOf, TITLE_LIMIT } from "./story.ts";
 import type { Phase, Story, StorySection } from "./story.ts";
 
 /** A part's title, as it reads and as it is edited. */
@@ -18,6 +19,7 @@ function sectionBlock(item: StorySection): Html {
       <input
         class="section-input"
         data-field="section"
+        maxlength="${TITLE_LIMIT}"
         value="${item.title}"
         aria-label="${EDIT.sectionTitle}"
       />
@@ -30,11 +32,11 @@ function sectionBlock(item: StorySection): Html {
   </div>`;
 }
 
-/** The band where the phase changes; dashed while the phase is the report's guess. */
+/** The band where the phase changes; while editing, what the phase holds, and dashed while it is the report's guess. */
 function phaseBand(phase: Phase, chosen: boolean): Html {
   return html`<div class="phase-band${chosen ? "" : " guessed"}" data-phase="${phase}">
     <span class="phase-word">${phaseWords(phase).word}</span>
-    <span class="phase-hint"
+    <span class="phase-hint edit-only"
       >${phaseWords(phase).hint}${chosen ? "" : ` · ${EDIT.guessedHint}`}</span
     >
   </div>`;
