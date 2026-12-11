@@ -15,7 +15,7 @@ What each one refuses, so that slop is refused before a person reads it:
 
 | Check | Refuses |
 |---|---|
-| `oxlint` | the categories correctness, suspicious and pedantic; `any`, a non-null assertion `!`, an import cycle, a function of the runtime over the complexity budget, a file over `max-lines` |
+| `oxlint` | the categories correctness, suspicious and pedantic; `any`, a non-null assertion `!`, an import cycle, a function of the runtime over the complexity budget, a file over `max-lines`; outside the tests, an empty function (a `.catch(() => {})`) that does not say why inside its braces |
 | `oxlint --type-aware` (`oxlint-tsgolint`) | on the runtime: a promise left unawaited, an `await` of a non-promise, an `any` that spreads through a call, an access or a return |
 | `knip` | a file nothing imports, an export nothing imports, a dependency nothing uses |
 | `scripts/docs-check.ts` | a path a doc writes in backquotes that the tree no longer holds, a name said to be in a file that the file no longer writes, a rule whose `paths` match nothing or that AGENTS.md's table omits, an issue number, a version or a duration in the agent instructions |

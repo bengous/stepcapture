@@ -19,6 +19,7 @@ import { answerFields, fieldsReport, inViewTransition } from "../screenshots/fie
 import { rememberedAround, shareRemembered } from "../screenshots/frame-memory.ts";
 import { markStep, whereIs } from "../screenshots/highlight-page.ts";
 import { watchScrolls } from "../screenshots/scrolled.ts";
+import { showWidget, widgetCapturing } from "../widget/widget.ts";
 import { locator } from "../xpath/locate.ts";
 import { clickTargetOf, isField, isTyped, typedValueOf } from "./controls.ts";
 import { editableText, editingHostOf, isEditingHost } from "./editable.ts";
@@ -74,7 +75,10 @@ function emit(kind: ElementStepKind, element: Element, note: string, point: Poin
     // where the field was, for when its frame is gone by the time the screenshot is taken.
     ...(kind === "fill" ? { located: whereIs(mark) } : {}),
     ...(kind === "fill" && top ? { fields: fieldsReport() } : {}),
-  }).catch(() => {});
+  }).catch(() => {
+    // The service worker says on the toolbar icon why a step was not kept (`saidIfLost`). A recorder left in the page
+    // by a reloaded extension has no service worker left to tell.
+  });
 }
 
 /**
@@ -280,7 +284,16 @@ listen("submit", onSubmit, true);
 
 chrome.runtime.onMessage.addListener(
   (message: PageMessage, _sender, respond: (reply: FieldsReport | Located | true) => void) => {
-    if (message.type === "fields") {
+    if (message.type === "capturing") {
+      if (globalThis.window !== globalThis.top) {
+        return false;
+      }
+      void widgetCapturing(message.on).then(respond);
+      return true;
+    }
+    if (message.type === "widget") {
+      showWidget(message.view);
+    } else if (message.type === "fields") {
       answerFields(message.round, respond);
     } else if (message.type === "whereIs") {
       respond(whereIs(message.mark));
@@ -300,7 +313,9 @@ chrome.runtime.onMessage.addListener(
         (status) => {
           copyMasks = status.maskValues;
         },
-        () => {},
+        () => {
+          // Unanswered, the card masks values (`copyMasks ?? true`).
+        },
       );
       startPointing("copy", onChosen);
     } else if (message.type === "card-saved") {
@@ -319,6 +334,11 @@ chrome.runtime.onMessage.addListener(
 void ask({ type: "status" }).then(
   (status) => {
     ({ recording, maskValues } = status);
+    if (globalThis.window === globalThis.top) {
+      showWidget(status.widget);
+    }
   },
-  () => {},
+  () => {
+    // Unanswered, the recorder stays idle until the service worker sends its state (`state`), as a recording starts.
+  },
 );

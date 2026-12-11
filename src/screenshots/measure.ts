@@ -40,7 +40,13 @@ export function heardFields(
 /** Where the frames of the tab show values now; `top` is `null` when the top frame did not answer. */
 export async function measure(tabId: number): Promise<Measured> {
   const id = crypto.randomUUID();
-  const round: Round = { tabId, others: [], heard: () => {} };
+  const round: Round = {
+    tabId,
+    others: [],
+    heard: () => {
+      // No one waits for a report yet.
+    },
+  };
   rounds.set(id, round);
   try {
     const message: PageMessage = { type: "fields", round: id };

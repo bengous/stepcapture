@@ -964,8 +964,24 @@ export function popupDriver(worker: Worker, port: number): PopupDriver {
   }
 
   async function open(): Promise<void> {
-    await worker.evaluate(() => chrome.action.openPopup());
-    await attach();
+    // The settings may have the toolbar icon open the side panel, which serves the same page: the popup is set back
+    // for the check, which opens it as the icon would. A service worker just started may take it off again as it
+    // applies the settings, and `openPopup` then refuses: it is set back until the popup opens.
+    for (let tried = 0; tried < 20; tried += 1) {
+      const opened = await worker.evaluate(async () => {
+        await chrome.action.setPopup({ popup: "popup.html" });
+        return chrome.action.openPopup().then(
+          () => true,
+          () => false,
+        );
+      });
+      if (opened) {
+        await attach();
+        return;
+      }
+      await Bun.sleep(100);
+    }
+    throw new Error("The toolbar popup could not be opened.");
   }
 
   const click = (selector: string): Promise<unknown> =>

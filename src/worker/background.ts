@@ -3,18 +3,22 @@ import { prettifyError } from "zod";
 import { saveCard } from "../card/card-files.ts";
 import { cardMasks, renderCard } from "../card/element-card.ts";
 import { exportSession, exportState, forgetExport } from "../export/export.ts";
-import type { NavigationDraft, Session, StepDraft } from "../export/session.ts";
+import type { Session, StepDraft } from "../export/session.ts";
 import { done, RequestSchema } from "../messages.ts";
 import type { Answer, Request, RequestType } from "../messages.ts";
 import { heardFields } from "../screenshots/measure.ts";
 import { captureFor, captureOfStep, stored } from "../screenshots/shots.ts";
 import type { Capture } from "../screenshots/shots.ts";
 import { loadSettings, readSettings, saveSettings } from "../settings/settings.ts";
-import { copyInActiveTab, runShortcut, tellPage } from "./run-command.ts";
+import { endIfTabGone, navigation, tabExists } from "./recorded-tab.ts";
 import "../export/settle-downloads.ts";
+import { copyInActiveTab, runShortcut, tellPage } from "./run-command.ts";
 import { fromExtensionPage, isPageRequest } from "./senders.ts";
 import type { PageRequest } from "./senders.ts";
+import { forgetStepLost, saidIfLost, warnAgain } from "./step-lost.ts";
 import { load, removeShots, save, serial } from "./storage.ts";
+import "./surface.ts";
+import { widgetAction, widgetFor, widgetPlace } from "./widget.ts";
 
 const messageOf = (error: unknown): string =>
   error instanceof Error ? error.message : String(error);
@@ -24,7 +28,9 @@ async function broadcast(session: Session, recording: boolean): Promise<void> {
     type: "state",
     recording,
     maskValues: session.maskValues,
-  }).catch(() => {});
+  }).catch(() => {
+    // A tab closed, or a page without the recorder yet: a recorder asks its state as it starts (`status`).
+  });
 }
 
 /** Adds a step to the recording, with the capture started for it when it arrived. */
@@ -47,17 +53,6 @@ function addStep(draft: StepDraft, capturing: Promise<Capture>): Promise<void> {
   });
 }
 
-function navigation(tab: Pick<chrome.tabs.Tab, "url" | "title">): NavigationDraft {
-  return {
-    kind: "navigate",
-    url: tab.url ?? "",
-    title: tab.title ?? "",
-    frameUrl: null,
-    target: null,
-    note: "",
-  };
-}
-
 async function start(name: string, maskValues: boolean): Promise<void> {
   // Every screenshot and the export read the settings: a recording that could keep neither does not start.
   await loadSettings();
@@ -77,35 +72,11 @@ async function start(name: string, maskValues: boolean): Promise<void> {
   await serial(async () => {
     await removeShots();
     await forgetExport();
+    await forgetStepLost();
     await save(session);
   });
   await broadcast(session, true);
   await addStep(navigation(tab), captureFor("navigate", tab.id, tab));
-}
-
-function tabExists(tabId: number): Promise<boolean> {
-  return chrome.tabs.get(tabId).then(
-    () => true,
-    () => false,
-  );
-}
-
-/** The recording, ended first when its tab is gone: nothing reaches it then, and a tab id does not outlive the browser. */
-async function endIfTabGone(): Promise<Session | null> {
-  const read = await load();
-  // An export holds `serial` while its zip builds, and a popup opened meanwhile must still show the recording.
-  if (read === null || !read.recording) {
-    return read;
-  }
-  return serial(async () => {
-    const session = await load();
-    if (session === null || !session.recording || (await tabExists(session.tabId))) {
-      return session;
-    }
-    const ended: Session = { ...session, recording: false, endedAt: new Date().toISOString() };
-    await save(ended);
-    return ended;
-  });
 }
 
 async function stop(): Promise<void> {
@@ -171,6 +142,7 @@ async function clear(): Promise<void> {
     await chrome.storage.local.remove("session");
     await removeShots();
     await forgetExport();
+    await forgetStepLost();
     if (session !== null) {
       await broadcast(session, false);
     }
@@ -197,7 +169,11 @@ async function handlePage(
   switch (message.type) {
     case "status": {
       const recording = heard && session.recording;
-      return done(message.type, { recording, maskValues: await cardMasks(session) });
+      return done(message.type, {
+        recording,
+        maskValues: await cardMasks(session),
+        widget: heard ? await widgetFor(sender) : null,
+      });
     }
     case "fields":
       return done(message.type, heardFields(message.round, message.report, sender));
@@ -207,10 +183,22 @@ async function handlePage(
       return done(message.type, await saveCard(message, sender));
     case "step": {
       if (heard && session.recording && capturing !== null) {
-        await addStep(message.step, capturing);
+        await saidIfLost(session.tabId, addStep(message.step, capturing));
       }
       return done(message.type, null);
     }
+    case "widget":
+      return done(
+        message.type,
+        await widgetAction(message, sender, {
+          pick,
+          stop,
+          resume,
+          export: () => serial(exportSession),
+        }),
+      );
+    case "widget-place":
+      return done(message.type, await widgetPlace(message.place, sender));
     default: {
       const unknown: never = message;
       throw new Error(`Unknown request: ${JSON.stringify(unknown)}`);
@@ -301,9 +289,10 @@ chrome.tabs.onUpdated.addListener((tabId, change, tab) => {
   if (change.status !== "complete" && (change.url === undefined || tab.status !== "complete")) {
     return;
   }
+  warnAgain(tabId);
   void load().then(async (session) => {
     if (session !== null && session.recording && session.tabId === tabId) {
-      await addStep(navigation(tab), captureFor("navigate", tabId, tab));
+      await saidIfLost(tabId, addStep(navigation(tab), captureFor("navigate", tabId, tab)));
     }
   });
 });
@@ -315,6 +304,7 @@ function endWhenTabGone(): void {
 }
 
 chrome.tabs.onRemoved.addListener(endWhenTabGone);
+
 chrome.runtime.onStartup.addListener(endWhenTabGone);
 
 chrome.commands.onCommand.addListener((command) => {

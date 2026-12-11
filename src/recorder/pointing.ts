@@ -1,6 +1,8 @@
 // Pointing at an element in the top frame, for an expected result or for an element card: a highlight follows the
-// pointer, the page receives none of the gesture that chooses the element, and Esc cancels.
+// pointer, the page receives none of the gesture that chooses the element, and Esc cancels. The widget is off the page
+// meanwhile, since it must neither hide an element nor be chosen.
 import { PAGE } from "../theme/palette.ts";
+import { widgetPointing } from "../widget/widget.ts";
 import { hideNotice, showNotice } from "./notice.ts";
 
 export type Pointing = "expect" | "copy";
@@ -27,7 +29,9 @@ const PROMPTS: Readonly<Record<Pointing, string>> = {
 };
 
 let pointing: Pointing | null = null;
-let chosen: (pointing: Pointing, element: Element) => void = () => {};
+let chosen: (pointing: Pointing, element: Element) => void = () => {
+  // Set by `startPointing` before anything can be chosen.
+};
 let gesture: { readonly x: number; readonly y: number; readonly endsAt: number } | null = null;
 
 const highlight = document.createElement("div");
@@ -132,6 +136,7 @@ function releaseGesture(): void {
 
 export function stopPointing(): void {
   pointing = null;
+  widgetPointing(false);
   hideNotice();
   highlight.remove();
   highlight.style.display = "none";
@@ -188,6 +193,7 @@ export function startPointing(
   }
   stopPointing();
   pointing = next;
+  widgetPointing(true);
   chosen = onChosen;
   showNotice(PROMPTS[next], true);
   document.documentElement.append(highlight, shield);

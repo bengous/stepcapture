@@ -14,6 +14,17 @@
       <p id="load-error" class="error" role="alert"></p>
       <button id="retry" type="button" hidden>Réessayer</button>
       <form id="settings-form" class="settings" novalidate>
+        <h2>Affichage</h2>
+        <div class="row">
+          <span id="surface-label"
+            >Où suivre l'enregistrement<small id="surface-hint"></small
+          ></span>
+          <div class="seg" role="radiogroup" aria-labelledby="surface-label">
+            <label><input type="radio" name="surface" value="panel" />Panneau latéral</label>
+            <label><input type="radio" name="surface" value="popup" />Fenêtre de l'icône</label>
+            <label><input type="radio" name="surface" value="widget" />Widget sur la page</label>
+          </div>
+        </div>
         <h2>Export</h2>
         <div class="row">
           <span id="disk-label"

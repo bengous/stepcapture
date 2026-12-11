@@ -212,3 +212,78 @@ label[for="name"] {
 .problem p {
   margin: 0;
 }
+
+/* The side panel: the same page (`popup.html?surface=panel`) in Chrome's panel, as wide as the tester drags it, as tall
+   as the window. The steps take the room left, under the last screenshot, grouped by phase. */
+body[data-surface="panel"] {
+  width: auto;
+  height: 100vh;
+}
+/* The buttons stay in view however long the recording: the steps alone scroll. */
+[data-surface="panel"] #session {
+  flex: 1;
+  min-height: 0;
+}
+[data-surface="panel"] #steps {
+  flex: 1;
+  min-height: 80px;
+  max-height: none;
+  order: 0;
+}
+[data-surface="panel"] #empty {
+  order: 0;
+}
+[data-surface="panel"] #last-shot {
+  margin: 0;
+}
+[data-surface="panel"] #last-shot img {
+  display: block;
+  width: 100%;
+  max-height: 28vh;
+  object-fit: contain;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+}
+[data-surface="panel"] #last-shot figcaption {
+  margin-top: 4px;
+  overflow: hidden;
+  font-size: 12px;
+  color: var(--muted);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+/* A phase's title stays at the top of the list while its steps scroll under it. */
+[data-surface="panel"] #steps li.phase {
+  position: sticky;
+  top: 0;
+  z-index: 1;
+  display: block;
+  background: var(--surface);
+  padding: 10px 0 4px;
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.05em;
+  text-transform: uppercase;
+  color: var(--muted);
+  counter-increment: none;
+}
+[data-surface="panel"] #steps li.phase::before {
+  content: none;
+}
+[data-surface="panel"] #steps li.phase[data-phase="then"] {
+  color: var(--expect);
+}
+[data-surface="panel"] #steps li.arrival {
+  font-size: 12px;
+  color: var(--muted);
+}
+[data-surface="panel"] #steps li.arrival .kind {
+  font-weight: 400;
+}
+[data-surface="panel"] #steps li.step:has(.kind[data-kind="expect"]) {
+  background: color-mix(in srgb, var(--expect-fill) 45%, transparent);
+}
+[data-surface="panel"] #clear.confirm {
+  border-color: var(--bad);
+  color: var(--bad);
+}

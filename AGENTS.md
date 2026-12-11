@@ -16,7 +16,8 @@ A Chrome, Edge and Brave extension: what it records, the export format and the p
 | `src/html-report/` | `steps.html`, the report a person opens and edits: its engine, its templates, its stylesheets, its words, and the page's script (`editor/`) |
 | `src/worker/` | the service worker (`background.ts`, its entry), who may ask what, storage, the shortcuts |
 | `src/settings/` | the settings' shape, defaults and schema, the export folder |
-| `src/pages/` | the popup and the settings page, with their html and css |
+| `src/pages/` | the side panel, the popup and the settings page, with their html and css |
+| `src/widget/` | the widget the recorder draws in the recorded page, and what keeps it out of the screenshots |
 | `src/theme/` | the colours and fonts of every screen and of what the extension draws in a page, and the font files |
 
 `e2e/` holds the headless checks (`*.e2e.ts`) and their kit; `bench/` the verification bench (trap pages, third-party scenarios, the comparison with main, the mutations); `scripts/` the build, the e2e runner, the replay, the release, the cloud setup and the README's demo GIF (`scripts/demo.ts`); `.github/workflows/` the CI and the release; `release-notes.d/` the fragments of the next release's notes. A new file goes in its subject's folder, and a rule that covers a whole folder names it with `/**` (`src/mask/**`); the build names the folder of each entry point (`ENTRY_FOLDERS` in `scripts/build.ts`).
@@ -32,6 +33,7 @@ This file holds what every change needs. What concerns some files only is a rule
 | `settings.md` | the settings, the popup and options pages, who may ask what |
 | `recorder.md` | the frames the recorder runs in, its window listeners, a frame's address in a step, what frames share of the mask |
 | `html-report.md` | `steps.html`, its templates, its stylesheets, its engine, its script |
+| `widget.md` | the side panel, the widget on the page, what the toolbar icon opens |
 | `theme.md` | a colour, a font, a stylesheet of the popup, the settings page or the report, what the extension draws in a page |
 | `masking.md` | what a step reads from the page (its name, its XPath candidates, the DOM block), and how a value is masked there |
 | `screenshot-covers.md` | the grey covers drawn on screenshots |
@@ -74,7 +76,7 @@ A Claude Code cloud session on this repository runs in the `stepcapture` environ
 
 - There, `bun install --frozen-lockfile && bun run check` and `bun run verify:live` (on the X seat) pass with no other preparation. The script installs `bsdtar` and links the Chromium revision the pinned Playwright looks for to the one build the image holds (the image sets `PLAYWRIGHT_SKIP_BROWSER_DOWNLOAD`). After a Playwright bump, run the script again in the session, from the directory above the checkout: `(cd .. && bash stepcapture/scripts/cloud-setup.sh)`. The build there is not the one Playwright pins; the CI runs the pinned one, and a check can pass in a session and fail on the CI. `bun run test:e2e` (so `bun run check`) and `bun run verify:live` print the browser they run on first, its version and its path.
 - A session started in another environment lacks the link and `bsdtar`: say so, and run the script by hand rather than work around each failure.
-- What a check needs is installed by the setup script. A session in Auto mode is refused `apt-get install`, `npm install` and `bun add` of packages outside the lockfile.
+- What a check needs is installed by the setup script. A session in Auto mode is refused `apt-get install`; `bun add` and `npm install` are not refused, and reach the package registries. A package added changes `package.json` and `bun.lock`, which the CI installs from: it goes in the change that needs it, a runtime one under `build.md`.
 - `bun run check` and `bun run verify:live` need no network. The network is limited to the package registries and to the third-party pages the `verify-stepcapture` skill lists; another page needs its host added to the environment, by its owner's approval.
 - Not there: Brave, Edge, Windows, `agentws`. The skill's steps in Brave stay with the user and are reported as left to them.
 

@@ -15,6 +15,8 @@ export default defineConfig({
     "import/no-cycle": "error",
     "typescript/no-explicit-any": "error",
     "typescript/no-non-null-assertion": "error",
+    // A function that does nothing says why inside its braces: a failure ignored is one nobody needs to know of.
+    "no-empty-function": "error",
     // The entry points wire every subject together; their imports are their job.
     "import/max-dependencies": "off",
     // `import "../zod.ts"` configures zod before any schema is built.
@@ -66,7 +68,13 @@ export default defineConfig({
       // A suite or a flow grows with the behaviours it checks, one after another: its length says
       // nothing of its notions.
       files: ["src/**/*.test.ts", "scripts/**/*.test.ts", "e2e/**/*.ts", "bench/**/*.ts"],
-      rules: { "max-lines-per-function": "off", "max-lines": "off", complexity: "off" },
+      // A stub handed to the code under test, a wait whose timeout the next check reads: empty by design.
+      rules: {
+        "max-lines-per-function": "off",
+        "max-lines": "off",
+        complexity: "off",
+        "no-empty-function": "off",
+      },
     },
     {
       // The service worker has no page: a DOM global there type-checks (one `lib` for all of

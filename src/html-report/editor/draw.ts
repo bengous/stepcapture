@@ -8,18 +8,15 @@ import { htmlText } from "../html.ts";
 import { CHANGES, EDIT } from "../labels.ts";
 import { markShape } from "../mark-shapes.ts";
 import { TOOL_KINDS, withMark } from "../marks.ts";
-import type { Drawn, Tool as Kind } from "../marks.ts";
+import type { Drawn, Size, Tool as Kind } from "../marks.ts";
 import { editStep, marksOf } from "../story.ts";
 import type { Editor } from "./actions.ts";
+import { refOf } from "./dom.ts";
 import { notice } from "./notice.ts";
 
 /** The shortest arrow and the smallest frame drawn, in the image's pixels: less is a slip of the mouse. */
 const SMALLEST = 6;
 
-interface Size {
-  readonly width: number;
-  readonly height: number;
-}
 interface Point {
   readonly x: number;
   readonly y: number;
@@ -72,9 +69,6 @@ function markOf(kind: Kind, from: Point, to: Point): Drawn | null {
     }
   }
 }
-
-const refOf = (node: Element): number =>
-  Number(node.closest<HTMLElement>("article.step[data-ref]")?.dataset["ref"]);
 
 /** The layer the mark being drawn shows in, over the image, until it is released. */
 function sketchLayer(picture: Element, size: Size): SVGSVGElement {
@@ -180,19 +174,18 @@ function listenStrokes(steps: HTMLElement, state: State, editor: Editor): void {
     const { stroke, tool } = state;
     if (stroke !== null && tool !== null) {
       const mark = markOf(tool.kind, stroke.from, pointOn(event, stroke.image));
-      const marks = { ...sizeOf(stroke.image), items: [] };
-      stroke.layer.innerHTML = mark === null ? "" : htmlText(markShape(mark, marks));
+      stroke.layer.innerHTML = mark === null ? "" : htmlText(markShape(mark, sizeOf(stroke.image)));
     }
   });
   steps.addEventListener("pointerup", (event) => {
     const { stroke, tool } = state;
     state.stroke = null;
     stroke?.layer.remove();
-    const mark =
-      stroke === null || tool === null
-        ? null
-        : markOf(tool.kind, stroke.from, pointOn(event, stroke.image));
-    if (stroke !== null && tool !== null && mark !== null) {
+    if (stroke === null || tool === null) {
+      return;
+    }
+    const mark = markOf(tool.kind, stroke.from, pointOn(event, stroke.image));
+    if (mark !== null) {
       keep(steps, editor, { ref: tool.ref, image: stroke.image, twins: state.twins }, mark);
     }
   });
