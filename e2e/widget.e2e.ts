@@ -354,6 +354,12 @@ check(
   `${String(files.length)} screenshots, widget pixels: ${counts.join(", ")}`,
 );
 
+// Nothing the recording keeps changes as its page reloads: the widget comes back from what the page asks as it opens.
+await app.reload();
+check(
+  "an ended recording's widget shows again as its page reloads",
+  await until("the widget", () => widgetShown(app)),
+);
 await chooseSurface("popup");
 check(
   "choosing the popup takes the widget off the page",
