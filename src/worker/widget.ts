@@ -11,6 +11,7 @@ import { widgetKnownOnce, widgetShownIn, widgetTab } from "../widget/out-of-shot
 import { FIRST_PLACE, widgetView } from "../widget/view.ts";
 import { z } from "../zod.ts";
 import { tellPage } from "./run-command.ts";
+import { lostWarning } from "./step-lost.ts";
 import { load } from "./storage.ts";
 
 // What `chrome.storage.local` keeps of the widget: where it stands (`widgetPlace`), and the `startedAt` of the recording
@@ -36,13 +37,14 @@ async function shownNow(): Promise<{ readonly tabId: number; readonly view: Widg
   if (settings?.surface !== "widget" || session === null || dismissed === session.startedAt) {
     return null;
   }
-  const [place, exported, zoom] = await Promise.all([
+  const [place, exported, zoom, lost] = await Promise.all([
     placeKept(),
     exportState().catch(() => null),
     // A tab already closed has no zoom: nothing shows the widget there either.
     chrome.tabs.getZoom(session.tabId).catch(() => 1),
+    lostWarning(),
   ]);
-  return { tabId: session.tabId, view: { ...widgetView(session, place, exported), zoom } };
+  return { tabId: session.tabId, view: { ...widgetView(session, place, exported), zoom, lost } };
 }
 
 async function push(): Promise<void> {
@@ -123,7 +125,7 @@ export async function widgetPlace(
 chrome.storage.onChanged.addListener((changes, area) => {
   if (
     area === "local" &&
-    ["session", "export", "settings", "widgetDismissed"].some((key) => key in changes)
+    ["session", "export", "settings", "widgetDismissed", "stepLost"].some((key) => key in changes)
   ) {
     pushSoon();
   }

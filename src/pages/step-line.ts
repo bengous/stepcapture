@@ -109,3 +109,7 @@ export function stepLine(step: Step): StepLine {
 /** A number of steps in words: `1 étape`, `3 étapes`. */
 export const stepsCount = (count: number): string =>
   `${String(count)} ${count <= 1 ? "étape" : "étapes"}`;
+
+/** Where a recording stands, as the popup, the side panel and the widget say it: `En cours · 3 étapes`. */
+export const stateLine = (recording: boolean, count: number): string =>
+  `${recording ? "En cours" : "Terminé"} · ${stepsCount(count)}`;

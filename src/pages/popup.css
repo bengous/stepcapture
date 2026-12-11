@@ -199,6 +199,18 @@ label[for="name"] {
 #empty {
   order: -1;
 }
+/* A step lost stays said above the steps, in the popup's first lines, for as long as the toolbar icon shows "!". */
+#lost {
+  order: -2;
+  padding: 8px 10px;
+  border-left: 3px solid var(--bad);
+  border-radius: 4px;
+  background: var(--soft);
+}
+/* Under the buttons, the export's line stays in the popup's height, which Chrome caps: the steps give it room. */
+#session:has(#exported:not([hidden])) #steps {
+  max-height: 230px;
+}
 .problem {
   display: flex;
   flex-direction: column;
@@ -282,6 +294,23 @@ body[data-surface="panel"] {
 }
 [data-surface="panel"] #steps li.step:has(.kind[data-kind="expect"]) {
   background: color-mix(in srgb, var(--expect-fill) 45%, transparent);
+}
+/* A short or narrow panel keeps its room for the steps: the screenshot shrinks, then goes, and the keys of the
+   shortcuts, which the buttons' titles still give, leave the buttons on one line. */
+@media (max-height: 760px) {
+  [data-surface="panel"] #last-shot img {
+    max-height: 16vh;
+  }
+}
+@media (max-height: 560px) {
+  [data-surface="panel"] #last-shot {
+    display: none;
+  }
+}
+@media (max-width: 380px) {
+  [data-surface="panel"] .keys {
+    display: none;
+  }
 }
 [data-surface="panel"] #clear.confirm {
   border-color: var(--bad);

@@ -114,7 +114,7 @@ async function record(): Promise<Record<string, z.infer<typeof z.json>>> {
     const popup = popupDriver(worker, port);
     await popup.open();
     await popup.start("Export complet");
-    await popup.waitText("#summary", (text) => text.startsWith("Enregistre ·"));
+    await popup.waitText("#summary", (text) => text.startsWith("En cours ·"));
     const count = async (): Promise<number> =>
       Recorded.parse(
         await worker.evaluate(async () => (await chrome.storage.local.get("session"))["session"]),

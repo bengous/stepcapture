@@ -3,11 +3,13 @@
 // edge with the arrow keys, which settles against the nearest edge or corner and folds into a pill.
 //
 // It is in the page without being part of it (`dom.ts`): none of its gestures reaches the page or the recorder
-// (`guard`), a press never moves the page's focus, and it is off the screen during each capture (`widgetCapturing`,
+// (`handle`, behind `guardEvents`), a press never moves the page's focus, and it is off the screen during each capture (`widgetCapturing`,
 // asked by the service worker in `out-of-shot.ts`) and while the tester points at an element.
 import { ask } from "../ask.ts";
 import type { WidgetPlace, WidgetView } from "../messages.ts";
+import { clicked, guardEvents } from "../recorder/in-page.ts";
 import { listen } from "../recorder/listen.ts";
+import { afterPaint } from "../recorder/page-events.ts";
 import { drawnParts, isAct } from "./card.ts";
 import type { Act } from "./card.ts";
 import { box, dress, host, hostStyle, onScreen, root } from "./dom.ts";
@@ -23,39 +25,6 @@ const CAPTURE_SAFETY_MS = 5000;
 /** How long the widget takes to appear; it is not animated into place meanwhile. */
 const ENTER_MS = 300;
 
-// Every event a gesture on the widget sends that the page could hear: they stop at the window, before the recorder's
-// listeners and the page's registered after them, and the widget handles them there, the tester's only.
-const GUARDED = [
-  "pointerdown",
-  "pointermove",
-  "pointerup",
-  "pointercancel",
-  "pointerover",
-  "pointerout",
-  "mousedown",
-  "mousemove",
-  "mouseup",
-  "mouseover",
-  "mouseout",
-  "click",
-  "dblclick",
-  "auxclick",
-  "contextmenu",
-  "wheel",
-  "touchstart",
-  "touchmove",
-  "touchend",
-  "touchcancel",
-  "keydown",
-  "keyup",
-  "keypress",
-  "focusin",
-  "focusout",
-  "beforeinput",
-  "input",
-  "selectstart",
-  "dragstart",
-] as const;
 // A press neither selects the page's text nor moves the focus: the field the tester was in stays focused.
 const NO_DEFAULT: ReadonlySet<string> = new Set([
   "pointerdown",
@@ -227,17 +196,6 @@ export function showWidget(next: WidgetView | null): void {
   render();
 }
 
-/** Resolves once the page has been drawn: the next frame draws what changed before it, the one after has been shown. */
-function drawn(): Promise<true> {
-  return new Promise((resolve) => {
-    requestAnimationFrame(() => {
-      requestAnimationFrame(() => {
-        resolve(true);
-      });
-    });
-  });
-}
-
 /** Takes the widget off the screen for a capture, answered once the page is drawn without it; `false` brings it back. */
 export function widgetCapturing(on: boolean): Promise<true> {
   const wasShown = onScreen();
@@ -250,7 +208,7 @@ export function widgetCapturing(on: boolean): Promise<true> {
     }, CAPTURE_SAFETY_MS);
   }
   restyle();
-  return on && wasShown ? drawn() : Promise.resolve(true);
+  return on && wasShown ? afterPaint().then(() => true as const) : Promise.resolve(true);
 }
 
 /** Takes the widget off while the tester points at an element, which it must neither hide nor be. */
@@ -278,9 +236,7 @@ function onClick(event: MouseEvent): void {
   if (drag.wasDrag()) {
     return;
   }
-  const under =
-    event.detail === 0 ? root.activeElement : root.elementFromPoint(event.clientX, event.clientY);
-  const name = under?.closest<HTMLElement>("[data-act]")?.dataset["act"];
+  const name = clicked(root, event)?.closest<HTMLElement>("[data-act]")?.dataset["act"];
   if (isAct(name)) {
     act(name);
   }
@@ -302,10 +258,6 @@ function onKey(event: KeyboardEvent): void {
     settle();
   }
 }
-
-/** Whether an event comes from the widget: a listener outside a closed shadow root sees its host only. */
-const fromWidget = (event: Event): boolean =>
-  host.isConnected && event.composedPath().includes(host);
 
 // A press that began on the page goes on over the widget: its moves and its release are the page's (a slider, a column
 // resized, a map panned), until the mouse button is up.
@@ -336,18 +288,10 @@ function ofPagePress(event: Event, onWidget: boolean): boolean {
   return goesOn;
 }
 
-function guard(event: Event): void {
-  const onWidget = fromWidget(event);
-  if (ofPagePress(event, onWidget) || !onWidget) {
-    return;
-  }
-  event.stopImmediatePropagation();
+/** An event of the tester's on the widget, which the page does not hear (`guardEvents`). */
+function handle(event: Event): void {
   if (NO_DEFAULT.has(event.type)) {
     event.preventDefault();
-  }
-  // An event a page's script made: it stops here too, and asks nothing of the recorder.
-  if (!event.isTrusted) {
-    return;
   }
   if (event instanceof PointerEvent && event.type === "pointerdown") {
     drag.down(event);
@@ -362,10 +306,8 @@ function guard(event: Event): void {
   }
 }
 
+guardEvents(host, handle, ofPagePress);
 if (globalThis.window === globalThis.top) {
-  for (const type of GUARDED) {
-    listen(type, guard, true);
-  }
   listen("resize", settle, false);
   keeper.observe(document, { childList: true });
 }

@@ -9,7 +9,14 @@ import { join } from "node:path";
 
 import { PAGE as THEME_PAGE } from "../src/theme/palette.ts";
 import { checks, recordingOf } from "./checks.ts";
-import { launch, POINTING_BORDER, popupDriver, rgbOf } from "./kit.ts";
+import {
+  answerExpected,
+  expectCardOpen,
+  launch,
+  POINTING_BORDER,
+  popupDriver,
+  rgbOf,
+} from "./kit.ts";
 
 const COPIED = "Élément copié. Collez-le dans votre conversation.";
 const CARD_FOLDER = "recette/cartes";
@@ -484,7 +491,7 @@ try {
   await popup.open();
   await popup.run("document.querySelector('#mask').checked = true, 1");
   await popup.start("Carte pendant un enregistrement");
-  await popup.waitText("#summary", (summary) => summary.startsWith("Enregistre ·"));
+  await popup.waitText("#summary", (summary) => summary.startsWith("En cours ·"));
   await page.bringToFront();
   const before = await poll(async () => ((await stepCount()) >= 1 ? stepCount() : null));
   await page.evaluate(() => navigator.clipboard.writeText("recording"));
@@ -510,32 +517,32 @@ try {
   await tellTop({ type: "pick" });
   await tellTop({ type: "copy" });
   const switched = await notice();
-  const dialogs: string[] = [];
-  page.on("dialog", (dialog) => {
-    dialogs.push(dialog.message());
-    void dialog.dismiss();
-  });
   await clickOn("#target");
   const afterSwitch = await clipboardOnce(
     ({ text: card }) => card.includes('button "Archiver"') && card.includes("row 2"),
   );
   check(
     "the last shortcut pressed wins: an expected-result pointing gives way to a copy",
-    switched === COPY_PROMPT && afterSwitch !== null && dialogs.length === 0,
-    `${switched}; dialogs ${JSON.stringify(dialogs)}`,
+    switched === COPY_PROMPT && afterSwitch !== null && !(await expectCardOpen(page)),
+    switched,
   );
 
   const beforeFrame = await stepCount();
   await tellTop({ type: "pick" });
   await clickOn("#frame");
-  await poll(() => Promise.resolve(dialogs.length > 0 ? true : null));
+  await answerExpected(page, "Le cadre de validation s'affiche");
+  const expected = await poll(async () => {
+    const step = (await session())?.steps[beforeFrame];
+    return step === undefined ? null : step;
+  });
   await Bun.sleep(1000);
   check(
     "pointing an expected result over a frame names the frame and records no click in it",
-    dialogs.at(-1) === "Résultat attendu pour Validation :" &&
+    expected?.kind === "expect" &&
+      expected.target.description.name === "Validation" &&
       (await frameState()) === "" &&
-      (await stepCount()) === beforeFrame,
-    `${JSON.stringify(dialogs)}, frame "${await frameState()}", steps ${String(beforeFrame)} then ${String(await stepCount())}`,
+      (await stepCount()) === beforeFrame + 1,
+    `${JSON.stringify(expected?.target?.description)}, frame "${await frameState()}", steps ${String(beforeFrame)} then ${String(await stepCount())}`,
   );
   await page.evaluate(() => navigator.clipboard.writeText("before the step"));
   await pointToCopy();

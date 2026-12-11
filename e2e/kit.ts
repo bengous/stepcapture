@@ -5,10 +5,11 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 
 import { chromium } from "playwright";
-import type { BrowserContext, Worker } from "playwright";
+import type { BrowserContext, Page, Worker } from "playwright";
 import { z } from "zod";
 
 import { readZip } from "../scripts/read-zip.ts";
+import { pageEventTypes } from "../src/recorder/page-events.ts";
 import { PAGE } from "../src/theme/palette.ts";
 import { DOSSIER, SIGN_IN } from "./material-app.ts";
 
@@ -69,6 +70,68 @@ export const rgbOf = (hex: string): readonly number[] =>
 
 /** The border of the highlight that follows the pointer while pointing, as a page reads its style back. */
 export const POINTING_BORDER = `rgb(${rgbOf(PAGE.pointBorder).join(", ")})`;
+
+/** Whether the card that asks an expected result is open in `page` (`src/recorder/expect-card.ts`). */
+export const expectCardOpen = (page: Page): Promise<boolean> =>
+  page.evaluate(() => document.querySelector("stepcapture-expect") !== null);
+
+/**
+ * Answers the card that asks an expected result once it opens in `page`: types `note` and Enter, or Esc when `null`.
+ * The card takes the keyboard as it opens, as the tester's keys would reach it.
+ */
+export async function answerExpected(page: Page, note: string | null): Promise<void> {
+  for (let tried = 0; tried < 50 && !(await expectCardOpen(page)); tried += 1) {
+    await Bun.sleep(100);
+  }
+  if (note === null) {
+    await page.keyboard.press("Escape");
+  } else {
+    await page.keyboard.type(note);
+    await page.keyboard.press("Enter");
+  }
+}
+
+/**
+ * Event types an element can be the target of that have no `on…` handler, written apart from the guard's own list so
+ * that a type dropped there is heard here.
+ */
+const UNNAMED_EVENTS = [
+  "textInput",
+  "focusin",
+  "focusout",
+  "DOMActivate",
+  "DOMFocusIn",
+  "DOMFocusOut",
+  "compositionstart",
+  "compositionupdate",
+  "compositionend",
+];
+
+/**
+ * Has `page` listen as its own script would, capturing on its window, its document and its root, to every type of event
+ * an element can be the target of (`pageEventTypes`, and `UNNAMED_EVENTS`); `heardByPage` gives what it
+ * heard since, each type with the text it carried.
+ */
+export async function listenAsPage(page: Page): Promise<void> {
+  await page.evaluate(`(() => {
+    const heard = [];
+    globalThis.stepcaptureHeard = heard;
+    for (const type of new Set([...(${pageEventTypes.toString()})([HTMLElement.prototype]), ...${JSON.stringify(UNNAMED_EVENTS)}])) {
+      for (const target of [window, document, document.documentElement]) {
+        target.addEventListener(type, (event) => {
+          heard.push(event.data ? type + ":" + event.data : type);
+        }, true);
+      }
+    }
+  })()`);
+}
+
+export const heardByPage = (page: Page): Promise<string[]> =>
+  page.evaluate(() => [
+    ...new Set(
+      (globalThis as unknown as { stepcaptureHeard: string[] }).stepcaptureHeard.splice(0),
+    ),
+  ]);
 
 const FRAME = `<!doctype html><html lang="fr"><head><title>Validation</title>${STYLE}</head><body style="background:#fff;padding:12px">
 <button type="button" id="confirm">Confirmer la validation</button> <span id="state"></span>
@@ -690,6 +753,7 @@ const PAGES: ReadonlyMap<string, string> = new Map([
   ["/form", FORM],
   ["/frame", FRAME],
   ["/done", DONE],
+  ["/strict", DONE],
   ["/late", LATE],
   ["/controls", CONTROLS],
   ["/dossier", DOSSIER],
@@ -727,10 +791,16 @@ export function startApp(): App {
   const server = Bun.serve({
     port: 0,
     fetch(request) {
-      const html = PAGES.get(new URL(request.url).pathname);
+      const path = new URL(request.url).pathname;
+      const html = PAGES.get(path);
+      const headers: Record<string, string> = { "content-type": "text/html; charset=utf-8" };
+      // A page that refuses every style and script, its own too: what the extension draws there must still show.
+      if (path === "/strict") {
+        headers["content-security-policy"] = "default-src 'none'; style-src 'none'";
+      }
       return html === undefined
         ? new Response("", { status: 404 })
-        : new Response(html, { headers: { "content-type": "text/html; charset=utf-8" } });
+        : new Response(html, { headers });
     },
   });
   return { server, origin: `http://127.0.0.1:${String(server.port)}` };

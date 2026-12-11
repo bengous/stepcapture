@@ -44,6 +44,7 @@
       <button id="retry" type="button" class="primary">Réessayer</button>
     </div>
     <section id="session" hidden>
+      <p id="lost" class="error" role="alert" hidden></p>
       <div class="actions">
         <button id="pick" type="button" class="primary">
           Pointer un résultat attendu <span id="pick-key" class="keys"></span>
@@ -53,6 +54,7 @@
         <button id="resume" type="button">Reprendre</button>
         <button id="clear" type="button" class="ghost end">Effacer</button>
       </div>
+      <p id="exported" class="notice" role="status" hidden></p>
       <figure id="last-shot" hidden></figure>
       <ol id="steps"></ol>
       <p id="empty" class="muted" hidden>Aucune étape pour l'instant.</p>
@@ -62,7 +64,6 @@
         Capturer un élément <span id="copy-key" class="keys"></span>
       </button>
     </div>
-    <p id="exported" class="notice" role="status" hidden></p>
     <p id="notice" class="notice" role="status"></p>
     <p id="error" class="error" role="alert"></p>
     <script type="module" src="popup.js"></script>

@@ -75,7 +75,7 @@ async function record(maskValues: boolean): Promise<void> {
   await popup.open();
   await popup.run(`document.querySelector('#mask').checked = ${String(maskValues)}, 1`);
   await popup.start(`Choix ${how}`);
-  await popup.waitText("#summary", (text) => text.startsWith("Enregistre ·"));
+  await popup.waitText("#summary", (text) => text.startsWith("En cours ·"));
   await stepsReach(1);
   // The box scrolls once before the steps: its later scroll is told from where it stood, not from its start.
   await app.evaluate(() => {

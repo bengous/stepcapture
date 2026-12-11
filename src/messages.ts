@@ -101,8 +101,11 @@ export const RequestSchema = z.discriminatedUnion("type", [
   z.object({ type: z.literal("stop") }),
   z.object({ type: z.literal("resume") }),
   z.object({ type: z.literal("pick") }),
+  // Esc in the side panel, which keeps the keyboard: the pointing in the page, or the card it opened, is cancelled.
+  z.object({ type: z.literal("unpick") }),
   z.object({ type: z.literal("delete"), index: z.int().min(0) }),
   z.object({ type: z.literal("get") }),
+  z.object({ type: z.literal("step-lost") }),
   z.object({ type: z.literal("export") }),
   z.object({ type: z.literal("export-state") }),
   z.object({ type: z.literal("clear") }),
@@ -141,8 +144,11 @@ export interface Replies {
   readonly stop: null;
   readonly resume: null;
   readonly pick: null;
+  readonly unpick: null;
   readonly delete: null;
   readonly get: Session | null;
+  /** That a step of the recording could not be kept, and why, while the toolbar icon says it; `null` otherwise. */
+  readonly "step-lost": string | null;
   /** The zip written in the folder chosen on disk, or its download as the browser has it once started. */
   readonly export: Exported;
   /**
@@ -192,6 +198,10 @@ export interface WidgetView {
   readonly count: number;
   /** The count in words, as the popup says it (`stepsCount`). */
   readonly counted: string;
+  /** Where the recording stands, as the popup says it (`stateLine`). */
+  readonly state: string;
+  /** That a step could not be kept, as the popup says it; `null` while none was lost. */
+  readonly lost: string | null;
   /** The last steps, oldest first. */
   readonly last: readonly WidgetLine[];
   /** What became of the last export, as the popup says it; empty before any. */
@@ -206,6 +216,7 @@ export interface WidgetView {
 export type PageMessage =
   | { readonly type: "state"; readonly recording: boolean; readonly maskValues: boolean }
   | { readonly type: "pick" }
+  | { readonly type: "unpick" }
   | { readonly type: "copy" }
   /** Where the frames show values: the top frame answers with its report, a frame of another origin sends its own. */
   | { readonly type: "fields"; readonly round: string }

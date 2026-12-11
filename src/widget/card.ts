@@ -2,6 +2,7 @@
 // and the buttons the moment calls for. Each button names what it asks in `data-act`; whatever takes the focus has a
 // `data-key`, by which the focus is kept as the widget is drawn again.
 import type { WidgetLine, WidgetView } from "../messages.ts";
+import { made as element } from "../recorder/in-page.ts";
 import { WIDGET_ACTIONS } from "./actions.ts";
 
 /** What a button of the widget asks: of the service worker (`WIDGET_ACTIONS`), or of the widget itself. */
@@ -10,17 +11,6 @@ export type Act = (typeof ACTS)[number];
 
 /** Whether a button's `data-act` names something the widget does. */
 export const isAct = (name: string | undefined): name is Act => ACTS.some((act) => act === name);
-
-function element<K extends keyof HTMLElementTagNameMap>(
-  tag: K,
-  className: string,
-  text = "",
-): HTMLElementTagNameMap[K] {
-  const made = document.createElement(tag);
-  made.className = className;
-  made.textContent = text;
-  return made;
-}
 
 function button(act: Act, text: string, label: string, className = ""): HTMLButtonElement {
   const made = element("button", className, text);
@@ -40,6 +30,11 @@ function pillOf(view: WidgetView): HTMLButtonElement {
     "pill",
   );
   pill.append(element("span", "dot"), String(view.count));
+  // Folded, it still says that a step was lost.
+  if (view.lost !== null) {
+    pill.append(element("span", "lost-mark", "!"));
+    pill.title = view.lost;
+  }
   return pill;
 }
 
@@ -55,11 +50,7 @@ function gripOf(): HTMLElement {
 
 function headOf(view: WidgetView): HTMLElement {
   const head = element("div", "head");
-  const status = element(
-    "span",
-    "status",
-    `${view.recording ? "Enregistre" : "Terminé"} · ${view.counted}`,
-  );
+  const status = element("span", "status", view.state);
   status.title = view.name === "" ? "Scénario sans nom" : view.name;
   head.append(element("span", "dot"), status, button("fold", "–", "Replier en pastille", "icon"));
   if (!view.recording) {
@@ -105,6 +96,8 @@ export function drawnParts(view: WidgetView, seen: number): readonly HTMLElement
   );
   exported.setAttribute("role", "status");
   const card = element("div", "card");
-  card.append(gripOf(), headOf(view), lines, actionsOf(view), exported);
+  const lost = element("p", "lost", view.lost ?? "");
+  lost.setAttribute("role", "alert");
+  card.append(gripOf(), headOf(view), lost, lines, actionsOf(view), exported);
   return [pillOf(view), card];
 }

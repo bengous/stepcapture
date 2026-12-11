@@ -95,7 +95,13 @@ export async function record({
     await popup.open();
     await popup.run(`document.querySelector('#mask').checked = ${String(mask)}, 1`);
     await popup.start(name);
-    await popup.waitText("#summary", (text) => text.startsWith("Enregistre ·"));
+    // The first step in the store, not the popup's words: the bench records main's build with this kit too.
+    for (let tries = 0; (await stepCount()) === 0; tries += 1) {
+      if (tries === 50) {
+        throw new Error("the recording never got its first step");
+      }
+      await Bun.sleep(200);
+    }
     await settled();
 
     const copyCard = async (target: Locator, label: string): Promise<string> => {
