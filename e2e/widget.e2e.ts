@@ -134,6 +134,8 @@ check("an arrow key sends it against the top edge", (await place())?.y === 0);
 await app.keyboard.press("ArrowDown");
 await until("the widget to go down", async () => (await place())?.y === 1);
 check("and another against the bottom edge", (await place())?.y === 1);
+// It slides there from the top, over the field: the field is clicked once it has gone by.
+await Bun.sleep(600);
 // The tester types in a field, then folds, unfolds and drags the widget: the field keeps the focus, nothing is heard.
 await app.locator("#q").click();
 await app.keyboard.type("Dub");

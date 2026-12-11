@@ -121,7 +121,14 @@ export async function partOf(
       return { x, y, width: right - x, height: bottom - y, nodeId: node.nodeId };
     } catch (error) {
       if (tried >= 5) {
-        throw error;
+        const card = findNode(root, "class", "w");
+        const drawn =
+          card === null
+            ? "no card"
+            : (await cdp.send("DOM.getOuterHTML", { nodeId: card.nodeId })).outerHTML;
+        throw new Error(`The widget's ${name}=${word} has no box. The card: ${drawn}`, {
+          cause: error,
+        });
       }
       await Bun.sleep(100);
     }
