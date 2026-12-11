@@ -10,6 +10,7 @@
 //     nor pushes: the workflow does, after it.
 import { existsSync } from "node:fs";
 import { appendFile, mkdir, readdir, rm } from "node:fs/promises";
+import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { parseArgs } from "node:util";
 
@@ -225,10 +226,8 @@ try {
   if (command === "check-pr") {
     const head = values.head ?? "HEAD";
     const base = values.base ?? git(["merge-base", "origin/main", head]);
-    const scratch = join(
-      process.env["RUNNER_TEMP"] ?? join(ROOT, "node_modules", ".cache"),
-      "release-check",
-    );
+    // Not under node_modules/: Bun refuses to run the build's macro (`src/theme/font-data.js`) from there.
+    const scratch = join(process.env["RUNNER_TEMP"] ?? tmpdir(), "release-check");
     await mkdir(scratch, { recursive: true });
     await checkPullRequest(base, head, scratch);
   } else if (command === "prepare" && values.out !== undefined) {

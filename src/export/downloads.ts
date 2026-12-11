@@ -11,7 +11,7 @@ const ArrivalSchema = z.discriminatedUnion("state", [
   /** `error` is the browser's interrupt reason, `USER_CANCELED` for a dialog cancelled. */
   z.object({ state: z.literal("interrupted"), error: z.string() }),
 ]);
-export type Arrival = z.infer<typeof ArrivalSchema>;
+type Arrival = z.infer<typeof ArrivalSchema>;
 
 /** One download: `file` is the path asked for under Downloads. */
 export const FollowedSchema = z.object({ id: z.int(), file: z.string(), arrival: ArrivalSchema });

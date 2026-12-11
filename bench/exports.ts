@@ -83,7 +83,7 @@ function loose(text: string): string {
 }
 
 /** How many times `secret` shows in `text`, as written or loosely. */
-export function count(text: string, secret: Secret): number {
+function count(text: string, secret: Secret): number {
   if (typeof secret !== "string") {
     return [...text.matchAll(new RegExp(secret.source, `${secret.flags.replace("g", "")}g`))]
       .length;

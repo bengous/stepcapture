@@ -48,6 +48,7 @@ export function settleCards(): Promise<void> {
     const now = await Promise.all(
       before.map(async (card) => ({
         ...card,
+        // oxlint-disable-next-line typescript/await-thenable -- a file already settled is passed as it is.
         files: await Promise.all(card.files.map((file) => ("id" in file ? settled(file) : file))),
       })),
     );

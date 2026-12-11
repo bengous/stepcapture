@@ -18,11 +18,7 @@ const EDGE_PX = 1;
  * The screenshot cut to the element's surroundings, the fields that show a masked value covered, the element
  * outlined on the image, never on the page.
  */
-export function crop(
-  screenshot: string,
-  box: Box,
-  covers: Covers | null = null,
-): Promise<PngDataUrl> {
+function crop(screenshot: string, box: Box, covers: Covers | null = null): Promise<PngDataUrl> {
   return redrawn(screenshot, ({ width, height }) => {
     const scale = width / box.viewportWidth;
     const region = contextRegion(box, height / scale);
