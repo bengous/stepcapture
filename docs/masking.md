@@ -1,6 +1,6 @@
 # Masking
 
-How **Masquer toutes les valeurs saisies** hides what the tester types and chooses, and how passwords are hidden whatever the option, in the text export (`steps.html`, `steps.md`, `steps.json`), the popup, an element card and the screenshots. What stays visible is listed in the README, under [What stays visible](../README.md#what-stays-visible), with the limits. Back to the [README](../README.md).
+How **Masquer toutes les valeurs saisies**, off unless the tester ticks it in the popup or the settings tick it in advance, hides what the tester types and chooses, and how passwords are hidden whatever the option, in the text export (`steps.html`, `steps.md`, `steps.json`), the popup, an element card and the screenshots. What stays visible is listed in the README, under [What stays visible](../README.md#what-stays-visible), with the limits. Back to the [README](../README.md).
 
 ## Passwords
 
