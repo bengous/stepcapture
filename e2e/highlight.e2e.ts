@@ -256,6 +256,14 @@ try {
       both.markdown.includes(", covered by another element"),
     both.markdown.slice(0, 1500),
   );
+  const inZip = [...both.entries.values()].reduce((total, bytes) => total + bytes.length, 0);
+  const zipped = Bun.file(both.path).size;
+  const report = both.entries.get("steps.html")?.length ?? 0;
+  check(
+    "the zip deflates steps.html, which holds the screenshots again in base64: it weighs less than its files",
+    zipped < inZip - report / 8,
+    `zip ${String(zipped)} bytes, files ${String(inZip)}, steps.html ${String(report)}`,
+  );
   check(
     "the step removed has no framed copy, and keeps its screenshot",
     removeStep?.shot !== null && files[7]?.[0] === "step-08.png" && files[7]?.[1] === null,
@@ -281,11 +289,14 @@ try {
       exportMismatch(only) === "",
     `${[...only.entries.keys()].join(", ")} yellow ${String(onlyYellow)} ${exportMismatch(only)}`,
   );
+  const onlyImage = dataUrlOf(only, onlyJson.steps[1]?.shot ?? null);
   check(
     "steps.html then shows the framed images, with no frame of its own and no switch",
     !/class="frame[ "]/u.test(only.html) &&
       !only.html.includes('id="frames"') &&
-      only.html.includes("Cadre en pointillé"),
+      only.html.includes("Cadre en pointillé") &&
+      onlyImage !== null &&
+      only.html.includes(onlyImage),
   );
 } catch (error) {
   check(

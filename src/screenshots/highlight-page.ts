@@ -159,15 +159,16 @@ export function markStep(element: Element, point: { x: number; y: number } | nul
           fy: clamp((point.y - box.top) / box.height),
         };
   const { left, top, width, height } = element.getBoundingClientRect();
-  const root = element.getRootNode();
-  watch(root instanceof ShadowRoot ? root : document, mark);
+  const node = element.getRootNode();
+  const root = node instanceof ShadowRoot ? node : document;
+  watch(root, mark);
   kept.set(mark, {
     element: new WeakRef(element),
     at,
     tag: element.tagName,
     rect: { left, top, width, height },
     scroll: { x: scrollX, y: scrollY },
-    root: new WeakRef(root instanceof ShadowRoot ? root : document),
+    root: new WeakRef(root),
   });
   for (const old of kept.keys()) {
     if (kept.size <= KEPT) {

@@ -6,7 +6,7 @@ A developer's check that an export can drive a test: it replays `steps.json` and
 bun run replay <export>.zip --base-url https://test.example.ch
 ```
 
-A developer tool, run with Bun and Playwright (`scripts/replay.ts`, `scripts/replay-step.ts`, `scripts/read-zip.ts`), never on a tester's workstation and never part of `dist/`. It takes the export's zip as the extension wrote it, or the `steps.json` extracted from it; a zip made again from the extracted files is refused, with the reason. It replays `steps.json` in Playwright's Chromium and prints one line per step, then a summary:
+A developer tool, run with Bun and Playwright (`scripts/replay.ts`, `scripts/replay-step.ts`, `scripts/read-zip.ts`), never on a tester's workstation and never part of `dist/`. It takes the export's zip, or the `steps.json` extracted from it; a zip whose entries are compressed otherwise than stored or deflated is refused, with the reason. It replays `steps.json` in Playwright's Chromium and prints one line per step, then a summary:
 
 - `✓` the first XPath candidate finds exactly one element; `!` only a later one does (fragile locator); `✗` none does (lost step), or the step fails (an action Playwright cannot run, a page that does not load, an expectation that does not hold).
 - Each action is performed so the next step meets the page it was recorded on. A `navigate` step the previous action reached is not loaded again; one it did not reach is loaded directly and marked `!`.

@@ -19,13 +19,14 @@ export const RING_RADIUS_PX = 7.5;
  */
 export const RING_MIN_SIDE_PX = 80;
 
+/** A highlight whose element is framed on the screenshot. */
+export type Framed = Highlight & { readonly box: Rect };
+
 /**
  * Whether a frame is drawn: the element is on the screenshot, seen or covered, and the viewport it is placed in has a
  * size to scale it by.
  */
-export function isFramed(
-  highlight: Highlight | null,
-): highlight is Highlight & { readonly box: Rect } {
+export function isFramed(highlight: Highlight | null): highlight is Framed {
   return (
     highlight !== null &&
     highlight.box !== null &&
@@ -36,7 +37,9 @@ export function isFramed(
 }
 
 /** Whether the ring where the click landed is drawn: on a framed element large enough. */
-export function showsRing(highlight: Highlight | null): boolean {
+export function showsRing(
+  highlight: Highlight | null,
+): highlight is Framed & { readonly point: NonNullable<Highlight["point"]> } {
   return (
     isFramed(highlight) &&
     highlight.point !== null &&
