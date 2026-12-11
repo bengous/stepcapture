@@ -85,6 +85,7 @@ function readItem(entry: unknown, isRef: (ref: unknown) => ref is number): Story
   if (typeof entry !== "object" || entry === null) {
     return null;
   }
+  // Each key is read as unknown and checked before it is kept.
   const item = entry as Record<string, unknown>;
   if (item["type"] === "section") {
     const id = text(item["id"], SECTION_ID_LIMIT);
@@ -333,6 +334,29 @@ export function editStep(
       };
     }),
   );
+}
+
+/**
+ * Gives the step `ref` the phase `phase` the person chose. A phase equal to the guess is not kept as chosen: the step
+ * then follows the guess when the story changes around it.
+ */
+export function choosePhase(
+  story: Story,
+  steps: readonly Step[],
+  ref: number,
+  phase: Phase,
+): Story {
+  const guessed = guessPhases(story, steps).get(ref);
+  return editStep(story, ref, { phase: phase === guessed ? null : phase });
+}
+
+/** An id for a new part's title, one past the largest of those the story holds. */
+export function nextPartId(story: Story): string {
+  const taken = story.items.flatMap((item) => {
+    const number = item.type === "section" ? /^part-(\d+)$/u.exec(item.id)?.[1] : undefined;
+    return number === undefined ? [] : [Number(number)];
+  });
+  return `part-${String(Math.max(0, ...taken) + 1)}`;
 }
 
 /** Renames the part `id`; an empty title keeps the one it had. */

@@ -105,6 +105,19 @@ export function pieces(
   return out;
 }
 
+/** How a step set aside is drawn: as recorded, hidden. */
+export function setAsideView(ref: number): StepView {
+  return {
+    ref,
+    number: 0,
+    title: undefined,
+    comment: undefined,
+    phase: "when",
+    chosen: false,
+    arrival: false,
+  };
+}
+
 /** A step set aside: in the page, so that it can be shown again and its screenshot is kept, but hidden. */
 export function setAsideStep(
   session: Session,
@@ -114,18 +127,5 @@ export function setAsideStep(
   const step = session.steps[ref];
   return step === undefined
     ? null
-    : stepSection(
-        step,
-        {
-          ref,
-          number: 0,
-          title: undefined,
-          comment: undefined,
-          phase: "when",
-          chosen: false,
-          arrival: false,
-        },
-        session.startedAt,
-        shots[ref] ?? null,
-      );
+    : stepSection(step, setAsideView(ref), session.startedAt, shots[ref] ?? null);
 }

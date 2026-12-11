@@ -110,10 +110,17 @@ const order = (page: Page): Promise<string> =>
 const shown = (page: Page, selector: string): Promise<boolean> =>
   page.locator(selector).first().isVisible();
 
-/** A field's change: typed, then left, as a person does. */
+/** A field clicked with the mouse and typed into, as a person does; it is left by the next click or key. */
 async function type(page: Page, selector: string, text: string): Promise<void> {
-  await page.locator(selector).fill(text);
-  await page.locator(selector).press("Tab");
+  await page.locator(selector).click();
+  await page.keyboard.press("Control+A");
+  await page.keyboard.type(text);
+}
+
+/** A field typed into, then left with Tab. */
+async function typeAndLeave(page: Page, selector: string, text: string): Promise<void> {
+  await type(page, selector, text);
+  await page.keyboard.press("Tab");
 }
 
 const allDecoded = (page: Page): Promise<boolean> =>
@@ -122,6 +129,7 @@ const allDecoded = (page: Page): Promise<boolean> =>
     for (const image of images) {
       image.loading = "eager";
     }
+    // An image that does not decode is counted below, by its width.
     await Promise.all(images.map((image) => image.decode().catch(() => null)));
     return images.length > 0 && images.every((image) => image.naturalWidth > 0);
   });
@@ -175,10 +183,28 @@ check(
 await page.click("[data-action=edit]");
 check("Modifier shows each step's controls", await shown(page, "#step-6 .edit-bar"));
 
+await page.click("#step-6 [data-action=phase][data-phase=then]");
+check(
+  "the first change of a step draws it again: its phase buttons say the phase chosen",
+  (await page.locator("#step-6").getAttribute("data-phase")) === "then" &&
+    (await page.locator("#step-6 [data-phase=then]").getAttribute("aria-pressed")) === "true" &&
+    (await page.locator("#step-6 [data-phase=when]").getAttribute("aria-pressed")) === "false",
+);
+
 await type(page, "#step-6 .rename", "Ajouter le sac au panier");
 await type(page, "#step-6 .comment-input", "Le badge doit passer à 1.");
-await page.click("#step-6 [data-action=phase][data-phase=then]");
 await type(page, ".title-input", "Achat d'un sac à dos");
+await type(page, ".summary-input", "Un client achète un sac.");
+await page.click("#step-5 .rename");
+check(
+  "a click from one field to another, with the mouse, keeps what is typed in each",
+  (await page.locator("#step-6 .rename").inputValue()) === "Ajouter le sac au panier" &&
+    (await page.locator("#step-6 .comment-input").inputValue()) === "Le badge doit passer à 1." &&
+    (await page.locator(".title-input").inputValue()) === "Achat d'un sac à dos" &&
+    (await page.locator(".summary-input").inputValue()) === "Un client achète un sac." &&
+    (await page.evaluate(() => document.activeElement?.closest("article")?.id)) === "step-5",
+  await page.evaluate(() => document.activeElement?.outerHTML.slice(0, 120) ?? ""),
+);
 check(
   "a step renamed, commented and given a phase shows so, and the index follows",
   (await page.locator("#step-6 .headline.custom").textContent()) === "Ajouter le sac au panier" &&
@@ -205,7 +231,7 @@ check(
 );
 
 await page.click("main.steps .insert [data-action=section][data-at='3']");
-await type(page, "main.steps .section-input", "Boutique");
+await typeAndLeave(page, "main.steps .section-input", "Boutique");
 check(
   "a part's title is put between two steps and named",
   (await page.$$eval("main.steps > *", (nodes) =>
@@ -291,17 +317,21 @@ check(
 );
 await again.click("[data-action=edit]");
 await again.click("nav.index [data-action=restore][data-ref='1']");
+await again.click("#step-7 [data-action=up]");
 await type(again, "#step-1 .comment-input", "Ouvre la page de connexion.");
-await again.click("[data-action=save]");
+// Saved by the keyboard from inside the field: what it holds is in the file.
+await again.keyboard.press("Control+S");
 await again.waitForFunction(
   () => (window as unknown as { savedPages: string[] }).savedPages.length === 1,
 );
+const savedTwiceText = (await savedPages(again)).at(0) ?? "";
 const savedTwice = join(folder, "saved-twice.html");
-await writeFile(savedTwice, (await savedPages(again)).at(0) ?? "");
+await writeFile(savedTwice, savedTwiceText);
 const third = await open(withPicker, savedTwice);
 check(
-  "the saved file edits and saves again without the extension",
-  (await order(third.page)) === "1 2 3 4 5 6 7" &&
+  "the saved file edits and saves again without the extension, with the text typed before Ctrl+S",
+  (await order(third.page)) === "1 2 3 4 5 7 6" &&
+    savedTwiceText.includes('id="stepcapture-story"') &&
     (await third.page.locator("#step-1 aside.comment").textContent())?.includes(
       "Ouvre la page de connexion.",
     ) === true,

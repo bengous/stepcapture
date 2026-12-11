@@ -4,7 +4,16 @@ import { CHANGES } from "../labels.ts";
 import { moveItem } from "../story.ts";
 import type { Editor } from "./actions.ts";
 
-const MARKS = ["dragging", "drop-before", "drop-after"] as const;
+/** Where the dragged line would land, above or below the line under the pointer. */
+const DROPS = ["drop-before", "drop-after"] as const;
+const MARKS = ["dragging", ...DROPS] as const;
+
+/** Takes `marks` off every line of `index`. */
+function unmark(index: HTMLElement, marks: readonly string[]): void {
+  for (const marked of index.querySelectorAll(marks.map((mark) => `.${mark}`).join(", "))) {
+    marked.classList.remove(...marks);
+  }
+}
 
 function lineOf(event: DragEvent): HTMLElement | null {
   return event.target instanceof Element ? event.target.closest<HTMLElement>("li[data-at]") : null;
@@ -19,11 +28,6 @@ function below(event: DragEvent, line: HTMLElement): boolean {
 export function listenDrag(index: HTMLElement, editor: Editor): void {
   /** The dragged line's item in the story, -1 while nothing is dragged. */
   let dragged = -1;
-  const clear = (): void => {
-    for (const marked of index.querySelectorAll(MARKS.map((mark) => `.${mark}`).join(", "))) {
-      marked.classList.remove(...MARKS);
-    }
-  };
   index.addEventListener("dragstart", (event) => {
     const line = lineOf(event);
     if (line === null || !editor.editing) {
@@ -43,9 +47,7 @@ export function listenDrag(index: HTMLElement, editor: Editor): void {
       return;
     }
     event.preventDefault();
-    for (const marked of index.querySelectorAll(".drop-before, .drop-after")) {
-      marked.classList.remove("drop-before", "drop-after");
-    }
+    unmark(index, DROPS);
     line.classList.add(below(event, line) ? "drop-after" : "drop-before");
   });
   index.addEventListener("drop", (event) => {
@@ -61,6 +63,6 @@ export function listenDrag(index: HTMLElement, editor: Editor): void {
   });
   index.addEventListener("dragend", () => {
     dragged = -1;
-    clear();
+    unmark(index, MARKS);
   });
 }

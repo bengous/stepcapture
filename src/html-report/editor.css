@@ -138,7 +138,7 @@ body.editing .read-only {
   border: 1px solid var(--line);
   border-radius: 8px;
   background: var(--surface);
-  box-shadow: 0 12px 32px rgb(0 0 0 / 0.18);
+  box-shadow: 0 12px 32px color-mix(in srgb, var(--ink) 18%, transparent);
 }
 .menu-list button {
   display: grid;

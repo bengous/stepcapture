@@ -8,9 +8,10 @@ import type { ExportKind } from "../exports.ts";
 import { CHANGES, EDIT } from "../labels.ts";
 import {
   addSection,
+  choosePhase,
   editStep,
-  guessPhases,
   moveItem,
+  nextPartId,
   PHASES,
   removeItem,
   renameSection,
@@ -66,10 +67,8 @@ function pageTitle(step: Step): string {
   return step.title === "" ? EDIT.page(path) : `${step.title} · ${path}`;
 }
 
-let parts = 0;
 function newSection(editor: Editor, at: number): void {
-  parts += 1;
-  const id = `part-${Date.now().toString(36)}-${String(parts)}`;
+  const id = nextPartId(editor.story);
   editor.change(CHANGES.section, addSection(editor.story, at, id, EDIT.newSection));
   const input = document.querySelector<HTMLInputElement>(`[data-section="${id}"] .section-input`);
   input?.focus();
@@ -110,15 +109,10 @@ function actOnPage(editor: Editor, control: HTMLElement, action: string): void {
   }
 }
 
-/** Takes `phase` for the step `ref`. A phase equal to the guess is not kept: the guess follows the story's changes. */
 function setPhase(editor: Editor, ref: number, phase: string | undefined): void {
   const chosen = PHASES.find((one) => one === phase);
   if (chosen !== undefined) {
-    const guessed = guessPhases(editor.story, editor.steps).get(ref);
-    editor.change(
-      CHANGES.phase,
-      editStep(editor.story, ref, { phase: chosen === guessed ? null : chosen }),
-    );
+    editor.change(CHANGES.phase, choosePhase(editor.story, editor.steps, ref, chosen));
   }
 }
 
@@ -135,13 +129,15 @@ function actOnItem(editor: Editor, control: HTMLElement, action: string): void {
       break;
     case "remove": {
       const index = itemAt(story, control);
-      const section = story.items[index]?.type === "section";
-      editor.change(CHANGES.remove, removeItem(story, index));
-      notice(section ? EDIT.sectionRemoved : EDIT.stepRemoved);
+      const item = story.items[index];
+      if (item !== undefined) {
+        editor.change(CHANGES.remove, removeItem(story, index));
+        notice(item.type === "section" ? EDIT.sectionRemoved : EDIT.stepRemoved);
+      }
       break;
     }
     case "restore":
-      editor.change(CHANGES.restore, restoreStep(story, Number(control.dataset["ref"])));
+      editor.change(CHANGES.restore, restoreStep(story, refOf(control)));
       break;
     case "section":
       newSection(editor, Number(control.dataset["at"]));
@@ -190,6 +186,10 @@ function press(editor: Editor, event: KeyboardEvent): void {
   const key = event.key.toLowerCase();
   if (command && key === "s") {
     event.preventDefault();
+    // The field's own change fires only when it is left: what it holds is taken now, so that the file has it.
+    if (isField(event.target)) {
+      edit(editor, event.target);
+    }
     editor.save(event.shiftKey);
     return;
   }

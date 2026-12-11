@@ -7,7 +7,7 @@ import type { Story } from "../story.ts";
 export const UNDO_DEPTH = 500;
 
 /** A change as "Annuler" and "Rétablir" name it, and the story on its other side. */
-interface Step {
+interface Entry {
   readonly label: string;
   readonly story: Story;
 }
@@ -31,16 +31,16 @@ export interface History {
 export function history(opened: Story): History {
   let story = opened;
   let saved = opened;
-  const back: Step[] = [];
-  const ahead: Step[] = [];
-  const travel = (from: Step[], to: Step[]): string | null => {
-    const step = from.pop();
-    if (step === undefined) {
+  const back: Entry[] = [];
+  const ahead: Entry[] = [];
+  const travel = (from: Entry[], to: Entry[]): string | null => {
+    const entry = from.pop();
+    if (entry === undefined) {
       return null;
     }
-    to.push({ label: step.label, story });
-    story = step.story;
-    return step.label;
+    to.push({ label: entry.label, story });
+    story = entry.story;
+    return entry.label;
   };
   return {
     get story() {

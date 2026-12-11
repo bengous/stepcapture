@@ -13,6 +13,7 @@ import { indexNav } from "./index-nav.ts";
 import { WORDS } from "./labels.ts";
 import { pieces, setAsideStep } from "./pieces.ts";
 import type { ReportShot } from "./step.ts";
+import { isUntouched } from "./story.ts";
 import type { Story } from "./story.ts";
 import { toolbar } from "./toolbar.ts";
 
@@ -25,8 +26,6 @@ export interface PageScript {
 export interface PageInput {
   readonly session: Session;
   readonly story: Story;
-  /** Whether `story` is the recording's own (nothing changed): the page then carries no story. */
-  readonly untouched: boolean;
   /** Each step's screenshot, by its index in `steps.json`, `null` for a step without one. */
   readonly shots: readonly (ReportShot | null)[];
   /** `steps.json` as the export writes it. */
@@ -69,7 +68,7 @@ function scriptElement({ code }: PageScript): Html {
 
 /** The whole page. */
 export function pageHtml(input: PageInput): Html {
-  const { session, story, untouched, shots, json, sheets, script, version, timeZone } = input;
+  const { session, story, shots, json, sheets, script, version, timeZone } = input;
   const linked = shots.some((shot) => shot !== null && !shot.embedded);
   const framed = shots.some((shot) => shot?.overlay !== null && shot?.overlay !== undefined);
   return html`<!doctype html>
@@ -106,7 +105,7 @@ export function pageHtml(input: PageInput): Html {
           ${scriptJson(json)}
         </script>
         ${
-          untouched
+          isUntouched(story, session.steps.length)
             ? null
             : html`<script type="application/json" id="stepcapture-story">
                 ${scriptJson(JSON.stringify(story))}

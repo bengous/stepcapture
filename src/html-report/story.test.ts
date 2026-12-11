@@ -3,11 +3,13 @@ import { describe, expect, test } from "bun:test";
 import { act, navigate, STEPS } from "./fixture.ts";
 import {
   addSection,
+  choosePhase,
   editStep,
   guessPhases,
   isArrival,
   isUntouched,
   moveItem,
+  nextPartId,
   phasesOf,
   readStory,
   removeItem,
@@ -67,6 +69,13 @@ describe("moving, setting aside, putting back", () => {
     expect(back.removed).toEqual([2]);
     expect(restoreStep(back, 4)).toBe(back);
     expect(order(restoreStep(removeItem(fresh(), 0), 0))).toBe("0 1 2 3 4 5 6");
+  });
+
+  test("names a new part one past the largest number taken", () => {
+    expect(nextPartId(fresh())).toBe("part-1");
+    const two = addSection(addSection(fresh(), 4, "part-3", "Shop"), 0, "intro", "Intro");
+    expect(nextPartId(two)).toBe("part-4");
+    expect(nextPartId(removeItem(two, 5))).toBe("part-1");
   });
 
   test("drops a part's title without setting anything aside", () => {
@@ -152,6 +161,18 @@ describe("phases", () => {
     expect(guessPhases(story, STEPS).get(0)).toBe("when");
     expect(phasesOf(story, STEPS).get(5)).toBe("then");
     expect(guessPhases(story, STEPS).get(5)).toBe("when");
+  });
+
+  test("keeps a phase chosen only where it differs from the guess, so that the step follows the guess", () => {
+    const chosen = choosePhase(fresh(), STEPS, 4, "then");
+    expect(phasesOf(chosen, STEPS).get(4)).toBe("then");
+    const guessedAgain = choosePhase(chosen, STEPS, 4, "when");
+    expect(isUntouched(guessedAgain, STEPS.length)).toBe(true);
+    const followed = moveItem(choosePhase(fresh(), STEPS, 4, "when"), 4, 0);
+    expect(phasesOf(followed, STEPS).get(4)).toBe("given");
+    const kept = moveItem(choosePhase(fresh(), STEPS, 4, "then"), 4, 0);
+    expect(phasesOf(kept, STEPS).get(4)).toBe("then");
+    expect(isUntouched(choosePhase(fresh(), STEPS, 0, "given"), STEPS.length)).toBe(true);
   });
 });
 

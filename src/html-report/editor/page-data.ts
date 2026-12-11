@@ -52,6 +52,7 @@ function shotOf(step: JsonStep, ref: number): ReportShot | null {
 export function readPage(): PageData {
   const json = textOf("stepcapture-steps");
   const recorded = JSON.parse(json) as Record<string, unknown>;
+  // The export's own steps.json, read with no schema (the page holds no zod) and drawn only through the templates.
   const session = recorded as unknown as Session;
   const steps = session.steps as readonly JsonStep[];
   const storyText = document.querySelector("#stepcapture-story")?.textContent ?? null;

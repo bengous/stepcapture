@@ -8,7 +8,6 @@ import type { ExportKind } from "../exports.ts";
 import { encodeHtml } from "../html.ts";
 import { EDIT } from "../labels.ts";
 import { pageHtml } from "../page.ts";
-import { isUntouched } from "../story.ts";
 import type { Story } from "../story.ts";
 import { notice } from "./notice.ts";
 import type { PageData } from "./page-data.ts";
@@ -30,7 +29,6 @@ function page(data: PageData, story: Story): Blob {
         pageHtml({
           session,
           story,
-          untouched: isUntouched(story, session.steps.length),
           shots: data.shots,
           json: data.json,
           sheets: data.sheets,

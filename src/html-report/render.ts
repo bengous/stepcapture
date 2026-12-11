@@ -45,7 +45,6 @@ export function sessionHtml({ session, shots, json, version, timeZone }: ReportI
   return pageHtml({
     session,
     story: storyOf(session.steps),
-    untouched: true,
     shots,
     json,
     sheets: [THEME, `${styles}\n${editorStyles}`],

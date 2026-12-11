@@ -6,7 +6,7 @@ import { htmlText } from "../html.ts";
 import type { Html } from "../html.ts";
 import { indexNav } from "../index-nav.ts";
 import { EDIT, WORDS } from "../labels.ts";
-import { pieces } from "../pieces.ts";
+import { pieces, setAsideView } from "../pieces.ts";
 import type { StepView } from "../step.ts";
 import { shownSteps } from "../story.ts";
 import type { Story } from "../story.ts";
@@ -59,7 +59,7 @@ function element(markup: Html): Element {
   return made;
 }
 
-/** What a field or a button is, in its step or part: the same after its node is drawn again. */
+/** What a field or a button is, in its step, its part or the heading: the same after its node is drawn again. */
 function fieldKey(field: Element | null): string | null {
   if (!(field instanceof HTMLElement) || field === document.body) {
     return null;
@@ -68,21 +68,44 @@ function fieldKey(field: Element | null): string | null {
   if (owner === null) {
     return null;
   }
-  const { ref, section } = { ref: owner.dataset["ref"], section: owner.dataset["section"] };
   const what = [field.dataset["field"], field.dataset["action"], field.dataset["phase"]].join(":");
-  return `${ref ?? section ?? "heading"}|${what}`;
+  return `${owner.dataset["ref"] ?? owner.dataset["section"] ?? "heading"}|${what}`;
 }
 
-/** Draws `within` again with `draw`, and gives the focus back to the field that had it. */
-function keepingFocus(within: HTMLElement, draw: () => void): void {
-  const key = fieldKey(document.activeElement);
+const isField = (node: Element): node is HTMLInputElement | HTMLTextAreaElement =>
+  node instanceof HTMLInputElement || node instanceof HTMLTextAreaElement;
+
+/**
+ * Draws `within` again with `draw`, keeping each text field the person may be in: a field is put back in place of
+ * its new copy, with the text the story gives it unless the focus is in it. A field left for another fires its
+ * change, which draws the page again, before the focus reaches the other: the other must still be in the page then.
+ * The focus, lost when its node leaves the page, goes back to the same field or button.
+ */
+function keepingFields(within: HTMLElement, draw: () => void): void {
+  const focused = fieldKey(document.activeElement);
+  const fields = new Map<string, HTMLInputElement | HTMLTextAreaElement>();
+  for (const field of within.querySelectorAll("[data-field]")) {
+    const key = fieldKey(field);
+    if (key !== null && isField(field)) {
+      fields.set(key, field);
+    }
+  }
   draw();
-  if (key === null || within.contains(document.activeElement)) {
+  for (const fresh of within.querySelectorAll("[data-field]")) {
+    const kept = fields.get(fieldKey(fresh) ?? "");
+    if (kept !== undefined && kept !== fresh && isField(fresh)) {
+      if (kept !== document.activeElement && kept.value !== fresh.value) {
+        kept.value = fresh.value;
+      }
+      fresh.replaceWith(kept);
+    }
+  }
+  if (focused === null || within.contains(document.activeElement)) {
     return;
   }
-  for (const field of within.querySelectorAll<HTMLElement>("[data-field], [data-action]")) {
-    if (fieldKey(field) === key) {
-      field.focus();
+  for (const control of within.querySelectorAll<HTMLElement>("[data-field], [data-action]")) {
+    if (fieldKey(control) === focused) {
+      control.focus();
       return;
     }
   }
@@ -114,24 +137,35 @@ export function drawStatus(toolbar: HTMLElement, history: History, savedAt: Date
       : EDIT.savedAt(savedAt.toLocaleTimeString("fr", { timeStyle: "short" }));
 }
 
+/** What a step's node shows, but its number, which is set in place. */
+const shows = (step: StepView): string => JSON.stringify({ ...step, number: 0 });
+
 /**
- * Draws the list of steps for a story. Each step's node is kept, by its index in `steps.json`, with what it showed:
- * `null` for a step the page was opened with, which shows what the story says; a step set aside is drawn again when
- * it is put back.
+ * Draws the list of steps for a story. Each step's node is kept, by its index in `steps.json`, with what it shows:
+ * drawn again only when that changes, its screenshot's node kept, whose image is not decoded again.
  */
-function stepsDrawer({ session, shots }: PageData, parts: PageParts): (story: Story) => void {
-  const drawn = new Map<number, { readonly node: Element; shows: string | null }>();
-  for (const node of parts.steps.querySelectorAll<HTMLElement>("article.step[data-ref]")) {
-    drawn.set(Number(node.dataset["ref"]), { node, shows: null });
+function stepsDrawer(
+  { session, shots, story: opened }: PageData,
+  parts: PageParts,
+): (story: Story) => void {
+  const drawn = new Map<number, { node: Element; shows: string }>();
+  const views = new Map<number, StepView>(
+    opened.removed.map((ref) => [ref, setAsideView(ref)] as const),
+  );
+  for (const piece of pieces(session, opened, shots)) {
+    if (piece.kind === "step") {
+      views.set(piece.view.ref, piece.view);
+    }
   }
-  for (const node of parts.setAside.querySelectorAll<HTMLElement>("article.step[data-ref]")) {
-    drawn.set(Number(node.dataset["ref"]), { node, shows: "set aside" });
+  for (const node of document.querySelectorAll<HTMLElement>("article.step[data-ref]")) {
+    const step = views.get(Number(node.dataset["ref"]));
+    if (step !== undefined) {
+      drawn.set(step.ref, { node, shows: shows(step) });
+    }
   }
-  const stepNode = (shown: StepView, make: () => Html): Element => {
-    const shows = JSON.stringify({ ...shown, number: 0 });
-    const known = drawn.get(shown.ref);
-    if (known !== undefined && (known.shows === shows || known.shows === null)) {
-      known.shows = shows;
+  const stepNode = (step: StepView, make: () => Html): Element => {
+    const known = drawn.get(step.ref);
+    if (known?.shows === shows(step)) {
       return known.node;
     }
     const node = element(make());
@@ -139,7 +173,7 @@ function stepsDrawer({ session, shots }: PageData, parts: PageParts): (story: St
     if (figure !== undefined && figure !== null) {
       node.querySelector("figure.shot")?.replaceWith(figure);
     }
-    drawn.set(shown.ref, { node, shows });
+    drawn.set(step.ref, { node, shows: shows(step) });
     return node;
   };
   return (story) => {
@@ -155,17 +189,8 @@ function stepsDrawer({ session, shots }: PageData, parts: PageParts): (story: St
       return node;
     });
     parts.steps.replaceChildren(...list);
-    parts.setAside.replaceChildren(
-      ...story.removed.flatMap((ref) => {
-        // Every step is in the page, shown or set aside, from the start.
-        const known = drawn.get(ref);
-        if (known === undefined) {
-          return [];
-        }
-        known.shows = "set aside";
-        return [known.node];
-      }),
-    );
+    // Every step is in the page from the start, shown or set aside: a step set aside keeps its node, hidden.
+    parts.setAside.replaceChildren(...story.removed.flatMap((ref) => drawn.get(ref)?.node ?? []));
   };
 }
 
@@ -174,10 +199,10 @@ export function view(data: PageData, parts: PageParts): (story: Story) => void {
   const { session } = data;
   const drawSteps = stepsDrawer(data, parts);
   return (story) => {
-    keepingFocus(parts.steps, () => {
+    keepingFields(parts.steps, () => {
       drawSteps(story);
     });
-    keepingFocus(parts.heading, () => {
+    keepingFields(parts.heading, () => {
       parts.heading.replaceChildren(nodes(heading(session, story)));
     });
     const shown = shownSteps(story).length;
