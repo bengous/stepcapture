@@ -1,6 +1,7 @@
 import { describe, expect, test } from "bun:test";
 
 import type { Session, Step } from "../export/session.ts";
+import { FONT_FILES } from "../theme/palette.ts";
 import { htmlText } from "./html.ts";
 import { reportShot, sessionHtml } from "./render.ts";
 import { duration, elapsed } from "./step.ts";
@@ -121,11 +122,16 @@ function render(linked = false): string {
 describe("sessionHtml", () => {
   const page = render();
 
-  test("forbids every load but its own images, and loads nothing from elsewhere", () => {
+  test("forbids every load but its own images and fonts, and loads nothing from elsewhere", () => {
     has(
       page,
-      `<meta http-equiv="Content-Security-Policy" content="default-src &#39;none&#39;; img-src data:; style-src &#39;unsafe-inline&#39;; base-uri &#39;none&#39;; form-action &#39;none&#39;">`,
+      `<meta http-equiv="Content-Security-Policy" content="default-src &#39;none&#39;; img-src data:; font-src data:; style-src &#39;unsafe-inline&#39;; base-uri &#39;none&#39;; form-action &#39;none&#39;">`,
     );
+    const urls = [...page.matchAll(/url\("([^"]*)"\)/gu)].map((match) => match[1] ?? "");
+    expect(urls).toHaveLength(FONT_FILES.length);
+    for (const url of urls) {
+      expect(url).toMatch(/^data:font\/woff2;base64,d09GMg/u);
+    }
     const sources = [...page.matchAll(/\b(?:src|href)="([^"]*)"/gu)].map((match) => match[1]);
     expect(sources.length).toBeGreaterThan(0);
     for (const source of sources) {

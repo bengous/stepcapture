@@ -1,7 +1,7 @@
 import { describe, expect, test } from "bun:test";
 
 import type { Step } from "../export/session.ts";
-import { stepLine } from "./step-line.ts";
+import { stepLine, verbOf } from "./step-line.ts";
 
 type ElementStep = Extract<Step, { readonly target: object }>;
 type Context = ElementStep["target"]["context"];
@@ -184,5 +184,28 @@ describe("stepLine", () => {
     expect(stepLine(element("click", { name: " " })).what).toBe("input");
     expect(stepLine(element("click", { text: "a".repeat(80) })).what).toBe(`${"a".repeat(60)}…`);
     expect(stepLine(element("click", { text: "😀".repeat(70) })).what).toBe(`${"😀".repeat(60)}…`);
+  });
+});
+
+describe("verbOf", () => {
+  test("says each kind as the report does, a navigation in one word, an unticked check as such", () => {
+    expect(verbOf(element("click"))).toBe("Cliquer");
+    expect(verbOf(element("fill"))).toBe("Saisir");
+    expect(verbOf(element("check", { checked: true }))).toBe("Cocher");
+    expect(verbOf(element("check", { checked: false }))).toBe("Décocher");
+    expect(verbOf(element("expect"))).toBe("Vérifier");
+    expect(
+      verbOf({
+        kind: "navigate",
+        at: "",
+        url: "https://app.test/",
+        title: "",
+        frameUrl: null,
+        target: null,
+        note: "",
+        shot: null,
+        shotError: "none",
+      }),
+    ).toBe("Ouvrir");
   });
 });

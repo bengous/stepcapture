@@ -9,16 +9,17 @@ import { join } from "node:path";
 
 import { SessionSchema } from "../src/export/session.ts";
 import type { Session } from "../src/export/session.ts";
-import { launch, popupDriver } from "./kit.ts";
+import { PAGE as THEME_PAGE } from "../src/theme/palette.ts";
+import { launch, POINTING_BORDER, popupDriver, rgbOf } from "./kit.ts";
 
 const COPIED = "Élément copié. Collez-le dans votre conversation.";
 const CARD_FOLDER = "recette/cartes";
 const COPY_PROMPT = "Stepcapture : cliquez sur l'élément à copier (Échap pour annuler).";
-const NOTICE_RGB = [0x1d, 0x27, 0x33] as const;
+const NOTICE_RGB = rgbOf(THEME_PAGE.noticeBackground);
 /** The corner of a screenshot where the notice shows: 16 px from the right and bottom, 420 px wide at most. */
 const NOTICE_CORNER = { width: 460, height: 240 } as const;
-const OUTLINE_RGB = [0xe0, 0x31, 0x31] as const;
-const HIGHLIGHT_RGB = [0xd9, 0x48, 0x0f] as const;
+const OUTLINE_RGB = rgbOf(THEME_PAGE.cardOutline);
+const HIGHLIGHT_RGB = rgbOf(THEME_PAGE.pointBorder);
 
 const PAGE = `<!doctype html><html lang="fr"><head><title>Dossiers</title></head><body>
 <h1>Dossiers</h1>
@@ -247,10 +248,12 @@ const noticeIs = async (text: string): Promise<boolean> =>
   (await poll(async () => ((await notice()) === text ? true : null))) === true;
 
 const picking = (): Promise<boolean> =>
-  page.evaluate(() =>
-    [...document.documentElement.children].some(
-      (node) => node instanceof HTMLDivElement && node.style.borderColor === "rgb(217, 72, 15)",
-    ),
+  page.evaluate(
+    (border) =>
+      [...document.documentElement.children].some(
+        (node) => node instanceof HTMLDivElement && node.style.borderColor === border,
+      ),
+    POINTING_BORDER,
   );
 
 const frameState = (): Promise<string> =>

@@ -5,6 +5,7 @@ import { cp, mkdir, rename, rm } from "node:fs/promises";
 import { join } from "node:path";
 
 import { manifestFor } from "../src/manifest.ts";
+import { themeSheet } from "../src/theme/sheet.ts";
 import { workerBuild } from "./worker-file.ts";
 
 const root = join(import.meta.dir, "..");
@@ -51,9 +52,15 @@ const [worker] = await Promise.all([
   bundle("options", "esm"),
   // A manifest content script is a classic script: one file, no import.
   bundle("content", "iife"),
-  ...["popup.html", "popup.css", "options.html", "options.css", "theme.css"].map((file) =>
+  ...["popup.html", "popup.css", "options.html", "options.css", "base.css"].map((file) =>
     cp(join(source, "pages", file), join(output, file)),
   ),
+  // The theme the pages load first, from src/theme/palette.ts, and its fonts with their licences.
+  Bun.write(
+    join(output, "theme.css"),
+    themeSheet((file) => `fonts/${file}`),
+  ),
+  cp(join(source, "theme", "fonts"), join(output, "fonts"), { recursive: true }),
 ]);
 const build = workerBuild(worker);
 await rename(join(output, "background.js"), join(output, build.file));

@@ -6,7 +6,7 @@ import { askAccess, chosenFolder } from "../settings/disk-folder.ts";
 import { exportFailed, exportLine, PREPARING } from "./export-line.ts";
 import { askAtLoad, NO_ANSWER } from "./page-load.ts";
 import { assignedKeys, keyElements } from "./shortcuts.ts";
-import { stepLine } from "./step-line.ts";
+import { stepLine, verbOf } from "./step-line.ts";
 
 function find<T extends Element>(selector: string, type: new () => T): T {
   const element = document.querySelector(selector);
@@ -47,8 +47,9 @@ const messageOf = (error: unknown): string =>
 function stepItem(step: Step, index: number): HTMLLIElement {
   const item = document.createElement("li");
   const kind = document.createElement("span");
-  kind.className = step.kind === "expect" ? "kind expect" : "kind";
-  kind.textContent = step.kind;
+  kind.className = "kind";
+  kind.dataset["kind"] = step.kind;
+  kind.textContent = verbOf(step);
   const { what, detail } = stepLine(step);
   const text = document.createElement("span");
   text.className = "what";

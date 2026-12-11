@@ -1,70 +1,40 @@
 /*
- * The look of steps.html. The page carries this sheet inside it and loads nothing else: no font, no image, no script
- * from anywhere. Each kind of step has its colour (`--kind`, set from `data-kind`), used by the strip at the top, the
- * index, the step's number and its verb.
+ * The look of steps.html. Its colours and fonts are the theme's variables (`src/theme/palette.ts`), which the page
+ * carries before this sheet, its fonts inside it: it loads nothing from anywhere. Each kind of step has its colour
+ * (`--kind`, set from `data-kind`), used by the index, the step's number and its verb; the strip, the key's swatch
+ * and the timeline's dot use `--mark`, the same but for an expected result, marked with the accent.
  */
 :root {
-  --paper: #fff;
-  --ink: #18232d;
-  --muted: #5d6975;
-  --line: #d5dae0;
-  --soft: #eef0f3;
-  --mono: ui-monospace, "Cascadia Mono", Consolas, "SF Mono", Menlo, monospace;
-  --sans: system-ui, "Segoe UI Variable Text", "Segoe UI", "Helvetica Neue", sans-serif;
-  --navigate: #6b7785;
-  --click: #1f5fd1;
-  --fill: #0b7a75;
-  --select: #7046c7;
-  --check: #a8650a;
-  --submit: #18232d;
-  --expect: #c0265e;
-  --masked: #1f7a4d;
-  --masked-soft: #e3f3ea;
-  --clear: #9a5a00;
-  --clear-soft: #fdf1dc;
   --kind: var(--ink);
-  color-scheme: light dark;
-}
-@media (prefers-color-scheme: dark) {
-  :root {
-    --paper: #161c22;
-    --ink: #e6eaee;
-    --muted: #9aa5b0;
-    --line: #313b45;
-    --soft: #212931;
-    --navigate: #95a1ad;
-    --click: #78a6ff;
-    --fill: #4cc7bf;
-    --select: #b49cff;
-    --check: #f0a94a;
-    --submit: #e6eaee;
-    --expect: #ff7aa8;
-    --masked: #5fc48f;
-    --masked-soft: #17302a;
-    --clear: #f0b357;
-    --clear-soft: #3a2c14;
-  }
+  --mark: var(--ink);
 }
 [data-kind="navigate"] {
   --kind: var(--navigate);
+  --mark: var(--navigate);
 }
 [data-kind="click"] {
   --kind: var(--click);
+  --mark: var(--click);
 }
 [data-kind="fill"] {
   --kind: var(--fill);
+  --mark: var(--fill);
 }
 [data-kind="select"] {
   --kind: var(--select);
+  --mark: var(--select);
 }
 [data-kind="check"] {
   --kind: var(--check);
+  --mark: var(--check);
 }
 [data-kind="submit"] {
   --kind: var(--submit);
+  --mark: var(--submit);
 }
 [data-kind="expect"] {
   --kind: var(--expect);
+  --mark: var(--accent);
 }
 
 * {
@@ -140,13 +110,13 @@ q {
 }
 .mask {
   color: var(--ink);
-  background: var(--masked-soft);
-  box-shadow: inset 3px 0 0 var(--masked);
+  background: var(--ok-soft);
+  box-shadow: inset 3px 0 0 var(--ok);
 }
 .linked {
   color: var(--ink);
-  background: var(--clear-soft);
-  box-shadow: inset 3px 0 0 var(--clear);
+  background: var(--warn-soft);
+  box-shadow: inset 3px 0 0 var(--warn);
 }
 /* One segment per step, in its kind's colour: the recording at a glance, each segment a way to its step. */
 .strip {
@@ -166,7 +136,7 @@ q {
   display: block;
   height: 100%;
   border-radius: 2px;
-  background: var(--kind);
+  background: var(--mark);
   opacity: 0.85;
 }
 .strip a:hover {
@@ -192,7 +162,7 @@ q {
   width: 0.75rem;
   height: 0.75rem;
   border-radius: 2px;
-  background: var(--kind);
+  background: var(--mark);
 }
 .count {
   color: var(--muted);
@@ -275,7 +245,7 @@ q {
   height: 12px;
   border: 2px solid var(--paper);
   border-radius: 50%;
-  background: var(--kind);
+  background: var(--mark);
   content: "";
 }
 .number {
@@ -323,15 +293,15 @@ q {
   padding: 0.75rem 1rem;
   border-radius: 6px;
   font-size: 1.0625rem;
-  background: color-mix(in srgb, var(--expect) 9%, var(--paper));
-  box-shadow: inset 3px 0 0 var(--expect);
+  background: var(--expect-fill);
+  box-shadow: inset 3px 0 0 var(--accent);
 }
 .expected p {
   margin: 0;
 }
 .expected-label {
   font-weight: 700;
-  color: var(--expect);
+  color: var(--accent-text);
 }
 .expected-label::after {
   content: " :";
@@ -495,10 +465,10 @@ q {
 }
 .xpaths .unique .matches {
   font-weight: 700;
-  color: var(--masked);
+  color: var(--ok);
 }
 .xpaths .several .matches {
-  color: var(--clear);
+  color: var(--warn);
 }
 .block {
   margin: 0;

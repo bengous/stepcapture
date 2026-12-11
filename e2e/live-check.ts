@@ -15,6 +15,7 @@ import {
   definedEnv,
   exportMismatch,
   launch,
+  POINTING_BORDER,
   popupDriver,
   readExport,
   startApp,
@@ -227,10 +228,12 @@ async function pressInPopup(id: string): Promise<void> {
 }
 
 const picking = () =>
-  page.evaluate(() =>
-    [...document.documentElement.children].some(
-      (node) => node instanceof HTMLDivElement && node.style.borderColor === "rgb(217, 72, 15)",
-    ),
+  page.evaluate(
+    (border) =>
+      [...document.documentElement.children].some(
+        (node) => node instanceof HTMLDivElement && node.style.borderColor === border,
+      ),
+    POINTING_BORDER,
   );
 
 async function exportedZip() {

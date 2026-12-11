@@ -44,8 +44,8 @@ h1 {
   content: "";
 }
 .pill.recording {
-  color: var(--accent);
-  background: var(--accent-soft);
+  color: var(--recording);
+  background: color-mix(in srgb, var(--recording) 12%, var(--surface));
 }
 .pill.unreadable {
   color: var(--bad);
@@ -89,7 +89,7 @@ label[for="name"] {
   width: 16px;
   height: 16px;
   margin: 0;
-  accent-color: var(--accent);
+  accent-color: var(--accent-text);
 }
 .actions {
   display: flex;
@@ -119,7 +119,7 @@ label[for="name"] {
 }
 #steps li {
   display: grid;
-  grid-template-columns: 20px 58px 1fr auto;
+  grid-template-columns: 20px 62px 1fr auto;
   gap: 6px;
   align-items: baseline;
   padding: 6px 0;
@@ -132,12 +132,32 @@ label[for="name"] {
   font-variant-numeric: tabular-nums;
   content: counter(step);
 }
+/* The verb of a step, in its kind's colour, as the report writes it. */
 .kind {
-  font: 12px var(--mono);
+  font-size: 12.5px;
+  font-weight: 600;
   color: var(--muted);
 }
-.kind.expect {
-  color: var(--accent);
+.kind[data-kind="navigate"] {
+  color: var(--navigate);
+}
+.kind[data-kind="click"] {
+  color: var(--click);
+}
+.kind[data-kind="fill"] {
+  color: var(--fill);
+}
+.kind[data-kind="select"] {
+  color: var(--select);
+}
+.kind[data-kind="check"] {
+  color: var(--check);
+}
+.kind[data-kind="submit"] {
+  color: var(--submit);
+}
+.kind[data-kind="expect"] {
+  color: var(--expect);
 }
 .what {
   min-width: 0;
