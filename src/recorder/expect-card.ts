@@ -284,13 +284,15 @@ function takeBack(): void {
   }
 }
 
-/** A key that reaches the page while the card is open is the card's: it stops, and the card takes the keyboard back. */
+/**
+ * A key that reaches the page while the card is open is the card's: the page does not hear it, and the card takes the
+ * keyboard back. Its character follows the focus into the field.
+ */
 function keyOutside(event: KeyboardEvent): void {
   if (answer === null || !event.isTrusted || event.composedPath().includes(host)) {
     return;
   }
   event.stopImmediatePropagation();
-  event.preventDefault();
   takeBack();
 }
 
