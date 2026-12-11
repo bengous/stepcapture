@@ -101,7 +101,12 @@ async function exportFromPopup(browser: Launched, popup: PopupDriver, app: Page)
   await popup.open();
   await popup.waitText("#summary", (text) => text.startsWith("Terminé ·"));
   await popup.click("#export");
-  return popup.waitText("#exported", (text) => text !== "" && !text.startsWith("Préparation"), 30);
+  // Its outcome: neither the preparation nor the download still under way (`Export en cours`, `src/pages/export-line.ts`).
+  return popup.waitText(
+    "#exported",
+    (text) => text !== "" && !text.startsWith("Préparation") && !text.includes("Export en cours"),
+    30,
+  );
 }
 
 const { server, origin } = startApp();
