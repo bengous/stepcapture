@@ -1,0 +1,590 @@
+/*
+ * The look of steps.html. The page carries this sheet inside it and loads nothing else: no font, no image, no script
+ * from anywhere. Each kind of step has its colour (`--kind`, set from `data-kind`), used by the strip at the top, the
+ * index, the step's number and its verb.
+ */
+:root {
+  --paper: #fff;
+  --ink: #18232d;
+  --muted: #5d6975;
+  --line: #d5dae0;
+  --soft: #eef0f3;
+  --mono: ui-monospace, "Cascadia Mono", Consolas, "SF Mono", Menlo, monospace;
+  --sans: system-ui, "Segoe UI Variable Text", "Segoe UI", "Helvetica Neue", sans-serif;
+  --navigate: #6b7785;
+  --click: #1f5fd1;
+  --fill: #0b7a75;
+  --select: #7046c7;
+  --check: #a8650a;
+  --submit: #18232d;
+  --expect: #c0265e;
+  --masked: #1f7a4d;
+  --masked-soft: #e3f3ea;
+  --clear: #9a5a00;
+  --clear-soft: #fdf1dc;
+  --kind: var(--ink);
+  color-scheme: light dark;
+}
+@media (prefers-color-scheme: dark) {
+  :root {
+    --paper: #161c22;
+    --ink: #e6eaee;
+    --muted: #9aa5b0;
+    --line: #313b45;
+    --soft: #212931;
+    --navigate: #95a1ad;
+    --click: #78a6ff;
+    --fill: #4cc7bf;
+    --select: #b49cff;
+    --check: #f0a94a;
+    --submit: #e6eaee;
+    --expect: #ff7aa8;
+    --masked: #5fc48f;
+    --masked-soft: #17302a;
+    --clear: #f0b357;
+    --clear-soft: #3a2c14;
+  }
+}
+[data-kind="navigate"] {
+  --kind: var(--navigate);
+}
+[data-kind="click"] {
+  --kind: var(--click);
+}
+[data-kind="fill"] {
+  --kind: var(--fill);
+}
+[data-kind="select"] {
+  --kind: var(--select);
+}
+[data-kind="check"] {
+  --kind: var(--check);
+}
+[data-kind="submit"] {
+  --kind: var(--submit);
+}
+[data-kind="expect"] {
+  --kind: var(--expect);
+}
+
+* {
+  box-sizing: border-box;
+}
+html {
+  scroll-behavior: smooth;
+  scroll-padding-top: 1rem;
+}
+@media (prefers-reduced-motion: reduce) {
+  html {
+    scroll-behavior: auto;
+  }
+}
+body {
+  margin: 0;
+  font: 16px/1.5 var(--sans);
+  color: var(--ink);
+  background: var(--paper);
+  font-variant-numeric: tabular-nums;
+}
+a {
+  color: inherit;
+}
+a:focus-visible,
+summary:focus-visible {
+  outline: 2px solid var(--kind);
+  outline-offset: 2px;
+  border-radius: 3px;
+}
+code,
+pre {
+  font-family: var(--mono);
+  font-size: 0.8125rem;
+}
+q {
+  quotes: "« " " »";
+}
+
+/* The header: the scenario's name, when it was recorded, what was masked, and the strip of its steps. */
+.cover {
+  max-width: 80rem;
+  margin: 0 auto;
+  padding: 3rem 2rem 2rem;
+}
+.cover h1 {
+  max-width: 24ch;
+  margin: 0 0 0.75rem;
+  font-size: clamp(2rem, 4.5vw, 3.25rem);
+  font-weight: 700;
+  line-height: 1.08;
+  letter-spacing: -0.025em;
+  overflow-wrap: anywhere;
+}
+/* A recording not masked is the everyday case: one quiet line, no banner. */
+.clear {
+  margin: -0.75rem 0 1rem;
+  font-size: 0.9375rem;
+  color: var(--muted);
+}
+.when {
+  margin: 0 0 1rem;
+  font-size: 1.125rem;
+  color: var(--muted);
+}
+.mask,
+.linked {
+  max-width: 46rem;
+  margin: 0 0 0.75rem;
+  padding: 0.625rem 0.875rem;
+  border-radius: 6px;
+  font-size: 0.9375rem;
+}
+.mask {
+  color: var(--ink);
+  background: var(--masked-soft);
+  box-shadow: inset 3px 0 0 var(--masked);
+}
+.linked {
+  color: var(--ink);
+  background: var(--clear-soft);
+  box-shadow: inset 3px 0 0 var(--clear);
+}
+/* One segment per step, in its kind's colour: the recording at a glance, each segment a way to its step. */
+.strip {
+  display: flex;
+  gap: 3px;
+  height: 2.25rem;
+  margin: 2rem 0 0;
+  padding: 0;
+  list-style: none;
+}
+.strip li {
+  flex: 1 1 0;
+  min-width: 2px;
+  max-width: 3.5rem;
+}
+.strip a {
+  display: block;
+  height: 100%;
+  border-radius: 2px;
+  background: var(--kind);
+  opacity: 0.85;
+}
+.strip a:hover {
+  opacity: 1;
+  transform: scaleY(1.15);
+}
+/* The key to the strip's colours: each kind of step the recording holds, and how many. */
+.key {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.375rem 1.25rem;
+  margin: 0.875rem 0 0;
+  padding: 0;
+  font-size: 0.875rem;
+  list-style: none;
+}
+.key li {
+  display: flex;
+  align-items: center;
+  gap: 0.4rem;
+}
+.swatch {
+  width: 0.75rem;
+  height: 0.75rem;
+  border-radius: 2px;
+  background: var(--kind);
+}
+.count {
+  color: var(--muted);
+}
+
+.layout {
+  display: grid;
+  grid-template-columns: 16rem minmax(0, 1fr);
+  gap: 3rem;
+  max-width: 80rem;
+  margin: 0 auto;
+  padding: 0 2rem 4rem;
+}
+
+/* The index: every step on one line, kept in view while the steps scroll. */
+.index {
+  position: sticky;
+  top: 0;
+  align-self: start;
+  max-height: 100vh;
+  padding: 1.5rem 0;
+  overflow-y: auto;
+}
+.index h2 {
+  margin: 0 0 0.75rem;
+  font-size: 0.875rem;
+  font-weight: 600;
+  color: var(--muted);
+}
+.index ol {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.index a {
+  display: grid;
+  grid-template-columns: 2rem auto minmax(0, 1fr);
+  gap: 0.5rem;
+  padding: 0.25rem 0.375rem;
+  border-radius: 4px;
+  font-size: 0.875rem;
+  text-decoration: none;
+}
+.index a:hover {
+  background: var(--soft);
+}
+.index-number {
+  text-align: right;
+  color: var(--muted);
+}
+.index-action {
+  font-weight: 600;
+  color: var(--kind);
+}
+.index-what {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* A step: its number on the line that runs down the recording, then what was done and the screenshot. */
+.step {
+  display: grid;
+  grid-template-columns: 4.5rem minmax(0, 1fr);
+  gap: 1.25rem;
+}
+.mark {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  padding: 1.5rem 1rem 2.5rem 0;
+  border-right: 2px solid var(--line);
+}
+.mark::after {
+  position: absolute;
+  top: 2.45rem;
+  right: -7px;
+  width: 12px;
+  height: 12px;
+  border: 2px solid var(--paper);
+  border-radius: 50%;
+  background: var(--kind);
+  content: "";
+}
+.number {
+  font-size: 2rem;
+  font-weight: 700;
+  line-height: 1;
+  letter-spacing: -0.03em;
+  color: var(--kind);
+  text-decoration: none;
+}
+.elapsed {
+  margin-top: 0.375rem;
+  font-size: 0.8125rem;
+  color: var(--muted);
+}
+.content {
+  min-width: 0;
+  padding: 1.5rem 0 2.5rem;
+}
+.headline {
+  margin: 0 0 0.5rem;
+  font-size: 1.375rem;
+  font-weight: 600;
+  line-height: 1.3;
+  overflow-wrap: anywhere;
+}
+.action {
+  color: var(--kind);
+}
+.role {
+  font-size: 0.9375rem;
+  font-weight: 400;
+  color: var(--muted);
+}
+.where {
+  margin: 0 0 0.75rem;
+  color: var(--muted);
+}
+.sep {
+  color: var(--line);
+}
+.expected {
+  max-width: 46rem;
+  margin: 0 0 1rem;
+  padding: 0.75rem 1rem;
+  border-radius: 6px;
+  font-size: 1.0625rem;
+  background: color-mix(in srgb, var(--expect) 9%, var(--paper));
+  box-shadow: inset 3px 0 0 var(--expect);
+}
+.expected p {
+  margin: 0;
+}
+.expected-label {
+  font-weight: 700;
+  color: var(--expect);
+}
+.expected-label::after {
+  content: " :";
+}
+.lines {
+  display: grid;
+  grid-template-columns: max-content minmax(0, 1fr);
+  gap: 0.25rem 1rem;
+  max-width: 46rem;
+  margin: 0 0 1rem;
+}
+.lines div,
+.facts div {
+  display: contents;
+}
+.lines dt,
+.facts dt {
+  color: var(--muted);
+}
+.lines dd,
+.facts dd {
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+.value dd {
+  font-weight: 600;
+}
+.page-title {
+  color: var(--muted);
+}
+
+/* The screenshot: as wide as the column; a click shows it whole over the page, another click closes it. */
+.shot {
+  position: relative;
+  margin: 0 0 1rem;
+}
+.shot img {
+  display: block;
+  max-width: 100%;
+  height: auto;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  cursor: zoom-in;
+}
+.shot figcaption {
+  margin-top: 0.375rem;
+  font-size: 0.8125rem;
+  color: var(--muted);
+}
+.unzoom {
+  display: none;
+}
+.shot:target {
+  position: fixed;
+  inset: 0;
+  z-index: 10;
+  display: grid;
+  place-items: center;
+  margin: 0;
+  padding: 2vh 2vw;
+  background: rgb(8 12 16 / 0.9);
+}
+.shot:target img {
+  max-height: 96vh;
+  border: 0;
+  border-radius: 0;
+}
+.shot:target .unzoom {
+  position: absolute;
+  inset: 0;
+  display: block;
+  cursor: zoom-out;
+}
+.shot:target figcaption {
+  display: none;
+}
+.no-shot {
+  max-width: 46rem;
+  margin: 0 0 1rem;
+  padding: 0.75rem 1rem;
+  border: 1px dashed var(--line);
+  border-radius: 6px;
+  color: var(--muted);
+}
+
+/* What automating the step needs, folded. */
+.automation {
+  max-width: 60rem;
+}
+.automation summary {
+  display: inline-block;
+  padding: 0.25rem 0.75rem;
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  font-size: 0.875rem;
+  color: var(--muted);
+  cursor: pointer;
+}
+.automation summary:hover {
+  border-color: var(--muted);
+  color: var(--ink);
+}
+.automation[open] summary {
+  margin-bottom: 1rem;
+}
+.automation h3 {
+  margin: 0 0 0.5rem;
+  font-size: 1rem;
+}
+.facts {
+  display: grid;
+  grid-template-columns: max-content minmax(0, 1fr);
+  gap: 0.25rem 1rem;
+  margin: 0 0 1rem;
+  font-size: 0.9375rem;
+}
+.contexts {
+  margin: 0 0 1rem;
+  padding-left: 1.25rem;
+  font-size: 0.9375rem;
+}
+.cells {
+  margin: 0.25rem 0 0;
+  padding-left: 1rem;
+  color: var(--muted);
+}
+.cell-header {
+  font-weight: 600;
+}
+.item-text {
+  margin: 0.25rem 0 0;
+  color: var(--muted);
+}
+.xpaths {
+  width: 100%;
+  margin: 0 0 1rem;
+  border-collapse: collapse;
+  font-size: 0.875rem;
+}
+.xpaths caption {
+  margin-bottom: 0.375rem;
+  font-weight: 600;
+  text-align: left;
+}
+.xpaths th,
+.xpaths td {
+  padding: 0.375rem 0.5rem;
+  border-bottom: 1px solid var(--line);
+  text-align: left;
+  vertical-align: top;
+}
+.xpaths th {
+  font-weight: 600;
+  color: var(--muted);
+}
+.xpaths td:first-child {
+  overflow-wrap: anywhere;
+}
+.xpaths .matches {
+  text-align: right;
+}
+.xpaths .unique .matches {
+  font-weight: 700;
+  color: var(--masked);
+}
+.xpaths .several .matches {
+  color: var(--clear);
+}
+.block {
+  margin: 0;
+}
+.block figcaption {
+  margin-bottom: 0.375rem;
+  font-size: 0.875rem;
+  color: var(--muted);
+}
+.block pre {
+  max-height: 24rem;
+  margin: 0;
+  padding: 0.75rem 1rem;
+  overflow: auto;
+  border-radius: 6px;
+  background: var(--soft);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.colophon {
+  max-width: 80rem;
+  margin: 0 auto;
+  padding: 1.5rem 2rem 3rem;
+  border-top: 1px solid var(--line);
+  font-size: 0.8125rem;
+  color: var(--muted);
+}
+
+@media (max-width: 56rem) {
+  .cover {
+    padding: 2rem 1rem 1.5rem;
+  }
+  .layout {
+    display: block;
+    padding: 0 1rem 3rem;
+  }
+  .index {
+    display: none;
+  }
+  .step {
+    grid-template-columns: 3rem minmax(0, 1fr);
+    gap: 0.875rem;
+  }
+  .number {
+    font-size: 1.5rem;
+  }
+}
+
+/* On paper: the steps alone, one column, a screenshot never cut across two pages. */
+@page {
+  margin: 1.5cm;
+}
+@media print {
+  :root {
+    color-scheme: light;
+  }
+  body {
+    font-size: 11pt;
+  }
+  .strip,
+  .key,
+  .index,
+  .automation {
+    display: none;
+  }
+  .layout {
+    display: block;
+    padding: 0;
+  }
+  .cover {
+    padding: 0 0 1rem;
+  }
+  .step {
+    break-inside: avoid;
+  }
+  .mark,
+  .content {
+    padding-top: 1rem;
+    padding-bottom: 1rem;
+  }
+  .mark::after {
+    top: 1.95rem;
+  }
+  .shot img {
+    max-height: 60vh;
+    cursor: auto;
+  }
+}

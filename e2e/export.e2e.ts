@@ -13,10 +13,20 @@ import { join } from "node:path";
 import type { Page } from "playwright";
 
 import { SessionSchema } from "../src/export/session.ts";
-import { exportMismatch, launch, popupDriver, readExport, startApp, unzipProblem } from "./kit.ts";
+import { EMBEDDED_SHOTS_MAX } from "../src/html-report/render.ts";
+import {
+  exportMismatch,
+  launch,
+  openReport,
+  popupDriver,
+  readExport,
+  startApp,
+  unzipProblem,
+} from "./kit.ts";
 import type { Launched, PopupDriver } from "./kit.ts";
 
 const LARGE_STEPS = 100;
+const MEBIBYTE = 1024 * 1024;
 /** How long the popup may say the export of those steps is being prepared: 26 s were measured alone (issue #53). */
 const BUILD_SECONDS = 120;
 const NOISE = { width: 640, height: 360 };
@@ -264,10 +274,23 @@ try {
   );
   check(
     "that zip holds every image steps.md cites, and passes unzip's integrity test",
-    zip.entries.size === LARGE_STEPS + 2 &&
+    zip.entries.size === LARGE_STEPS + 3 &&
       exportMismatch(zip) === "" &&
       unzipProblem(zip.path) === "",
     `${exportMismatch(zip)} ${unzipProblem(zip.path)}`,
+  );
+  const htmlBytes = zip.entries.get("steps.html")?.length ?? 0;
+  const linked = await openReport(large.context, zip, true);
+  check(
+    `screenshots past ${String(EMBEDDED_SHOTS_MAX / 1024 / 1024)} MiB stay out of steps.html, which shows the files beside it and says so`,
+    LARGE_STEPS * shotBytes > EMBEDDED_SHOTS_MAX &&
+      htmlBytes < MEBIBYTE &&
+      linked.images === LARGE_STEPS &&
+      linked.loaded === LARGE_STEPS &&
+      linked.elsewhere.length === 0 &&
+      linked.console.length === 0 &&
+      linked.text.includes("Les captures ne sont pas incluses dans ce fichier"),
+    `steps.html ${String(htmlBytes)} bytes, ${JSON.stringify({ ...linked, text: "" })}`,
   );
 } finally {
   await large.context.close();

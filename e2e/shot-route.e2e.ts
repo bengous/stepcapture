@@ -288,8 +288,8 @@ async function record(ways: readonly Way[]): Promise<void> {
     }
   }
   check(
-    "steps.md and steps.json hold no value typed",
-    !zip.markdown.includes(NAME) && !zip.json.includes(NAME),
+    "steps.md, steps.json and steps.html hold no value typed",
+    !zip.markdown.includes(NAME) && !zip.json.includes(NAME) && !zip.html.includes(NAME),
   );
   await popup.click("#clear");
   await popup.waitText("#summary", () => true);

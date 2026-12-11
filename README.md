@@ -10,7 +10,7 @@ The demo runs on the repository's demo application, with native keys and pointer
 
 **Nothing is sent over the network.** The extension makes no request and loads nothing: its pages and service worker run under a policy the browser enforces that forbids any request, the script it puts in pages makes none, and the build refuses an output that holds a network call. The export is a file the tester hands over. See [Network](#network).
 
-**What the tester asks to mask does not come out.** Masking is an option, off unless the tester turns it on: with **Masquer toutes les valeurs saisies** ticked in the popup when the recording starts (or ticked in advance by the settings), every value typed or chosen becomes `••••` in `steps.md`, `steps.json`, the popup and an element card, and a grey box marked `••••` in the screenshots. Passwords are masked whether the box is ticked or not. The mask hides what the tester types and chooses, not the page: what stays visible is listed under [What stays visible](#what-stays-visible).
+**What the tester asks to mask does not come out.** Masking is an option, off unless the tester turns it on: with **Masquer toutes les valeurs saisies** ticked in the popup when the recording starts (or ticked in advance by the settings), every value typed or chosen becomes `••••` in `steps.html`, `steps.md`, `steps.json`, the popup and an element card, and a grey box marked `••••` in the screenshots. Passwords are masked whether the box is ticked or not. The mask hides what the tester types and chooses, not the page: what stays visible is listed under [What stays visible](#what-stays-visible).
 
 ## Install
 
@@ -34,6 +34,7 @@ The extension needs Chrome or Edge 126 or later. It is checked in Chromium, on t
 
 The export is one file, `Downloads/stepcapture/<date>_<scenario>.zip`, or `<date>_<scenario>.zip` in a folder chosen anywhere on disk (both are settings). Windows' **Extract All** gives one folder holding:
 
+- `steps.html`: the scenario for a person, to open with a double click in any browser: each step with what was done, on what, the expected result, its screenshot, and, folded, what automating it needs ([The report](docs/report.md));
 - `steps.md`: the scenario for an agent, one section per step;
 - `steps.json`: the same data, structured ([What a step holds](docs/steps-format.md));
 - `step-NN.png` or `step-NN.jpg`: the screenshot after step NN.
@@ -85,7 +86,7 @@ The service worker bundles one library, zod, to check every message a page sends
 
 The browser's local storage (`chrome.storage.local`) holds the recording, its screenshots and the settings, never its synced storage, which would send them to the browser vendor's servers. The folder chosen on disk is kept in the extension's IndexedDB, in the same profile, as the browser's handle on it; its name appears on the settings page and in the popup's line on the last export, never in the export.
 
-The screenshots and DOM blocks hold what the page shows. Record on a test environment with test data, and send the export only to a model that may see that data. Passwords are always masked; the mask option masks every typed and selected value in `steps.md`, `steps.json`, the popup, an element card and the screenshots ([masking](docs/masking.md)). URLs are kept with their query string, a typed value the application puts there included.
+The screenshots and DOM blocks hold what the page shows. Record on a test environment with test data, and send the export only to a model that may see that data. Passwords are always masked; the mask option masks every typed and selected value in `steps.html`, `steps.md`, `steps.json`, the popup, an element card and the screenshots ([masking](docs/masking.md)). URLs are kept with their query string, a typed value the application puts there included.
 
 ### What stays visible
 
@@ -138,5 +139,6 @@ What else the mask is measured to leave:
 - [What a step holds](docs/steps-format.md): every field of `steps.json`, the XPath kinds, the context of a step.
 - [Masking](docs/masking.md): what the mask covers, in the text and in the screenshots, field by field.
 - [Recording, the export and the element card in detail](docs/recording.md).
+- [The report](docs/report.md): `steps.html`, what it shows, what it loads, and how to change it.
 - [Replay an export](docs/replay.md), a developer's check that an export finds its elements again.
 - Developing: `AGENTS.md` gives the layout, the commands and the checks. `bun run check` runs the typecheck, the lint, the format check, the unit tests and the headless end-to-end flow, which the CI also runs on every pull request (`.github/workflows/`); `bun run verify:live` presses the shortcuts with native keys in a shown Chromium; `bun run verify:site` records on two third-party pages, needs the network and stays outside `bun run check`; it does not read the screenshots, which are read by eye on a recording of one's own. `bun run bench` (`bench/`) records trap pages and third-party pages with main's build and a change's and reports what differs, before the change is merged; none of it reaches `dist/`. `bun run install:brave` builds `origin/main` into `~/.local/share/stepcapture`, which the maintainer's Brave loads at launch (`--load-extension`).

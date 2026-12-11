@@ -314,10 +314,11 @@ async function record(maskValues: boolean): Promise<void> {
     const written = [...SECRETS, TITRE_NFD, TITRE_CAPS].filter(
       (value) =>
         zip.markdown.toLowerCase().includes(value.toLowerCase()) ||
-        zip.json.toLowerCase().includes(value.toLowerCase()),
+        zip.json.toLowerCase().includes(value.toLowerCase()) ||
+        zip.html.toLowerCase().includes(value.toLowerCase()),
     );
     check(
-      `${how}: steps.md and steps.json hold nothing typed in an editor or chosen with the keyboard`,
+      `${how}: steps.md, steps.json and steps.html hold nothing typed in an editor or chosen with the keyboard`,
       written.length === 0,
       written.join(", "),
     );
