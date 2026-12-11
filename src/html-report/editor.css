@@ -588,7 +588,10 @@ body.editing .picture:not(.drawing) .marks .mark-shape {
   .notice {
     display: none !important;
   }
+  /* A part's title and a phase's band print on the page of the step they open. */
+  .section,
   .phase-band {
+    break-inside: avoid;
     break-after: avoid;
   }
 }
