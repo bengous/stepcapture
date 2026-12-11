@@ -197,8 +197,8 @@ function screenshotLine(step: Step, files: StepFiles | null, number: string): st
     : `- screenshot, the element framed: ![step ${number}](${framed}) (as taken: ${shot})`;
 }
 
-function stepMarkdown(step: Step, index: number, files: StepFiles | null): string {
-  const number = String(index + 1);
+/** One step's section; `number` is its place in the scenario, from 1. */
+export function stepMarkdown(step: Step, number: string, files: StepFiles | null): string {
   const noteLabel = step.kind === "expect" ? "expected" : "note";
   return [
     `## Step ${number}: ${headline(step)}`,
@@ -269,5 +269,5 @@ export function sessionMarkdown(session: Session, files: readonly (StepFiles | n
       ? "Typed values were masked at capture."
       : "Passwords were masked at capture; other values are as typed.",
   ];
-  return `${[header.join("\n"), ...session.steps.map((step, index) => stepMarkdown(step, index, files[index] ?? null))].join("\n\n")}\n`;
+  return `${[header.join("\n"), ...session.steps.map((step, index) => stepMarkdown(step, String(index + 1), files[index] ?? null))].join("\n\n")}\n`;
 }

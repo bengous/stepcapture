@@ -1,6 +1,7 @@
 // The words of the report, in the popup's language, in one place: a new kind of step or of context fails to compile
 // until it has its words here.
 import type { ElementStepKind, Step } from "../export/session.ts";
+import type { Phase } from "./story.ts";
 
 type Context = Extract<Step, { readonly target: object }>["target"]["context"][number];
 type Basis = Extract<Step, { readonly target: object }>["target"]["xpaths"][number]["basis"];
@@ -116,4 +117,96 @@ export const WORDS = {
   openedFrom: "ouverte depuis",
   footer: (version: string): string => `Rapport exporté par Stepcapture ${version}.`,
   data: "Les données de ce rapport sont celles de steps.json, incluses dans la page.",
+} as const;
+
+/** Each phase as the report writes it, and what it holds. */
+export function phaseWords(phase: Phase): { readonly word: string; readonly hint: string } {
+  switch (phase) {
+    case "given":
+      return {
+        word: "Étant donné",
+        hint: "le point de départ : la page ouverte, la connexion, les données prêtes",
+      };
+    case "when":
+      return { word: "Quand", hint: "ce que fait le testeur" };
+    default:
+      return { word: "Alors", hint: "ce qu'on doit constater" };
+  }
+}
+
+/** The words of the editing: the toolbar, the controls of a step and of a part, what the page says it did. */
+export const EDIT = {
+  toolbar: "Rapport",
+  mode: "Mode",
+  read: "Lire",
+  edit: "Modifier",
+  undo: "Annuler",
+  redo: "Rétablir",
+  splitByPage: "Découper par page",
+  export: "Exporter",
+  exportMarkdown: "Markdown",
+  exportMarkdownHint: "steps.md dans l'ordre et avec les titres de ce rapport",
+  exportJson: "JSON",
+  exportJsonHint: "steps.json avec les phases, les titres et les commentaires",
+  exportPdf: "PDF",
+  exportPdfHint: "la page telle qu'on la lit, par l'impression du navigateur",
+  save: "Enregistrer",
+  saveAs: "Enregistrer sous…",
+  unsaved: "Modifications non enregistrées",
+  savedAt: (when: string): string => `Enregistré ${when}`,
+  saved: (name: string): string =>
+    `Enregistré dans ${name}. Les prochains « Enregistrer » écrivent ce même fichier.`,
+  downloaded: (name: string): string =>
+    `${name} est dans les téléchargements. Ouvrez-le pour continuer à le modifier.`,
+  linkedSave:
+    "Les captures ne sont pas dans ce fichier : gardez le fichier enregistré dans le dossier des fichiers step-NN.",
+  notSaved: (why: string): string => `Pas enregistré : ${why}`,
+  exported: (name: string): string => `${name} est dans les téléchargements.`,
+  scenarioName: "Nom du scénario",
+  summary: "Ce que ce scénario vérifie, en une ou deux phrases…",
+  phase: "Phase",
+  guessed: "devinée",
+  guessedHint: "deviné, à corriger si besoin",
+  handle: "Glisser dans la liste des étapes, ou Alt+↑ et Alt+↓",
+  up: "Monter",
+  down: "Descendre",
+  remove: "Retirer",
+  removeStep: "Retirer l'étape",
+  removeSection: "Retirer ce titre",
+  rename: (original: string): string => `${original} (titre d'origine : écrivez pour renommer)`,
+  stepTitle: "Titre de l'étape",
+  wasTitle: (original: string): string => `à l'origine : ${original}`,
+  comment: "Commentaire",
+  commentHint: "Un commentaire sur cette étape : ce qu'on cherche, un doute, un ticket…",
+  addSection: "＋ titre ici",
+  newSection: "Nouvelle partie",
+  sectionTitle: "Titre de la partie",
+  removed: (count: number): string => `Retirées (${String(count)})`,
+  arrivedAt: "arrive sur",
+  showShot: "voir la capture",
+  stepRemoved: "Étape retirée : elle reste dans la liste des étapes, sous « Retirées ».",
+  sectionRemoved: "Titre retiré.",
+  splitDone: "Un titre par page visitée : renommez-les, ou retirez-en.",
+  undone: (what: string): string => `Annulé : ${what}`,
+  redone: (what: string): string => `Rétabli : ${what}`,
+  page: (path: string): string => `Page ${path}`,
+  stepsKept: (shown: number, removed: number): string =>
+    removed === 0
+      ? ""
+      : ` ${String(shown)} montrées, ${String(removed)} retirée${removed > 1 ? "s" : ""}.`,
+} as const;
+
+/** What each change is called in "Annuler" and "Rétablir". */
+export const CHANGES = {
+  title: "renommer le scénario",
+  summary: "le résumé",
+  stepTitle: "renommer une étape",
+  comment: "un commentaire",
+  phase: "une phase",
+  move: "déplacer",
+  remove: "retirer",
+  restore: "remettre une étape",
+  section: "ajouter un titre",
+  sectionTitle: "renommer un titre",
+  split: "découper par page",
 } as const;
