@@ -5,6 +5,7 @@
     "src/recorder/content.ts",
     "src/pages/popup.ts",
     "src/pages/options.ts",
+    "src/html-report/editor/main.ts",
     "scripts/*.ts",
     "e2e/*.ts",
     "bench/record.ts",

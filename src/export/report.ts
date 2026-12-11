@@ -197,12 +197,23 @@ function screenshotLine(step: Step, files: StepFiles | null, number: string): st
     : `- screenshot, the element framed: ![step ${number}](${framed}) (as taken: ${shot})`;
 }
 
-function stepMarkdown(step: Step, index: number, files: StepFiles | null): string {
-  const number = String(index + 1);
+/**
+ * One step's section; `number` is its place in the scenario, from 1. What the report's export adds of the person's:
+ * `title`, which heads it in place of what was recorded, and `added`, lines put first under its heading.
+ */
+export function stepMarkdown(
+  step: Step,
+  number: string,
+  files: StepFiles | null,
+  shaped: { readonly title?: string; readonly added?: readonly string[] } = {},
+): string {
   const noteLabel = step.kind === "expect" ? "expected" : "note";
+  const { title, added = [] } = shaped;
   return [
-    `## Step ${number}: ${headline(step)}`,
+    `## Step ${number}: ${title ?? headline(step)}`,
     "",
+    ...(title === undefined ? [] : [`- recorded as: ${headline(step)}`]),
+    ...added,
     `- page: ${pathOf(step.url)}${step.title === "" ? "" : ` · "${step.title}"`}`,
     ...(step.frameUrl === null ? [] : [`- frame: ${step.frameUrl}`]),
     ...(step.note === "" ? [] : [`- ${noteLabel} (tester): ${step.note}`]),
@@ -255,6 +266,22 @@ export function cardMarkdown(card: Card, shot: CardShot): string {
   ].join("\n")}\n`;
 }
 
+/** When the scenario was recorded, as the header of `steps.md` opens. */
+export function recordedLine({ startedAt, endedAt }: Session): string {
+  return `Recorded by a tester in the browser, ${startedAt} to ${endedAt ?? "still recording"}`;
+}
+
+/** What a step's section holds, for an agent reading `steps.md`. */
+export const STEP_GUIDE =
+  "Each step is what the tester did, the element it targeted, XPath candidates counted against the live page, the DOM around the element, and a screenshot taken after the step, the element framed in yellow on it where it still shows. `expect` steps are checks the tester pointed at, with the expected result in their words.";
+
+/** What the mask hid, as the header of `steps.md` says it. */
+export function maskLine({ maskValues }: Session): string {
+  return maskValues
+    ? "Typed values were masked at capture."
+    : "Passwords were masked at capture; other values are as typed.";
+}
+
 /**
  * The scenario as an agent reads it: one section per step, in the order the tester acted. `files` names each step's
  * image as the export writes it, `null` for a step without one.
@@ -263,11 +290,9 @@ export function sessionMarkdown(session: Session, files: readonly (StepFiles | n
   const header = [
     `# Scenario: ${session.name === "" ? "(unnamed)" : session.name}`,
     "",
-    `Recorded by a tester in the browser, ${session.startedAt} to ${session.endedAt ?? "still recording"}, ${String(session.steps.length)} steps.`,
-    "Each step is what the tester did, the element it targeted, XPath candidates counted against the live page, the DOM around the element, and a screenshot taken after the step, the element framed in yellow on it where it still shows. `expect` steps are checks the tester pointed at, with the expected result in their words.",
-    session.maskValues
-      ? "Typed values were masked at capture."
-      : "Passwords were masked at capture; other values are as typed.",
+    `${recordedLine(session)}, ${String(session.steps.length)} steps.`,
+    STEP_GUIDE,
+    maskLine(session),
   ];
-  return `${[header.join("\n"), ...session.steps.map((step, index) => stepMarkdown(step, index, files[index] ?? null))].join("\n\n")}\n`;
+  return `${[header.join("\n"), ...session.steps.map((step, index) => stepMarkdown(step, String(index + 1), files[index] ?? null))].join("\n\n")}\n`;
 }

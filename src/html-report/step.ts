@@ -1,22 +1,30 @@
 // One step of the report: what the tester did and on what, where, the value or the expected result, the screenshot,
 // and, folded, what automating it needs.
 import { pathOf } from "../export/report.ts";
-import type { Highlight, Step } from "../export/session.ts";
-import { frameBox, isFramed, showsRing } from "../screenshots/highlight.ts";
+import type { Step } from "../export/session.ts";
 import { automation } from "./automation.ts";
 import { contextText } from "./context.ts";
 import { html } from "./html.ts";
 import type { Content, Html } from "./html.ts";
-import { ACTIONS, WORDS } from "./labels.ts";
+import { ACTIONS, EDIT, phaseWords, WORDS } from "./labels.ts";
+import { screenshot } from "./shot.ts";
+import type { ReportShot } from "./shot.ts";
+import { COMMENT_LIMIT, PHASES, TITLE_LIMIT } from "./story.ts";
+import type { Phase } from "./story.ts";
 
-/** A step's screenshot as the report shows it: its file in the export, and the `src` the page loads it from. */
-export interface ReportShot {
-  readonly file: string;
-  readonly src: Html;
-  /** Whether `src` is the image itself, or its file beside the page. */
-  readonly embedded: boolean;
-  /** The frame the page draws over the image, which is the screenshot as taken; `null` for none. */
-  readonly overlay: Highlight | null;
+/** How the report shows one step of its story. */
+export interface StepView {
+  /** The step's index in `steps.json`: its anchors (`#step-N`, N from 1) follow it wherever it is moved. */
+  readonly ref: number;
+  /** Its place among the steps shown, from 1. */
+  readonly number: number;
+  readonly title: string | undefined;
+  readonly comment: string | undefined;
+  readonly phase: Phase;
+  /** Whether the person chose the phase, rather than the report guessing it. */
+  readonly chosen: boolean;
+  /** A page opened by the click before it, shown as one line while reading. */
+  readonly arrival: boolean;
 }
 
 type ElementStep = Extract<Step, { readonly target: object }>;
@@ -27,13 +35,23 @@ export function actionOf(step: Step): string {
     : ACTIONS[step.kind];
 }
 
-/** What a step acted on, as a tester names it: its name, else its label, else its text, else its role or tag. */
+/** The result the tester expected, in their words, which titles an `expect` step; `""` for none. */
+export function expectedOf(step: Step): string {
+  return step.kind === "expect" ? step.note.trim() : "";
+}
+
+/** The element a step acted on, as a tester names it: its name, else its label, else its text, else its role or tag. */
+function elementName({ description }: ElementStep["target"]): string {
+  const { name, label, text, role, tag } = description;
+  return [name, label, text].find((part) => part.trim() !== "") ?? (role || tag);
+}
+
+/** What a step is about, in a few words: the page opened, the result expected, or the element acted on. */
 export function whatOf(step: Step): string {
   if (step.kind === "navigate") {
     return pathOf(step.url);
   }
-  const { name, label, text, role, tag } = step.target.description;
-  return [name, label, text].find((part) => part.trim() !== "") ?? (role || tag);
+  return expectedOf(step) || elementName(step.target);
 }
 
 const two = (value: number): string => String(value).padStart(2, "0");
@@ -62,16 +80,32 @@ export function elapsed(startedAt: string, at: string): string | null {
     : `+${String(minutes)}:${two(seconds % 60)}`;
 }
 
+/** The value a step typed or chose, as the recording holds it (masked when the mask hid it); `""` for none. */
+export function typedOf(step: Step): string {
+  return step.kind === "fill" || step.kind === "select" ? (step.target.state.value ?? "") : "";
+}
+
+/** What the tester did on which element, and the value typed: `Saisir « Username » textbox → standard_user`. */
+function acted(step: ElementStep): Html {
+  const { role, tag, name, label, text } = step.target.description;
+  const named = [name, label, text].some((part) => part.trim() !== "");
+  const typed = typedOf(step);
+  return html`<span class="action">${actionOf(step)}</span> ${
+      named ? html`<span class="what">« ${elementName(step.target)} »</span> ` : null
+    }<span class="role">${role || tag}</span>${
+      typed === "" ? null : html` <span class="typed">→ ${typed}</span>`
+    }`;
+}
+
 function headline(step: Step): Html {
   if (step.kind === "navigate") {
     return html`<span class="action">${actionOf(step)}</span>
       <span class="what">${pathOf(step.url)}</span>`;
   }
-  const { role, tag, name, label, text } = step.target.description;
-  const named = [name, label, text].some((part) => part.trim() !== "");
-  return html`<span class="action">${actionOf(step)}</span> ${
-      named ? html`<span class="what">« ${whatOf(step)} »</span> ` : null
-    }<span class="role">${role || tag}</span>`;
+  const expected = expectedOf(step);
+  return expected === ""
+    ? acted(step)
+    : html`<span class="expected-label">${WORDS.expected}</span> ${expected}`;
 }
 
 /** A labelled line; left out when its value is empty. */
@@ -123,95 +157,140 @@ function facts(step: Step): Html {
   </dl>`;
 }
 
-/** A length in percent of `whole`, for a style the image's size scales. */
-const percent = (part: number, whole: number): string =>
-  `${String(Math.round((part / whole) * 100_000) / 1000)}%`;
-
-/** The frame, and the ring where the click landed, drawn over the screenshot as taken, as the framed image has them. */
-function overlay(highlight: Highlight | null): Html | null {
-  if (!isFramed(highlight)) {
-    return null;
+/** The original title of a step: what the tester did and on what. */
+export function recordedTitle(step: Step): string {
+  if (step.kind === "navigate") {
+    return `${actionOf(step)} ${whatOf(step)}`;
   }
-  const { width, height } = highlight.viewport;
-  const box = frameBox(highlight.box);
-  const ring =
-    showsRing(highlight) && highlight.point !== null
-      ? html`<span
-          class="ring"
-          style="left: ${percent(highlight.point.x, width)}; top: ${percent(highlight.point.y, height)}"
-        ></span>`
-      : null;
-  return html`<span
-      class="frame${highlight.seen === "covered" ? " covered" : ""}"
-      style="left: ${percent(box.left, width)}; top: ${percent(box.top, height)}; width: ${percent(box.width, width)}; height: ${percent(box.height, height)}"
-    ></span
-    >${ring}`;
+  return expectedOf(step) || `${actionOf(step)} « ${elementName(step.target)} »`;
 }
 
-/** The line under a screenshot whose element is not framed on it, or framed though another element covers it. */
-function frameNote(highlight: Highlight | null): Html | null {
-  switch (highlight?.seen) {
-    case "gone":
-      return html`<p class="frame-note">${WORDS.frameGone}</p>`;
-    case "unplaced":
-      return html`<p class="frame-note">${WORDS.frameUnplaced}</p>`;
-    case "covered":
-      return html`<p class="frame-note">${WORDS.frameCovered}</p>`;
-    default:
-      return null;
-  }
-}
-
-function screenshot(step: Step, number: string, shot: ReportShot | null): Html {
-  if (step.shot === null || shot === null) {
-    return html`<p class="no-shot">
-      ${WORDS.noShot}${step.shotError === null ? null : html` : ${step.shotError}`}
-    </p>`;
-  }
-  const drawn = overlay(shot.overlay);
-  const image = html`<img
-    src="${shot.src}"
-    alt="${WORDS.shotOf(number)}"
-    loading="lazy"
-    decoding="async"
-  />`;
-  return html`<figure class="shot" id="shot-${number}">
-    <a class="zoom" href="#shot-${number}"
-      >${drawn === null ? image : html`<span class="framed">${image}${drawn}</span>`}</a
+/** The controls of a step while the page is edited: hidden while it is read, and on paper. */
+function editBar(view: StepView): Html {
+  return html`<div class="edit-bar edit-only">
+    <span class="handle" draggable="true" title="${EDIT.handle}" aria-hidden="true">⋮⋮</span>
+    <button type="button" class="icon" data-action="up" title="${EDIT.up}">↑</button>
+    <button type="button" class="icon" data-action="down" title="${EDIT.down}">↓</button>
+    <span class="seg phases" role="group" aria-label="${EDIT.phase}"
+      >${PHASES.map(
+        (phase) =>
+          html`<button
+            type="button"
+            data-action="phase"
+            data-phase="${phase}"
+            aria-pressed="${String(view.phase === phase)}"
+            class="${view.phase === phase && !view.chosen ? "guessed" : ""}"
+            title="${view.phase === phase && !view.chosen ? `${phaseWords(phase).word} (${EDIT.guessed})` : phaseWords(phase).word}"
+          >
+            ${phaseWords(phase).word}
+          </button>`,
+      )}</span
     >
-    <a class="unzoom" href="#step-${number}" aria-label="${WORDS.zoomOut}"></a>
-    ${frameNote(step.highlight)}
-    ${shot.embedded ? null : html`<figcaption>${shot.file}</figcaption>`}
-  </figure>`;
+    <span class="grow"></span>
+    <button type="button" class="icon danger" data-action="remove" title="${EDIT.removeStep}">
+      ✕ ${EDIT.remove}
+    </button>
+  </div>`;
 }
 
-/** The section of one step, `number` from 1. */
+/** A step's title as it reads, the person's or the recorded one, its field while editing, and an arrival's line. */
+function titles(step: Step, view: StepView, anchor: string): Html {
+  const recorded = recordedTitle(step);
+  return html`<textarea
+      class="rename one-line edit-only"
+      data-field="title"
+      rows="1"
+      maxlength="${TITLE_LIMIT}"
+      placeholder="${recorded}"
+      aria-label="${EDIT.stepTitle}"
+    >
+${view.title ?? ""}</textarea>
+    <p class="field-hint edit-only">${EDIT.renameHint}</p>
+    ${
+      view.arrival
+        ? html`<p class="arrival-line read-only">
+            → ${EDIT.arrivedAt} <span class="path">${pathOf(step.url)}</span>${
+              step.title === "" ? null : html` « ${step.title} »`
+            }
+            <a href="#shot-${anchor}">${EDIT.showShot}</a>
+          </p>`
+        : null
+    }
+    ${
+      view.title === undefined
+        ? html`<h2 class="headline${expectedOf(step) === "" ? "" : " expected"} read-only">
+            ${headline(step)}
+          </h2>`
+        : html`<h2 class="headline custom read-only">${view.title}</h2>
+            <p class="was">${EDIT.wasTitle(recorded)}</p>`
+    }`;
+}
+
+/** Where the element was, and for a result the tester expected, which titles the step, the element checked. */
+function whereAndExpected(step: Step): Html {
+  const context = step.kind === "navigate" ? [] : step.target.context;
+  return html`${
+    context.length === 0
+      ? null
+      : html`<p class="where">
+          ${context.map(
+            (one, index) =>
+              html`${index === 0 ? null : html`<span class="sep"> › </span>`}${contextText(one)}`,
+          )}
+        </p>`
+  }
+  ${
+    expectedOf(step) === "" || step.kind === "navigate"
+      ? null
+      : html`<p class="checked-on">${acted(step)}</p>`
+  }`;
+}
+
+/** The person's comment, as it reads and as it is edited. */
+function comment(view: StepView): Html {
+  return html`${
+      view.comment === undefined
+        ? null
+        : html`<aside class="comment read-only">
+            <span class="comment-label">${EDIT.comment}</span> ${view.comment}
+          </aside>`
+    }
+    <textarea
+      class="comment-input edit-only"
+      data-field="comment"
+      rows="2"
+      maxlength="${COMMENT_LIMIT}"
+      placeholder="${EDIT.commentHint}"
+      aria-label="${EDIT.comment}"
+    >
+${view.comment ?? ""}</textarea>`;
+}
+
+/** The section of one step. */
 export function stepSection(
   step: Step,
-  number: number,
+  view: StepView,
   startedAt: string,
   shot: ReportShot | null,
 ): Html {
-  const id = String(number);
+  const anchor = String(view.ref + 1);
+  const number = String(view.number);
   const since = elapsed(startedAt, step.at);
-  const element = step.kind === "navigate" ? null : step;
-  return html`<article class="step" id="step-${id}" data-kind="${step.kind}">
+  return html`<article
+    class="step${view.arrival ? " arrival" : ""}"
+    id="step-${anchor}"
+    data-kind="${step.kind}"
+    data-phase="${view.phase}"
+    data-ref="${view.ref}"
+  >
     <div class="mark">
-      <a class="number" href="#step-${id}">${id}</a>
+      <a class="number" href="#step-${anchor}">${number}</a>
       ${since === null ? null : html`<span class="elapsed" title="${WORDS.elapsed}">${since}</span>`}
     </div>
     <div class="content">
-      <h2 class="headline">${headline(step)}</h2>
-      ${element === null || element.target.context.length === 0 ? null : html`<p class="where">${element.target.context.map((context, index) => html`${index === 0 ? null : html`<span class="sep"> › </span>`}${contextText(context)}`)}</p>`}
-      ${
-        step.kind === "expect" && step.note !== ""
-          ? html`<blockquote class="expected">
-              <p><span class="expected-label">${WORDS.expected}</span> ${step.note}</p>
-            </blockquote>`
-          : null
-      }
-      ${facts(step)} ${screenshot(step, id, shot)}
-      ${element === null ? null : automation(element.target)}
+      ${editBar(view)} ${titles(step, view, anchor)} ${whereAndExpected(step)} ${facts(step)}
+      ${comment(view)} ${screenshot(step, anchor, number, shot)}
+      ${step.kind === "navigate" ? null : automation(step.target)}
     </div>
   </article>`;
 }

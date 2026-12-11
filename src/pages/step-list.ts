@@ -1,7 +1,8 @@
 // The steps as the popup and the side panel list them, each with its button to delete it; the side panel also groups
 // them by phase and shows the last screenshot.
 import type { Step } from "../export/session.ts";
-import { isArrival, PHASE_NAMES, phasesOf } from "./phases.ts";
+import { phaseWords } from "../html-report/labels.ts";
+import { isArrival, phasesOf, storyOf } from "../html-report/story.ts";
 import { stepLine, verbOf } from "./step-line.ts";
 
 /** Deletes the step at `index`, as the service worker is asked to. */
@@ -40,19 +41,23 @@ export function stepItems(steps: readonly Step[], remove: Remove): HTMLLIElement
   return steps.map((step, index) => stepItem(step, index, remove, false));
 }
 
-/** The side panel's list: the steps under the band of each phase they fall in, a page a click led to set back. */
+/**
+ * The side panel's list: the steps under the band of each phase they fall in, and a page a click led to set back, as
+ * the report shows a recording nobody edited (`src/html-report/story.ts`), guessed from the steps alone.
+ */
 export function phasedItems(steps: readonly Step[], remove: Remove): HTMLLIElement[] {
-  const phases = phasesOf(steps);
+  const story = storyOf(steps);
+  const phases = phasesOf(story, steps);
   return steps.flatMap((step, index) => {
-    const phase = phases[index] ?? "when";
-    const item = stepItem(step, index, remove, isArrival(steps, index));
-    if (index > 0 && phases[index - 1] === phase) {
+    const phase = phases.get(index) ?? "when";
+    const item = stepItem(step, index, remove, isArrival(story, steps, index));
+    if (index > 0 && phases.get(index - 1) === phase) {
       return [item];
     }
     const band = document.createElement("li");
     band.className = "phase";
     band.dataset["phase"] = phase;
-    band.textContent = PHASE_NAMES.get(phase) ?? "";
+    band.textContent = phaseWords(phase).word;
     return [band, item];
   });
 }

@@ -4,7 +4,8 @@
 // in the folder the tester chose on disk when there is one and the browser gives access to it, else downloaded under
 // Downloads, the chosen folder's failure said with it.
 import { encodeHtml } from "../html-report/html.ts";
-import { EMBEDDED_SHOTS_MAX, reportShot, sessionHtml } from "../html-report/render.ts";
+import { EMBEDDED_SHOTS_MAX, sessionHtml } from "../html-report/render.ts";
+import { reportShot } from "../html-report/shot.ts";
 import { JPEG_QUALITY, highlightDrawing, redrawn } from "../screenshots/canvas.ts";
 import { isFramed } from "../screenshots/highlight.ts";
 import type { ImageFormat } from "../settings/defaults.ts";
