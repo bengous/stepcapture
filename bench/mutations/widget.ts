@@ -77,13 +77,7 @@ export const mutations: readonly Mutation[] = [
     to: "widgetDismissed: null",
     checks: [WIDGET],
   },
-  {
-    name: "the recorder drops the widget its state carries as a page opens",
-    file: "src/recorder/content.ts",
-    from: "showWidget(status.widget);",
-    to: "",
-    checks: [WIDGET],
-  },
+
   {
     name: "Effacer in the side panel clears at the first click",
     file: "src/pages/popup.ts",

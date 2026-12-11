@@ -354,7 +354,7 @@ check(
   `${String(files.length)} screenshots, widget pixels: ${counts.join(", ")}`,
 );
 
-// Nothing the recording keeps changes as its page reloads: the widget comes back from what the page asks as it opens.
+// Nothing the recording keeps changes as its page reloads, and the widget comes back.
 await app.reload();
 check(
   "an ended recording's widget shows again as its page reloads",
