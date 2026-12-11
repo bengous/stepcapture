@@ -242,22 +242,13 @@ try {
   const report = await originOf((expression) => page.evaluate(expression), { x: 600, y: 400 });
   caption("steps.html, the report for people: every step, its screenshot framed");
   const added = page.locator("article.step", { hasText: "Add to cart" }).first();
-  await page.evaluate(() => {
-    window.scrollTo({ top: 0 });
-  });
   await sleep(1500);
-  await page.evaluate(
-    (top) => {
-      window.scrollTo({ top, behavior: "smooth" });
-    },
-    (await boxOf(added)).y - 120,
-  );
+  await added.locator("figure.shot").evaluate((node) => {
+    node.scrollIntoView({ block: "center", behavior: "smooth" });
+  });
   await sleep(2500);
 
   caption("Modifier: rename a step, title the parts, mark Given / When / Then");
-  await page.evaluate(() => {
-    window.scrollTo({ top: 0 });
-  });
   await clickAt(report, await boxOf(page.locator("[data-action=edit]")), 900);
   await clickAt(report, await boxOf(added.locator(".rename")), 300);
   await typeSlowly("Ajouter le sac au panier", 40);

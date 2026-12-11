@@ -13,7 +13,7 @@ export const SCALE = 1.25;
 /** The window as the screen shows it, filmed whole. */
 const FILMED = { width: WINDOW.width * SCALE, height: WINDOW.height * SCALE };
 const GIF_WIDTH = 960;
-const GIF_FPS = 8;
+const GIF_FPS = 7;
 /** The band under the film where the captions are written, so that they hide nothing the page shows. */
 const STRIP = 48;
 
@@ -158,7 +158,7 @@ async function gif(
   }
   const scale = `scale=${String(GIF_WIDTH)}:-2:flags=lanczos,fps=${String(GIF_FPS)},pad=iw:ih+${String(STRIP)}:0:0:color=0x212529`;
   const palette =
-    "split[a][b];[a]palettegen=stats_mode=diff:max_colors=128[p];[b][p]paletteuse=dither=bayer:bayer_scale=4:diff_mode=rectangle";
+    "split[a][b];[a]palettegen=stats_mode=diff:max_colors=128[p];[b][p]paletteuse=dither=bayer:bayer_scale=5:diff_mode=rectangle";
   const graph = `${cut(shots, end)},${[scale, ...drawn, palette].join(",")}`;
   await $`ffmpeg -loglevel error -y -i ${path} -filter_complex ${graph} -loop 0 ${output}`;
   return { bytes: (await Bun.file(output).arrayBuffer()).byteLength, seconds: end };
