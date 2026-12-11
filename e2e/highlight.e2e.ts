@@ -1,8 +1,9 @@
 // The frame around each step's element on its screenshot, on the kit's `/highlight` page: a small button framed with no
 // ring, a large canvas framed with a ring where the click landed, a button the page replaces by a new node framed as
-// the new one, a button that scrolls the page framed where it is at the capture, a button that removes itself not framed, a button a layer then covers framed dashed. Exported with the
-// clean images kept (the default), then with the framed image only; each image is read in the zip, `steps.html` and
-// `steps.json` with it. In Playwright's Chromium with the unpacked extension.
+// the new one but not when replaced by a much smaller one or by an element of another kind, a button that scrolls the
+// page framed where it is at the capture, a button that removes itself not framed, a button a layer then covers framed
+// dashed. Exported with the clean images kept (the default), then with the framed image only; each image is read in
+// the zip, `steps.html` and `steps.json` with it. In Playwright's Chromium with the unpacked extension.
 // Usage: bun e2e/highlight.e2e.ts (after bun run build)
 import { rm } from "node:fs/promises";
 
@@ -133,6 +134,11 @@ try {
   await app.locator("#add").click();
   await settled();
   const added = await app.locator("#added").boundingBox();
+  await app.locator("#shrink").click();
+  await settled();
+  await app.locator("#swap").click();
+  await settled();
+  await app.locator("#down").scrollIntoViewIfNeeded();
   const down = await app.locator("#down").boundingBox();
   await app.locator("#down").click();
   await settled();
@@ -146,13 +152,14 @@ try {
   await popup.click("#stop");
   await popup.waitText("#summary", (text) => text.startsWith("Terminé ·"));
 
-  const [, mapStep, addStep, downStep, removeStep] = recorded.slice(1);
+  const [, mapStep, addStep, , , downStep, removeStep] = recorded.slice(1);
   const highlights = recorded.map(({ highlight }) => highlight);
   check(
     "each step says where its element was as its screenshot was taken: seen, gone or covered",
-    recorded.map(({ kind }) => kind).join(" ") === "navigate click click click click click click" &&
+    recorded.map(({ kind }) => kind).join(" ") ===
+      "navigate click click click click click click click click" &&
       highlights.map((highlight) => seen(highlight)).join(" ") ===
-        "none visible visible visible visible gone covered",
+        "none visible visible visible gone gone visible gone covered",
     highlights.map((highlight) => seen(highlight)).join(" "),
   );
   const addBox = addStep?.highlight?.box ?? null;
@@ -164,6 +171,11 @@ try {
       Math.abs(addBox.top - added.y) < 2 &&
       Math.abs(addBox.width - added.width) < 2,
     JSON.stringify({ added, addBox }),
+  );
+  check(
+    "a button replaced by a much smaller one, or by an element of another kind, is not framed as it",
+    highlights[4]?.seen === "gone" && highlights[5]?.seen === "gone",
+    `${seen(highlights[4])} ${seen(highlights[5])}`,
   );
   const downBox = downStep?.highlight?.box ?? null;
   check(
@@ -191,7 +203,7 @@ try {
   check(
     "the zip holds a framed copy beside each screenshot whose element shows, and steps.json names both",
     files.map(([, framed]) => framed ?? "-").join(" ") ===
-      "- step-02-framed.png step-03-framed.png step-04-framed.png step-05-framed.png - step-07-framed.png" &&
+      "- step-02-framed.png step-03-framed.png step-04-framed.png - - step-07-framed.png - step-09-framed.png" &&
       exportMismatch(both) === "",
     `${JSON.stringify(files)} ${exportMismatch(both)}`,
   );
@@ -213,14 +225,14 @@ try {
     ring > 20 && sendInside === 0,
     `ring ${String(ring)}, inside the small button ${String(sendInside)}`,
   );
-  const atCapture = await yellow(framed(4), scrolled === null ? null : around(scrolled));
-  const atClick = await yellow(framed(4), down === null ? null : around(down));
+  const atCapture = await yellow(framed(6), scrolled === null ? null : around(scrolled));
+  const atClick = await yellow(framed(6), down === null ? null : around(down));
   check(
     "the frame of the button that scrolled the page is where the screenshot shows the button",
     atCapture > 100 && atClick === 0,
     `where it shows ${String(atCapture)}, where it was clicked ${String(atClick)}`,
   );
-  const covered = await yellow(framed(6), open === null ? null : around(open));
+  const covered = await yellow(framed(8), open === null ? null : around(open));
   check(
     "a covered element is still framed, dashed, over the layer that covers it",
     covered > 30 && covered < sendFramed,
@@ -246,8 +258,8 @@ try {
   );
   check(
     "the step removed has no framed copy, and keeps its screenshot",
-    removeStep?.shot !== null && files[5]?.[0] === "step-06.png" && files[5]?.[1] === null,
-    JSON.stringify(files[5]),
+    removeStep?.shot !== null && files[7]?.[0] === "step-08.png" && files[7]?.[1] === null,
+    JSON.stringify(files[7]),
   );
 
   // The framed image only.

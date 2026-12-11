@@ -32,6 +32,9 @@ export function exportLine(followed: Replies["export-state"]): string {
   if (followed === "preparing") {
     return PREPARING;
   }
+  if ("images" in followed) {
+    return `Préparation de l'export : image ${String(followed.images)} sur ${String(followed.of)}…`;
+  }
   if (!("id" in followed)) {
     return `Exporté dans le dossier « ${followed.folder} » : ${followed.file}`;
   }

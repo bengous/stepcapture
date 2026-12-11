@@ -131,12 +131,10 @@ export const PAGE = {
   /** The one message Stepcapture shows in a page. */
   noticeBackground: "#23252b",
   noticeText: "#ffffff",
-  /** The element outlined on an element card's image, and the thin line around that outline. */
-  cardOutline: "#ffd42a",
-  cardOutlineEdge: "#23252b",
   /**
-   * The frame around a step's element on its screenshot, whatever the step's kind, and the line on each side of it;
-   * the ring where a click landed on a large element. Drawn in the framed image and by the report over the clean one.
+   * The outline of an element on an image, and the thin line on each side of it that makes it show on any page: an
+   * element card's element, a step's element on its framed screenshot whatever the step's kind, and the ring where a
+   * click landed on a large element. The report draws the same over a clean screenshot.
    */
   highlight: "#ffd42a",
   highlightEdge: "#23252b",

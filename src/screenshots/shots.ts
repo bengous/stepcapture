@@ -4,7 +4,7 @@ import type { FieldsReport, Located, PageMessage, RequestOf, StoredShots } from 
 import { loadSettings } from "../settings/settings.ts";
 // The screenshot of each step, taken of the recorded tab by the service worker, with the fields that show a masked
 // value covered.
-import { coverDrawing, redrawn } from "./canvas.ts";
+import { JPEG_QUALITY, coverDrawing, redrawn } from "./canvas.ts";
 import { coversOf } from "./covers.ts";
 import type { Covers, Measured } from "./covers.ts";
 import { highlightOf } from "./highlight.ts";
@@ -15,7 +15,6 @@ import { turnsSpaced } from "./turns.ts";
 const SHOT_DELAY_MS = 350;
 // Chrome refuses more than two captureVisibleTab calls per second.
 const SHOT_SPACING_MS = 600;
-const JPEG_QUALITY = 0.9;
 
 const sleep = (ms: number): Promise<void> =>
   new Promise((resolve) => {
@@ -45,15 +44,19 @@ export interface Spot {
 }
 
 // A recorder answers within milliseconds; one whose page is busy or gone is not waited for longer than this.
-const LOCATE_WAIT_MS = 1000;
+const WHERE_IS_WAIT_MS = 1000;
 
 /** Where the recorder of the step's frame says its element is now; `null` when it does not answer. */
-async function locate(tabId: number, { mark, frameId }: Spot): Promise<Located | null> {
-  const message: PageMessage = { type: "locate", mark };
+async function askWhereIs(tabId: number, { mark, frameId }: Spot): Promise<Located | null> {
+  const message: PageMessage = { type: "whereIs", mark };
+  let timer: ReturnType<typeof setTimeout> | undefined;
   const answer: unknown = await Promise.race([
     chrome.tabs.sendMessage<PageMessage, unknown>(tabId, message, { frameId }).catch(() => null),
-    sleep(LOCATE_WAIT_MS).then(() => null),
+    new Promise<null>((resolve) => {
+      timer = setTimeout(() => resolve(null), WHERE_IS_WAIT_MS);
+    }),
   ]);
+  clearTimeout(timer);
   const parsed = LocatedSchema.safeParse(answer);
   return parsed.success ? parsed.data : null;
 }
@@ -184,7 +187,7 @@ export function capture(
     const during = tab.id === undefined ? null : measure(tab.id);
     during?.catch(() => {});
     // Asked with the fields, as the capture starts: the element is placed where the image shows it.
-    const located = tab.id === undefined || spot === null ? null : locate(tab.id, spot);
+    const located = tab.id === undefined || spot === null ? null : askWhereIs(tab.id, spot);
     located?.catch(() => {});
     const png = await chrome.tabs.captureVisibleTab(tab.windowId, { format: "png" });
     const after = tab.id === undefined ? null : measure(tab.id);
@@ -230,10 +233,7 @@ function encoded(png: string, covers: Covers | null, jpeg: boolean): Promise<str
  * covered, or says why there is none, with where the step's element is on it. The capture itself is always a PNG
  * taken before any settings read; a JPEG and the covers are drawn on it afterwards.
  */
-export async function stored(
-  capturing: Promise<Capture>,
-  maskValues: boolean,
-): Promise<Shot & { readonly highlight: Highlight | null }> {
+export async function stored(capturing: Promise<Capture>, maskValues: boolean): Promise<Shot> {
   try {
     const taken = await capturing;
     const covers = await coversFor(taken, maskValues);

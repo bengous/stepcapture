@@ -6,7 +6,14 @@ import type { FieldsReport, Rect } from "../messages.ts";
 import { keepValues, valueOfField } from "./repeats.ts";
 import type { Place } from "./repeats.ts";
 import { transformed } from "./transformed.ts";
-import { atPastScrollOf, intersect, moved, parentOf, unclippedPart } from "./visible.ts";
+import {
+  atPastScrollOf,
+  contentInset,
+  intersect,
+  moved,
+  parentOf,
+  unclippedPart,
+} from "./visible.ts";
 
 // Inputs whose look says nothing the tester typed: a box or a radio button shows a state, which the export keeps
 // too; a button shows the application's label. A password field draws dots by itself.
@@ -245,15 +252,16 @@ export function emptyFound(): Found {
 function contentBox(frame: Element, view: Window): Rect {
   const rect = atPastScrollOf(frame);
   const style = view.getComputedStyle(frame);
-  const padLeft = Number.parseFloat(style.paddingLeft) || 0;
-  const padTop = Number.parseFloat(style.paddingTop) || 0;
-  const padRight = Number.parseFloat(style.paddingRight) || 0;
-  const padBottom = Number.parseFloat(style.paddingBottom) || 0;
+  const inset = contentInset(frame, view);
+  const padding =
+    (Number.parseFloat(style.paddingLeft) || 0) + (Number.parseFloat(style.paddingRight) || 0);
+  const paddingDown =
+    (Number.parseFloat(style.paddingTop) || 0) + (Number.parseFloat(style.paddingBottom) || 0);
   return {
-    left: rect.left + frame.clientLeft + padLeft,
-    top: rect.top + frame.clientTop + padTop,
-    width: Math.max(0, frame.clientWidth - padLeft - padRight),
-    height: Math.max(0, frame.clientHeight - padTop - padBottom),
+    left: rect.left + inset.x,
+    top: rect.top + inset.y,
+    width: Math.max(0, frame.clientWidth - padding),
+    height: Math.max(0, frame.clientHeight - paddingDown),
   };
 }
 

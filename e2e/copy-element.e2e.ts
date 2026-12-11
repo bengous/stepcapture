@@ -18,7 +18,7 @@ const COPY_PROMPT = "Stepcapture : cliquez sur l'élément à copier (Échap pou
 const NOTICE_RGB = rgbOf(THEME_PAGE.noticeBackground);
 /** The corner of a screenshot where the notice shows: 16 px from the right and bottom, 420 px wide at most. */
 const NOTICE_CORNER = { width: 460, height: 240 } as const;
-const OUTLINE_RGB = rgbOf(THEME_PAGE.cardOutline);
+const OUTLINE_RGB = rgbOf(THEME_PAGE.highlight);
 const HIGHLIGHT_RGB = rgbOf(THEME_PAGE.pointBorder);
 
 const PAGE = `<!doctype html><html lang="fr"><head><title>Dossiers</title></head><body>

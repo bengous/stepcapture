@@ -7,6 +7,7 @@
 // frame of another origin shows a password.
 
 import type { FieldsReport, Rect } from "../messages.ts";
+import { intersect } from "./visible.ts";
 
 /** What the frames of the tab said at one moment of a capture: the top frame, and the frames of another origin. */
 export interface Measured {
@@ -30,16 +31,6 @@ interface Placement {
   readonly x: number;
   readonly y: number;
   readonly clip: Rect;
-}
-
-function intersect(one: Rect, other: Rect): Rect | null {
-  const left = Math.max(one.left, other.left);
-  const top = Math.max(one.top, other.top);
-  const right = Math.min(one.left + one.width, other.left + other.width);
-  const bottom = Math.min(one.top + one.height, other.top + other.height);
-  return right > left && bottom > top
-    ? { left, top, width: right - left, height: bottom - top }
-    : null;
 }
 
 function fits(report: FieldsReport, box: Rect): boolean {

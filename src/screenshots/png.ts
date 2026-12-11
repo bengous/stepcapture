@@ -1,7 +1,8 @@
-// A PNG writer for the images the service worker redraws, pure but for `CompressionStream`: Chromium's canvas encodes
-// a PNG with a fast filter and compression, about one and a half times the size of the capture it redraws. Each row
-// here takes the filter that leaves it the smallest bytes (the sum of their distances to zero, as libpng chooses), and
-// an image every pixel of which is opaque, as a screenshot is, is written without its alpha channel.
+// A PNG writer for the framed copies the export draws, pure but for `CompressionStream`: Chromium's canvas encodes a
+// PNG markedly heavier than its own capture of the same pixels. An image every pixel of which is opaque, as a
+// screenshot is, is written without its alpha channel, and each row takes its filter by libpng's rule (the smallest
+// sum of the filtered bytes' distances to zero), which is not always the smallest file: on flat screens no filter at
+// all can do as well. Keep it this small: it is there to bring a redrawn screenshot back to its capture's weight.
 
 const SIGNATURE = [0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a];
 
@@ -33,45 +34,72 @@ function chunk(type: string, data: Uint8Array): Uint8Array {
   return out;
 }
 
+/** A filtered byte's distance to zero, read as a signed byte. */
+function distance(byte: number): number {
+  return byte < 128 ? byte : 256 - byte;
+}
+
+function paeth(left: number, up: number, upLeft: number): number {
+  const toLeft = Math.abs(up - upLeft);
+  const toUp = Math.abs(left - upLeft);
+  const toUpLeft = Math.abs(left + up - 2 * upLeft);
+  if (toLeft <= toUp && toLeft <= toUpLeft) {
+    return left;
+  }
+  return toUp <= toUpLeft ? up : upLeft;
+}
+
+/** Every how many bytes of a row its filter's cost is sampled: enough to pick as libpng does, at a fraction of the work. */
+const SAMPLE_EVERY = 4;
+
 /**
- * Writes the row under filter `type` (0 none, 1 sub, 2 up, 3 average, 4 paeth) into `out`, and gives the sum of the
- * filtered bytes' distances to zero, which is smallest for the filter that compresses best. One loop per filter: this
- * runs on millions of bytes per image.
+ * The filter libpng would pick for a row (0 none, 1 sub, 2 up, 3 average, 4 paeth): the one whose filtered bytes have
+ * the smallest sum of distances to zero, summed over a sample of them. `row` and `above` start with a pixel of zeros,
+ * the left neighbour of the row's first pixel.
  */
-function filterRow(
-  type: number,
+function bestFilter(row: Uint8Array, above: Uint8Array, channels: number): number {
+  let [none, sub, up, average, byPaeth] = [0, 0, 0, 0, 0];
+  for (let index = channels; index < row.length; index += SAMPLE_EVERY) {
+    const value = row[index] ?? 0;
+    const left = row[index - channels] ?? 0;
+    const over = above[index] ?? 0;
+    const overLeft = above[index - channels] ?? 0;
+    none += distance(value);
+    sub += distance((value - left) & 0xff);
+    up += distance((value - over) & 0xff);
+    average += distance((value - ((left + over) >>> 1)) & 0xff);
+    byPaeth += distance((value - paeth(left, over, overLeft)) & 0xff);
+  }
+  const sums = [none, sub, up, average, byPaeth];
+  return sums.indexOf(Math.min(...sums));
+}
+
+/** Writes `row` filtered by `filter` into `out`, which holds its bytes without the leading pixel of zeros. */
+function writeFiltered(
   row: Uint8Array,
   above: Uint8Array,
   channels: number,
+  filter: number,
   out: Uint8Array,
-): number {
-  const length = row.length;
-  let sum = 0;
-  for (let index = 0; index < length; index += 1) {
-    const value = row[index] as number;
-    let predicted = 0;
-    if (type === 1) {
-      predicted = index >= channels ? (row[index - channels] as number) : 0;
-    } else if (type === 2) {
-      predicted = above[index] as number;
-    } else if (type === 3) {
-      predicted =
-        ((index >= channels ? (row[index - channels] as number) : 0) + (above[index] as number)) >>>
-        1;
-    } else if (type === 4) {
-      const left = index >= channels ? (row[index - channels] as number) : 0;
-      const up = above[index] as number;
-      const upLeft = index >= channels ? (above[index - channels] as number) : 0;
-      const toLeft = Math.abs(up - upLeft);
-      const toUp = Math.abs(left - upLeft);
-      const toUpLeft = Math.abs(left + up - 2 * upLeft);
-      predicted = toLeft <= toUp && toLeft <= toUpLeft ? left : toUp <= toUpLeft ? up : upLeft;
-    }
-    const byte = (value - predicted) & 0xff;
-    out[index] = byte;
-    sum += byte < 128 ? byte : 256 - byte;
+): void {
+  if (filter === 0) {
+    out.set(row.subarray(channels));
+    return;
   }
-  return sum;
+  for (let index = channels; index < row.length; index += 1) {
+    const value = row[index] ?? 0;
+    const left = row[index - channels] ?? 0;
+    const over = above[index] ?? 0;
+    let prediction = left;
+    if (filter === 2) {
+      prediction = over;
+    } else if (filter === 3) {
+      prediction = (left + over) >>> 1;
+    } else if (filter === 4) {
+      prediction = paeth(left, over, above[index - channels] ?? 0);
+    }
+    out[index - channels] = (value - prediction) & 0xff;
+  }
 }
 
 /** The image's rows as PNG writes them before compression: each its filter's byte, then its filtered bytes. */
@@ -90,31 +118,23 @@ export function filtered(
   const channels = opaque ? 3 : 4;
   const stride = width * channels;
   const data = new Uint8Array(height * (stride + 1));
-  const candidates = Array.from({ length: 5 }, () => new Uint8Array(stride));
-  let above = new Uint8Array(stride);
-  let row = new Uint8Array(stride);
+  let above = new Uint8Array(channels + stride);
+  let row = new Uint8Array(channels + stride);
   for (let y = 0; y < height; y += 1) {
+    const line = rgba.subarray(y * width * 4, (y + 1) * width * 4);
     if (opaque) {
-      const start = y * width * 4;
       for (let x = 0; x < width; x += 1) {
-        row[x * 3] = rgba[start + x * 4] as number;
-        row[x * 3 + 1] = rgba[start + x * 4 + 1] as number;
-        row[x * 3 + 2] = rgba[start + x * 4 + 2] as number;
+        row[3 + x * 3] = line[x * 4] ?? 0;
+        row[3 + x * 3 + 1] = line[x * 4 + 1] ?? 0;
+        row[3 + x * 3 + 2] = line[x * 4 + 2] ?? 0;
       }
     } else {
-      row.set(rgba.subarray(y * stride, (y + 1) * stride));
+      row.set(line, 4);
     }
-    let best = 0;
-    let bestCost = Number.POSITIVE_INFINITY;
-    for (let type = 0; type < 5; type += 1) {
-      const rowCost = filterRow(type, row, above, channels, candidates[type] as Uint8Array);
-      if (rowCost < bestCost) {
-        best = type;
-        bestCost = rowCost;
-      }
-    }
-    data[y * (stride + 1)] = best;
-    data.set(candidates[best] as Uint8Array, y * (stride + 1) + 1);
+    const filter = bestFilter(row, above, channels);
+    const start = y * (stride + 1);
+    data[start] = filter;
+    writeFiltered(row, above, channels, filter, data.subarray(start + 1, start + 1 + stride));
     [above, row] = [row, above];
   }
   return { data, channels };

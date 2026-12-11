@@ -3,16 +3,12 @@ import type { Session } from "../export/session.ts";
 import type { Box, Card, CardImage, PngDataUrl, Replies } from "../messages.ts";
 // The element card on the service worker's side: the screenshot around the element with the element outlined, and
 // the card's text; the files a page that refuses the clipboard gets instead are `card-files.ts`.
-import { coverDrawing, redrawn } from "../screenshots/canvas.ts";
+import { coverDrawing, outlined, redrawn } from "../screenshots/canvas.ts";
 import type { Covers } from "../screenshots/covers.ts";
 import { capture, coversFor } from "../screenshots/shots.ts";
 import { loadSettings } from "../settings/settings.ts";
 import { PAGE } from "../theme/palette.ts";
 import { contextRegion, topFrameTab } from "./card-region.ts";
-
-const OUTLINE_PX = 3;
-/** The thin line around the outline, so that it shows on a light page as on a dark one. */
-const EDGE_PX = 1;
 
 /**
  * The screenshot cut to the element's surroundings, the fields that show a masked value covered, the element
@@ -43,18 +39,17 @@ export function crop(
       },
       draw: (context) => {
         cover?.(context);
-        const rect = [
-          (box.left - region.left) * scale,
-          (box.top - region.top) * scale,
-          box.width * scale,
-          box.height * scale,
-        ] as const;
-        context.strokeStyle = PAGE.cardOutlineEdge;
-        context.lineWidth = (OUTLINE_PX + 2 * EDGE_PX) * scale;
-        context.strokeRect(...rect);
-        context.strokeStyle = PAGE.cardOutline;
-        context.lineWidth = OUTLINE_PX * scale;
-        context.strokeRect(...rect);
+        outlined(
+          context,
+          (path) =>
+            path.rect(
+              (box.left - region.left) * scale,
+              (box.top - region.top) * scale,
+              box.width * scale,
+              box.height * scale,
+            ),
+          scale,
+        );
       },
     };
   });

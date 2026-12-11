@@ -125,7 +125,8 @@ export interface Replies {
   /** The zip written in the folder chosen on disk, or its download as the browser has it once started. */
   readonly export: Exported;
   /**
-   * The recording's last export, followed since, or `"preparing"` while its zip builds; `null` before any, and once
+   * The recording's last export, followed since, or `"preparing"` while its zip builds, then how many of its images are
+   * ready; `null` before any, and once
    * the recording changes or starts again.
    */
   readonly "export-state": ExportState | null;
@@ -161,7 +162,7 @@ export type PageMessage =
   /** Where the frames show values: the top frame answers with its report, a frame of another origin sends its own. */
   | { readonly type: "fields"; readonly round: string }
   /** Where the element of the step `mark` names is now: the frame that sent the step answers with a `Located`. */
-  | { readonly type: "locate"; readonly mark: string }
+  | { readonly type: "whereIs"; readonly mark: string }
   /** Whether a view transition runs: a frame in one answers `true`, the others do not answer. */
   | { readonly type: "transition" }
   | { readonly type: "card-saved"; readonly files: readonly Pick<Followed, "file" | "arrival">[] };

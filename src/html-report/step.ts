@@ -129,7 +129,7 @@ const percent = (part: number, whole: number): string =>
 
 /** The frame, and the ring where the click landed, drawn over the screenshot as taken, as the framed image has them. */
 function overlay(highlight: Highlight | null): Html | null {
-  if (!isFramed(highlight) || highlight.viewport.width <= 0 || highlight.viewport.height <= 0) {
+  if (!isFramed(highlight)) {
     return null;
   }
   const { width, height } = highlight.viewport;

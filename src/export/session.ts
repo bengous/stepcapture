@@ -113,11 +113,6 @@ const ElementDraftSchema = z.object({
 
 export const StepDraftSchema = z.union([NavigationDraftSchema, ElementDraftSchema]);
 
-const ShotSchema = z.union([
-  z.object({ shot: ShotKeySchema, shotError: z.null() }),
-  z.object({ shot: z.null(), shotError: z.string() }),
-]);
-
 const PointSchema = z.object({ x: z.number(), y: z.number() });
 
 /**
@@ -141,9 +136,15 @@ export const HighlightSchema = z.object({
 });
 
 // A recording stored before steps had `highlight` reads with none.
-const StepSchema = StepDraftSchema.and(ShotSchema).and(
-  z.object({ at: z.string(), highlight: HighlightSchema.nullable().default(null) }),
-);
+const FramingSchema = z.object({ highlight: HighlightSchema.nullable().default(null) });
+
+/** What a step's capture gives: its screenshot's key in storage or why it has none, and where its element is on it. */
+const ShotSchema = z.union([
+  FramingSchema.extend({ shot: ShotKeySchema, shotError: z.null() }),
+  FramingSchema.extend({ shot: z.null(), shotError: z.string() }),
+]);
+
+const StepSchema = StepDraftSchema.and(ShotSchema).and(z.object({ at: z.string() }));
 
 export const SessionSchema = z
   .object({
