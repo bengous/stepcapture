@@ -18,6 +18,7 @@ import type { FieldsReport, PageMessage } from "../messages.ts";
 import { answerFields, fieldsReport, inViewTransition } from "../screenshots/fields-report.ts";
 import { rememberedAround, shareRemembered } from "../screenshots/frame-memory.ts";
 import { watchScrolls } from "../screenshots/scrolled.ts";
+import { showWidget, widgetCapturing, widgetPointing } from "../widget/widget.ts";
 import { locator } from "../xpath/locate.ts";
 import { clickTargetOf, isField, isTyped, typedValueOf } from "./controls.ts";
 import { editableText, editingHostOf, isEditingHost } from "./editable.ts";
@@ -270,9 +271,26 @@ listen("input", onInput, true);
 listen("focusout", onFocusOut, true);
 listen("submit", onSubmit, true);
 
+/** Points at an element, the widget taken off the page meanwhile. */
+function point(pointing: Pointing): void {
+  widgetPointing(true);
+  startPointing(pointing, onChosen, () => {
+    widgetPointing(false);
+  });
+}
+
 chrome.runtime.onMessage.addListener(
   (message: PageMessage, _sender, respond: (reply: FieldsReport | true) => void) => {
-    if (message.type === "fields") {
+    if (message.type === "capturing") {
+      if (globalThis.window !== globalThis.top) {
+        return false;
+      }
+      void widgetCapturing(message.on).then(respond);
+      return true;
+    }
+    if (message.type === "widget") {
+      showWidget(message.view);
+    } else if (message.type === "fields") {
       answerFields(message.round, respond);
     } else if (message.type === "transition") {
       // Asked often while a transition runs: a frame outside one stays silent rather than answer for the others.
@@ -292,14 +310,14 @@ chrome.runtime.onMessage.addListener(
         },
         () => {},
       );
-      startPointing("copy", onChosen);
+      point("copy");
     } else if (message.type === "card-saved") {
       // A save dialog may hold the files past the next pointing, whose prompt must stay until it ends.
       if (currentPointing() === null) {
         showNotice(cardSavedNotice(message.files));
       }
     } else if (recording) {
-      startPointing("expect", onChosen);
+      point("expect");
     }
     return false;
   },
@@ -309,6 +327,9 @@ chrome.runtime.onMessage.addListener(
 void ask({ type: "status" }).then(
   (status) => {
     ({ recording, maskValues } = status);
+    if (globalThis.window === globalThis.top) {
+      showWidget(status.widget);
+    }
   },
   () => {},
 );

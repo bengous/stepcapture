@@ -20,7 +20,8 @@ export function manifestFor(worker: WorkerBuild): chrome.runtime.ManifestV3 {
     minimum_chrome_version: "126",
     description:
       "Record a manual browser test as steps an agent can read: element, XPath candidates, DOM around it, screenshot.",
-    permissions: ["storage", "unlimitedStorage", "tabs", "downloads"],
+    // `sidePanel`: the recording in Chrome's side panel (`panel.html`), which stays open while the tester works.
+    permissions: ["storage", "unlimitedStorage", "tabs", "downloads", "sidePanel"],
     host_permissions: ["<all_urls>"],
     background: { service_worker: worker.file, type: "module" },
     content_scripts: [
@@ -35,6 +36,8 @@ export function manifestFor(worker: WorkerBuild): chrome.runtime.ManifestV3 {
       },
     ],
     action: { default_popup: "popup.html", default_title: "Stepcapture" },
+    // The toolbar icon opens the popup or the side panel, as the settings choose (`src/worker/surface.ts`).
+    side_panel: { default_path: "panel.html" },
     options_page: "options.html",
     commands: {
       _execute_action: {

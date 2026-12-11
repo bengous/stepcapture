@@ -1,0 +1,29 @@
+---
+paths:
+  - "src/widget/**"
+  - "src/worker/widget.ts"
+  - "src/worker/surface.ts"
+  - "src/pages/panel.html"
+  - "src/pages/panel.css"
+  - "src/pages/phases.ts"
+  - "src/pages/step-list.ts"
+  - "e2e/widget.e2e.ts"
+---
+
+# Where the recording shows: side panel, popup, widget
+
+`docs/recording.md` ("Where the recording shows") says what each place does for the tester; these are the constraints it rests on.
+
+## The side panel and the icon
+
+- The side panel is `panel.html`: the popup's own script (`src/pages/popup.ts`) on a page whose `<body data-surface="panel">` makes it group the steps by phase, show the last screenshot and never close itself. A feature of the popup reaches the panel with no other change; a difference between them reads that flag.
+- The phases (`src/pages/phases.ts`) are drawn only: no phase reaches storage or the export.
+- The toolbar icon and `_execute_action` open the side panel only while the action has no popup: `applySurface` (`src/worker/surface.ts`) sets both `setPanelBehavior` and `setPopup`, at load and at each change of the settings. Chrome opens a side panel only on a user gesture; the extension cannot choose its side, width or pin, which are Chrome's.
+
+## The widget
+
+- It is drawn in the top frame only, in a closed shadow root on a custom element under `<html>` (`src/widget/dom.ts`), styled by a constructed stylesheet: a page's style-src policy refuses a `<style>` or a `<link>` from the content script, not `adoptedStyleSheets`. The host's own style is set with `!important`, since the page's CSS reaches the host; a `MutationObserver` puts the host back when the page removes it.
+- Nothing the tester does on it reaches the page or the recorder. Its guard (`guard` in `src/widget/widget.ts`) is a capture listener on `window`, registered through `listen` before the recorder's own listeners, which stops every event whose path holds the host. A closed root hides its inner target from `window` listeners: the guard finds it with the root's `elementFromPoint` or `activeElement`.
+- No screenshot shows it. Before each `captureVisibleTab`, `widgetOff` (`src/widget/out-of-shot.ts`) asks the recorded tab's top frame to hide it and waits for its answer, which comes once the page has drawn without it; past `WIDGET_OFF_WAIT_MS` the capture fails rather than show it. The worker asks only tabs where it has sent the widget (`markWidget`), so a capture where the widget is not chosen waits on nothing. While pointing at an element, it is hidden too.
+- The content script stays zod-free: the widget takes only types from `src/messages.ts` and asks through `src/ask.ts`. The worker sends it a `WidgetView` (`src/widget/view.ts`) whenever the session, the export, the settings or the widget's own state change, and honours its requests (`widget`, `widget-place`) only from the top frame of the recorded tab while the settings choose the widget (`fromWidget` in `src/worker/widget.ts`).
+- Its place is kept as fractions of the room the viewport leaves it (`src/widget/snap.ts`), so it lands at the same edge whatever the window's size.

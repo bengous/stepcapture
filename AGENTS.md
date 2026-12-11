@@ -16,7 +16,8 @@ A Chrome, Edge and Brave extension: what it records, the export format and the p
 | `src/html-report/` | `steps.html`, the report a person opens: its engine, its template, its stylesheet and its words |
 | `src/worker/` | the service worker (`background.ts`, its entry), who may ask what, storage, the shortcuts |
 | `src/settings/` | the settings' shape, defaults and schema, the export folder |
-| `src/pages/` | the popup and the settings page, with their html and css |
+| `src/pages/` | the side panel, the popup and the settings page, with their html and css |
+| `src/widget/` | the widget the recorder draws in the recorded page, and what keeps it out of the screenshots |
 | `src/theme/` | the colours and fonts of every screen and of what the extension draws in a page, and the font files |
 
 `e2e/` holds the headless checks (`*.e2e.ts`) and their kit; `bench/` the verification bench (trap pages, third-party scenarios, the comparison with main, the mutations); `scripts/` the build, the e2e runner, the replay, the release, the cloud setup and the README's demo GIF (`scripts/demo.ts`); `.github/workflows/` the CI and the release; `release-notes.d/` the fragments of the next release's notes. A new file goes in its subject's folder, and a rule that covers a whole folder names it with `/**` (`src/mask/**`); the build names the folder of each entry point (`ENTRY_FOLDERS` in `scripts/build.ts`).
@@ -32,6 +33,7 @@ This file holds what every change needs. What concerns some files only is a rule
 | `settings.md` | the settings, the popup and options pages, who may ask what |
 | `recorder.md` | the frames the recorder runs in, its window listeners, a frame's address in a step, what frames share of the mask |
 | `html-report.md` | `steps.html`, its template, its stylesheet, its engine |
+| `widget.md` | the side panel, the widget on the page, what the toolbar icon opens |
 | `theme.md` | a colour, a font, a stylesheet of the popup, the settings page or the report, what the extension draws in a page |
 | `masking.md` | what a step reads from the page (its name, its XPath candidates, the DOM block), and how a value is masked there |
 | `screenshot-covers.md` | the grey covers drawn on screenshots |

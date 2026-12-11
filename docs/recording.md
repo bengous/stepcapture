@@ -1,6 +1,6 @@
 # Recording, the export and the element card in detail
 
-What the [README](../README.md) says in short, in full: what becomes a step, what the popup shows, how the export and an element card reach the disk or the clipboard, the settings, and an update.
+What the [README](../README.md) says in short, in full: what becomes a step, where the recording shows, how the export and an element card reach the disk or the clipboard, the settings, and an update.
 
 ## What becomes a step
 
@@ -14,7 +14,17 @@ Each of these becomes a step, with a screenshot of the tab taken just after it:
 
 The screenshot of a typed field is taken the moment the field is left, before what the Enter or the click that leaves it sets off.
 
-The popup shows the scenario's name, its state and step count, and each step on two lines: what it acted on, then its role, the value typed (masked if masked), where it sits (its row and column in a table, its list and position in it, its group, else its dialog), or the expected result.
+The side panel and the popup show the scenario's name, its state and step count, and each step on two lines: what it acted on, then its role, the value typed (masked if masked), where it sits (its row and column in a table, its list and position in it, its group, else its dialog), or the expected result.
+
+## Where the recording shows
+
+The settings choose it (**Où suivre l'enregistrement**); each place offers what the others do: start, point at an expected result, stop, resume, delete a step, export.
+
+- **Panneau latéral**, the default: Chrome's side panel, which the toolbar icon and `Alt+Shift+S` open and which stays open while the tester clicks the page. Chrome places it on the right or the left (its own setting, under Appearance), sets its width by its edge and pins its button with its own pin; the extension can do none of these, and a side panel has no top or bottom position. It shows the steps under **Étant donné** (the first step, and the whole first page when a password is typed there and the test goes on past it), **Quand** and **Alors** (the expected results), a page a click led to set back under that click, and the last screenshot above them. These phases are guessed for the eye: nothing of them is exported. After **Pointer un résultat attendu**, the panel keeps the keyboard: `Esc` does not reach the page from there, **Annuler** in the prompt adds no step.
+- **Fenêtre de l'icône**: the popup, which closes as soon as the page is clicked; it closes itself when pointing starts.
+- **Widget sur la page**: the popup starts the recording, then a card shows in the recorded page (its top frame only): its state, the last three steps, **Résultat attendu** and **Terminer**, then **Exporter** and **Reprendre** once it ends. It is dragged with the mouse or a finger anywhere, and thrown: released, it settles against the nearest edge of the page, in a corner when it lands within 64 px of one. The arrow keys send it against an edge from its grip, `–` or `Esc` fold it into a pill with the step count, a click on the pill opens it again, and `×`, once the recording ends, takes it off for that recording. It keeps its place from page to page and from one recording to the next.
+
+The widget lives in the page without being part of it. It is drawn in a closed shadow root under `<html>`, which the page's scripts, styles and text do not reach; none of its clicks, drags or keys reaches the page's listeners or becomes a step, and a click on it leaves the keyboard in the field the tester was in. It is taken off the screen for each screenshot, and while pointing at an element, and comes back after: no screenshot shows it. Its buttons are heard from the top frame of the recorded tab only, and only while the settings choose it.
 
 ## The export
 
@@ -50,8 +60,9 @@ Without a recording, or during one, press `Alt+Shift+F`, or **Capturer un élém
 
 ## Settings
 
-The gear in the popup, or **Options** on the extension's page in the browser, opens the settings page. Each setting is saved on its own as soon as it changes, the folder as it is typed once it is valid, in the browser's local storage beside the recording; **Effacer** leaves them. Settings stored in a form this version cannot read are not replaced silently: the popup refuses to start and leads to the settings page, which shows the defaults and saves them at the first change. Only the extension's own pages may read or change the settings, start, stop or export; a page's content script may only report steps.
+The gear in the popup, or **Options** on the extension's page in the browser, opens the settings page. Each setting is saved on its own as soon as it changes, the folder as it is typed once it is valid, in the browser's local storage beside the recording; **Effacer** leaves them. Settings stored in a form this version cannot read are not replaced silently: the popup refuses to start and leads to the settings page, which shows the defaults and saves them at the first change. Only the extension's own pages may read or change the settings or start a recording; a page's content script may only report steps, except for the widget's buttons, heard from the top frame of the recorded tab while the settings choose the widget (point, stop, resume, export).
 
+- **Où suivre l'enregistrement**: the side panel (default), the popup, or the widget on the page ([Where the recording shows](#where-the-recording-shows)). The toolbar icon and `Alt+Shift+S` open the side panel with the first, the popup with the others.
 - **Dossier sur le disque**: a folder anywhere on disk, picked with **Choisir un dossier…** in the browser's folder dialog, where the export zip is written ([A folder chosen on disk](#a-folder-chosen-on-disk)); the page names it once chosen, and **Ne plus l'utiliser** forgets it. Choosing it again replaces it. Kept in the extension's IndexedDB, as the browser's handle on it, since `chrome.storage` holds only JSON; **Effacer** leaves it. A browser without the folder dialog (Brave until `brave://flags/#file-system-access-api` is enabled) greys the button and says so.
 - **Dossier sous Téléchargements**: the sub-folder of the browser's Downloads folder where the export zips land with no folder chosen on disk or when it cannot be written, and where the element cards' files always land, `stepcapture` by default. It stays under Downloads, since the extension writes through the browser's downloads. A path that leaves it (`..`, a leading `/`, a drive letter) or a name the browser's downloads refuse or rename is refused, and the page says why: `<>:"|?*%`, a control or invisible character (zero-width space, direction marks), a name that starts or ends with a space, a dot or `~`, Windows' reserved names (`CON`, `NUL`, `COM1`..., `desktop.ini`, `thumbs.db`) and the extensions Windows runs (`.lnk`, `.local`, `.url`, `.scf`, `.{...}`). These rules are Chromium's, name by name, and `e2e/settings.e2e.ts` replays the table. An export that fails all the same says why in the popup.
 - **Masquer les valeurs saisies par défaut**: ticks the popup's mask checkbox in advance, and masks an element card copied with no recording. Passwords are masked either way.
@@ -60,7 +71,7 @@ The gear in the popup, or **Options** on the extension's page in the browser, op
 
 ## Keys
 
-The keys are suggested ones: `Alt+Shift+S` (open the popup), `Alt+Shift+E` (point at an expected result) and `Alt+Shift+F` (capture an element). The browser assigns each only if no other extension holds it when Stepcapture is installed, and leaves some keys unassigned anyway (Chromium refuses `Alt+Shift+C`); a key left unassigned stays so even once freed. The settings page lists the keys the browser really assigned, says when one is not, and opens `chrome://extensions/shortcuts` (`edge://`, `brave://`), where they are set.
+The keys are suggested ones: `Alt+Shift+S` (open the side panel or the popup, as the toolbar icon does), `Alt+Shift+E` (point at an expected result) and `Alt+Shift+F` (capture an element). The browser assigns each only if no other extension holds it when Stepcapture is installed, and leaves some keys unassigned anyway (Chromium refuses `Alt+Shift+C`); a key left unassigned stays so even once freed. The settings page lists the keys the browser really assigned, says when one is not, and opens `chrome://extensions/shortcuts` (`edge://`, `brave://`), where they are set.
 
 ## Update
 

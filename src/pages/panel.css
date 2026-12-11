@@ -1,0 +1,60 @@
+/* The side panel: the popup's page (popup.css) in Chrome's panel, as wide as the tester drags it, as tall as the
+   window. The steps take the room left, under the last screenshot. */
+body {
+  width: auto;
+  min-height: 100vh;
+}
+#session {
+  flex: 1;
+  min-height: 0;
+}
+#steps {
+  max-height: none;
+  order: 0;
+}
+#empty {
+  order: 0;
+}
+#last-shot {
+  margin: 0;
+}
+#last-shot img {
+  display: block;
+  width: 100%;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+}
+#last-shot figcaption {
+  margin-top: 4px;
+  overflow: hidden;
+  font-size: 12px;
+  color: var(--muted);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+#steps li.phase {
+  display: block;
+  padding: 10px 0 4px;
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.05em;
+  text-transform: uppercase;
+  color: var(--muted);
+  counter-increment: none;
+}
+#steps li.phase::before {
+  content: none;
+}
+#steps li.phase[data-phase="then"] {
+  color: var(--expect);
+}
+#steps li.arrival {
+  font-size: 12px;
+  color: var(--muted);
+}
+#steps li.arrival .kind {
+  font-weight: 400;
+}
+#steps li.step:has(.kind[data-kind="expect"]) {
+  background: color-mix(in srgb, var(--expect-fill) 45%, transparent);
+}

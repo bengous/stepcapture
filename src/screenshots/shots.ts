@@ -1,6 +1,7 @@
 import type { Shot, ShotKey, StepDraft } from "../export/session.ts";
 import type { FieldsReport, PageMessage, RequestOf, StoredShots } from "../messages.ts";
 import { loadSettings } from "../settings/settings.ts";
+import { widgetOff } from "../widget/out-of-shot.ts";
 // The screenshot of each step, taken of the recorded tab by the service worker, with the fields that show a masked
 // value covered.
 import { coverDrawing, redrawn } from "./canvas.ts";
@@ -152,9 +153,13 @@ export function capture(tab: Tab, sent: readonly FieldsReport[] = []): Promise<C
       throw new Error("the recorded tab was not the visible one");
     }
     await slot(asked);
+    // The widget in the page is taken off before anything is measured or captured (`src/widget/out-of-shot.ts`).
+    const widgetBack = await widgetOff(tab.id);
     const during = tab.id === undefined ? null : measure(tab.id);
     during?.catch(() => {});
-    const png = await chrome.tabs.captureVisibleTab(tab.windowId, { format: "png" });
+    const png = await chrome.tabs
+      .captureVisibleTab(tab.windowId, { format: "png" })
+      .finally(widgetBack);
     const after = tab.id === undefined ? null : measure(tab.id);
     after?.catch(() => {});
     const measured = Promise.all([during, after]).then((moments) =>

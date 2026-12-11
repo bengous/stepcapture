@@ -28,6 +28,7 @@ const PROMPTS: Readonly<Record<Pointing, string>> = {
 
 let pointing: Pointing | null = null;
 let chosen: (pointing: Pointing, element: Element) => void = () => {};
+let ended: () => void = () => {};
 let gesture: { readonly x: number; readonly y: number; readonly endsAt: number } | null = null;
 
 const highlight = document.createElement("div");
@@ -132,6 +133,9 @@ function releaseGesture(): void {
 
 export function stopPointing(): void {
   pointing = null;
+  const end = ended;
+  ended = () => {};
+  end();
   hideNotice();
   highlight.remove();
   highlight.style.display = "none";
@@ -178,17 +182,24 @@ export function currentPointing(): Pointing | null {
   return pointing;
 }
 
-/** Starts pointing in the top frame; a pointing of the other kind gives way to it. */
+/** Starts pointing in the top frame; a pointing of the other kind gives way to it. `onEnd` runs as it ends. */
 export function startPointing(
   next: Pointing,
   onChosen: (pointing: Pointing, element: Element) => void,
+  onEnd: () => void = () => {},
 ): void {
-  if (pointing === next || globalThis.window !== globalThis.top) {
+  if (globalThis.window !== globalThis.top) {
+    onEnd();
+    return;
+  }
+  if (pointing === next) {
+    // The pointing under way goes on: its own `onEnd` runs as it ends.
     return;
   }
   stopPointing();
   pointing = next;
   chosen = onChosen;
+  ended = onEnd;
   showNotice(PROMPTS[next], true);
   document.documentElement.append(highlight, shield);
   shieldShadowRoots();

@@ -1,0 +1,70 @@
+<!doctype html>
+<html lang="fr" translate="no">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="google" content="notranslate" />
+    <title>Stepcapture</title>
+    <link rel="stylesheet" href="theme.css" />
+    <link rel="stylesheet" href="base.css" />
+    <link rel="stylesheet" href="popup.css" />
+    <link rel="stylesheet" href="panel.css" />
+  </head>
+  <body data-surface="panel">
+    <header class="top">
+      <h1 id="title">Stepcapture</h1>
+      <span id="summary" class="pill" role="status" aria-live="polite" hidden></span>
+      <button id="settings" type="button" class="ghost gear" title="Réglages" aria-label="Réglages">
+        ⚙︎
+      </button>
+    </header>
+    <form id="start-form">
+      <label for="name">Nom du scénario</label>
+      <input id="name" name="name" autocomplete="off" required autofocus />
+      <label class="check"
+        ><input id="mask" type="checkbox" /> Masquer toutes les valeurs saisies</label
+      >
+      <p id="mask-limit" class="muted hint">
+        Les captures recouvrent les champs et le texte qui répète une valeur tapée ou choisie.
+        Restent visibles notamment une valeur reformatée (le mois d'un calendrier) ou une valeur de
+        moins de 4 caractères que la page répète : liste complète dans le README.
+      </p>
+      <div class="actions">
+        <button id="start" type="submit" class="primary">Démarrer l'enregistrement</button>
+      </div>
+    </form>
+    <div id="settings-problem" class="problem" role="alert" hidden>
+      <p>
+        Les réglages ne se lisent plus. Ouvrez les réglages et changez une valeur pour pouvoir
+        démarrer.
+      </p>
+      <button id="fix-settings" type="button" class="primary">Ouvrir les réglages</button>
+    </div>
+    <div id="no-answer" class="problem" role="alert" hidden>
+      <p id="no-answer-text"></p>
+      <button id="retry" type="button" class="primary">Réessayer</button>
+    </div>
+    <section id="session" hidden>
+      <div class="actions">
+        <button id="pick" type="button" class="primary">
+          Pointer un résultat attendu <span id="pick-key" class="keys"></span>
+        </button>
+        <button id="export" type="button" class="primary">Valider et exporter</button>
+        <button id="stop" type="button">Terminer</button>
+        <button id="resume" type="button">Reprendre</button>
+        <button id="clear" type="button" class="ghost end">Effacer</button>
+      </div>
+      <figure id="last-shot" hidden></figure>
+      <ol id="steps"></ol>
+      <p id="empty" class="muted" hidden>Aucune étape pour l'instant.</p>
+    </section>
+    <div id="tools" class="actions">
+      <button id="copy" type="button">
+        Capturer un élément <span id="copy-key" class="keys"></span>
+      </button>
+    </div>
+    <p id="exported" class="notice" role="status" hidden></p>
+    <p id="notice" class="notice" role="status"></p>
+    <p id="error" class="error" role="alert"></p>
+    <script type="module" src="popup.js"></script>
+  </body>
+</html>

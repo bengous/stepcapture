@@ -1,12 +1,12 @@
 import { ask, NoAnswerError } from "../ask.ts";
 import { COPY_COMMAND, PICK_COMMAND } from "../commands.ts";
-import type { Session, Step } from "../export/session.ts";
+import type { Session } from "../export/session.ts";
 import type { Replies, RequestOf, RequestType } from "../messages.ts";
 import { askAccess, chosenFolder } from "../settings/disk-folder.ts";
 import { exportFailed, exportLine, PREPARING } from "./export-line.ts";
 import { askAtLoad, NO_ANSWER } from "./page-load.ts";
 import { assignedKeys, keyElements } from "./shortcuts.ts";
-import { stepLine, verbOf } from "./step-line.ts";
+import { lastShotIn, phasedItems, stepItems } from "./step-list.ts";
 
 function find<T extends Element>(selector: string, type: new () => T): T {
   const element = document.querySelector(selector);
@@ -33,6 +33,10 @@ const settingsProblem = find("#settings-problem", HTMLDivElement);
 const copyButton = find("#copy", HTMLButtonElement);
 const noAnswer = find("#no-answer", HTMLDivElement);
 const noAnswerText = find("#no-answer-text", HTMLParagraphElement);
+// The same page serves Chrome's side panel (`panel.html`), which stays open while the tester works: it does not close
+// after starting a pointing, it groups the steps by phase and shows the last screenshot.
+const inPanel = document.body.dataset["surface"] === "panel";
+const showLastShot = inPanel ? lastShotIn(find("#last-shot", HTMLElement)) : null;
 const buttons = {
   pick: find("#pick", HTMLButtonElement),
   export: find("#export", HTMLButtonElement),
@@ -44,32 +48,9 @@ const buttons = {
 const messageOf = (error: unknown): string =>
   error instanceof Error ? error.message : String(error);
 
-function stepItem(step: Step, index: number): HTMLLIElement {
-  const item = document.createElement("li");
-  const kind = document.createElement("span");
-  kind.className = "kind";
-  kind.dataset["kind"] = step.kind;
-  kind.textContent = verbOf(step);
-  const { what, detail } = stepLine(step);
-  const text = document.createElement("span");
-  text.className = "what";
-  text.textContent = what;
-  if (detail !== "") {
-    const sub = document.createElement("span");
-    sub.className = "detail";
-    sub.textContent = detail;
-    text.append(sub);
-  }
-  const remove = document.createElement("button");
-  remove.type = "button";
-  remove.textContent = "×";
-  remove.title = `Supprimer l'étape ${String(index + 1)}`;
-  remove.addEventListener("click", () => {
-    void run({ type: "delete", index });
-  });
-  item.append(kind, text, remove);
-  return item;
-}
+const removeStep = (index: number): void => {
+  void run({ type: "delete", index });
+};
 
 function showPill(text: string, state: "recording" | "ended" | "unreadable"): void {
   summary.hidden = false;
@@ -84,6 +65,7 @@ function render(session: Session | null): void {
   if (session === null) {
     title.textContent = "Stepcapture";
     summary.hidden = true;
+    void showLastShot?.([]);
     return;
   }
   title.textContent = session.name === "" ? "Scénario sans nom" : session.name;
@@ -99,8 +81,9 @@ function render(session: Session | null): void {
   buttons.export.hidden = session.recording;
   buttons.clear.hidden = false;
   empty.hidden = count > 0;
-  steps.replaceChildren(...session.steps.map((step, index) => stepItem(step, index)));
+  steps.replaceChildren(...(inPanel ? phasedItems : stepItems)(session.steps, removeStep));
   steps.lastElementChild?.scrollIntoView({ block: "end" });
+  void showLastShot?.(session.steps);
 }
 
 /** A recording that does not read stays stored: the popup shows why and offers only Effacer, so starting cannot overwrite it. */
@@ -260,14 +243,14 @@ startForm.addEventListener("submit", (event) => {
 });
 buttons.pick.addEventListener("click", () => {
   void run({ type: "pick" }).then((started) => {
-    if (started !== undefined) {
+    if (started !== undefined && !inPanel) {
       globalThis.close();
     }
   });
 });
 copyButton.addEventListener("click", () => {
   void run({ type: "copy" }).then((started) => {
-    if (started !== undefined) {
+    if (started !== undefined && !inPanel) {
       globalThis.close();
     }
   });
@@ -283,7 +266,11 @@ for (const opener of [
   find("#fix-settings", HTMLButtonElement),
 ]) {
   opener.addEventListener("click", () => {
-    void chrome.runtime.openOptionsPage().then(() => globalThis.close());
+    void chrome.runtime.openOptionsPage().then(() => {
+      if (!inPanel) {
+        globalThis.close();
+      }
+    });
   });
 }
 chrome.storage.onChanged.addListener((changes) => {

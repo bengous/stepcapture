@@ -1,0 +1,433 @@
+// Where the recording shows, as the settings choose: the toolbar icon opens the side panel by default and the popup
+// otherwise; the side panel's page groups the steps by phase and shows the last screenshot; the widget appears in the
+// top frame of the recorded page only, folds, unfolds, is dragged to an edge with the mouse and sent to another with
+// the arrow keys, keeps its place across pages, and none of it reaches the page: no event the page listens to, no
+// step, no focus taken from the field the tester is in. Its buttons point at an expected result, stop and export, and
+// no exported screenshot shows it, while a screenshot of the page taken meanwhile does. On the kit's form, in
+// Playwright's Chromium with the unpacked extension. Usage: bun e2e/widget.e2e.ts (after bun run build).
+import type { CDPSession, Page } from "playwright";
+import { z } from "zod";
+
+import { SessionSchema } from "../src/export/session.ts";
+import type { Surface } from "../src/settings/defaults.ts";
+import { DARK } from "../src/theme/palette.ts";
+import { launch, popupDriver, readExport, rgbOf, startApp } from "./kit.ts";
+import { colourIn } from "./pixels.ts";
+import type { Box } from "./pixels.ts";
+
+const { server, origin } = startApp();
+const { context, worker, port } = await launch({ headless: true });
+const popup = popupDriver(worker, port);
+const failures: string[] = [];
+const workerErrors: string[] = [];
+worker.on("console", (message) => {
+  if (message.type() === "error") {
+    workerErrors.push(message.text());
+  }
+});
+
+function check(name: string, passed: boolean, detail = ""): void {
+  console.log(`${passed ? "ok  " : "FAIL"} ${name}${passed || detail === "" ? "" : `\n${detail}`}`);
+  if (!passed) {
+    failures.push(name);
+  }
+}
+
+const PlaceSchema = z.object({ x: z.number(), y: z.number(), open: z.boolean() });
+const KeptSchema = z.object({ place: PlaceSchema }).loose();
+const ExportedJson = z.object({ steps: z.array(z.object({ shot: z.string().nullable() })) });
+/** The widget's card in the theme's dark scheme, as a screenshot shows it. */
+const WIDGET_FILL = rgbOf(DARK.surface) as [number, number, number];
+
+async function session(): Promise<z.infer<typeof SessionSchema> | null> {
+  const stored: unknown = await worker.evaluate(
+    async () => (await chrome.storage.local.get("session"))["session"] ?? null,
+  );
+  return SessionSchema.nullable().parse(stored);
+}
+
+const stepCount = async (): Promise<number> => (await session())?.steps.length ?? 0;
+
+async function until(
+  what: string,
+  test: () => Promise<boolean>,
+  tries = 50,
+  everyMs = 100,
+): Promise<boolean> {
+  for (let tried = 0; tried < tries; tried += 1) {
+    if (await test()) {
+      return true;
+    }
+    await Bun.sleep(everyMs);
+  }
+  console.log(`(waited for ${what} in vain)`);
+  return false;
+}
+
+async function place(): Promise<z.infer<typeof PlaceSchema> | null> {
+  const kept: unknown = await worker.evaluate(
+    async () => (await chrome.storage.local.get("widget"))["widget"] ?? null,
+  );
+  return KeptSchema.nullable().parse(kept)?.place ?? null;
+}
+
+interface Node {
+  readonly nodeId: number;
+  readonly attributes?: readonly string[];
+  readonly children?: readonly Node[];
+  readonly shadowRoots?: readonly Node[];
+}
+
+/** The node of the page's tree, closed shadow roots included, whose attribute `name` holds the word `word`. */
+function findNode(node: Node, name: string, word: string): Node | null {
+  const attributes = node.attributes ?? [];
+  for (let at = 0; at < attributes.length; at += 2) {
+    if (attributes[at] === name && (attributes[at + 1] ?? "").split(" ").includes(word)) {
+      return node;
+    }
+  }
+  for (const child of [...(node.shadowRoots ?? []), ...(node.children ?? [])]) {
+    const found = findNode(child, name, word);
+    if (found !== null) {
+      return found;
+    }
+  }
+  return null;
+}
+
+/** Where a part of the widget is drawn, read through DevTools, which sees into its closed shadow root. */
+async function partOf(
+  cdp: CDPSession,
+  name: string,
+  word: string,
+): Promise<(Box & { readonly nodeId: number }) | null> {
+  const { root } = (await cdp.send("DOM.getDocument", { depth: -1, pierce: true })) as {
+    root: Node;
+  };
+  const node = findNode(root, name, word);
+  if (node === null) {
+    return null;
+  }
+  const { model } = await cdp.send("DOM.getBoxModel", { nodeId: node.nodeId });
+  const [x = 0, y = 0, right = 0, , , bottom = 0] = model.border;
+  return { x, y, width: right - x, height: bottom - y, nodeId: node.nodeId };
+}
+
+async function clickPart(app: Page, cdp: CDPSession, name: string, word: string): Promise<void> {
+  const part = await partOf(cdp, name, word);
+  if (part === null) {
+    throw new Error(`The widget shows no ${name}=${word}.`);
+  }
+  await app.mouse.click(part.x + part.width / 2, part.y + part.height / 2);
+}
+
+/** What the page itself heard, by listeners on its window and document, capturing, as a page's own would be. */
+const heard = (app: Page): Promise<string[]> =>
+  app.evaluate(() => (globalThis as unknown as { heard: string[] }).heard.splice(0));
+
+const widgetShown = (app: Page): Promise<boolean> =>
+  app.evaluate(() => {
+    const host = document.querySelector("stepcapture-widget");
+    return host !== null && getComputedStyle(host).visibility === "visible";
+  });
+
+/** Chooses where the recording shows, as the settings page saves it. */
+async function chooseSurface(surface: Surface): Promise<void> {
+  await worker.evaluate(async (chosen) => {
+    await chrome.storage.local.set({
+      settings: {
+        folder: "stepcapture",
+        maskByDefault: false,
+        imageFormat: "png",
+        surface: chosen,
+      },
+    });
+  }, surface);
+}
+
+// The toolbar icon: the side panel by default, the popup once the widget is chosen.
+const opens = (): Promise<{ popup: string; panel: boolean }> =>
+  worker.evaluate(async () => ({
+    popup: await chrome.action.getPopup({}),
+    panel: (await chrome.sidePanel.getPanelBehavior()).openPanelOnActionClick ?? false,
+  }));
+await until("the toolbar icon to be set", async () => (await opens()).panel);
+const byDefault = await opens();
+check(
+  "by default the toolbar icon opens the side panel, not the popup",
+  byDefault.panel && byDefault.popup === "",
+  JSON.stringify(byDefault),
+);
+await worker.evaluate(async () => {
+  await chrome.storage.local.set({
+    settings: {
+      folder: "stepcapture",
+      maskByDefault: false,
+      imageFormat: "png",
+      surface: "widget",
+    },
+  });
+});
+await until("the popup to come back", async () => (await opens()).popup.endsWith("popup.html"));
+const withWidget = await opens();
+check(
+  "with the widget chosen, the toolbar icon opens the popup",
+  !withWidget.panel && withWidget.popup.endsWith("popup.html"),
+  JSON.stringify(withWidget),
+);
+
+const app = await context.newPage();
+const cdp = await context.newCDPSession(app);
+await app.goto(`${origin}/form`);
+await app.bringToFront();
+await popup.open();
+await popup.start("Widget");
+await until("the first step", async () => (await stepCount()) >= 1);
+check("the widget shows in the recorded page", await until("the widget", () => widgetShown(app)));
+const frame = app.frames().find((one) => one.url().endsWith("/frame"));
+check(
+  "the widget shows in the top frame only, not in the page's frame",
+  (await frame?.evaluate(() => document.querySelector("stepcapture-widget") === null)) === true,
+);
+check(
+  "the page cannot read into the widget: its shadow root is closed",
+  await app.evaluate(() => document.querySelector("stepcapture-widget")?.shadowRoot === null),
+);
+
+await app.evaluate(() => {
+  const heardList: string[] = [];
+  (globalThis as unknown as { heard: string[] }).heard = heardList;
+  for (const type of ["pointerdown", "mousedown", "click", "keydown", "focusin", "focusout"]) {
+    for (const target of [globalThis, document]) {
+      target.addEventListener(type, () => heardList.push(type), true);
+    }
+  }
+});
+
+await clickPart(app, cdp, "data-act", "fold");
+await until("the widget to fold", async () => (await place())?.open === false);
+check(
+  "the fold button folds the widget into a pill, and it is kept",
+  (await place())?.open === false,
+);
+await clickPart(app, cdp, "data-act", "unfold");
+await until("the widget to unfold", async () => (await place())?.open === true);
+check("the pill unfolds it", (await place())?.open === true);
+// The card fades in for a moment: the grip is read once it stands still.
+await Bun.sleep(400);
+
+const grip = await partOf(cdp, "class", "grip");
+if (grip === null) {
+  throw new Error("The widget shows no grip.");
+}
+const from = { x: grip.x + grip.width / 2, y: grip.y + grip.height / 2 };
+await app.mouse.move(from.x, from.y);
+await app.mouse.down();
+for (let move = 1; move <= 12; move += 1) {
+  await app.mouse.move(from.x - (from.x - 180) * (move / 12), from.y - 200 * (move / 12));
+  await Bun.sleep(16);
+}
+await Bun.sleep(150);
+await app.mouse.up();
+await until("the widget to settle on the left edge", async () => (await place())?.x === 0);
+const dropped = await place();
+check(
+  "a drag drops the widget against the nearest edge, the left one",
+  dropped?.x === 0,
+  JSON.stringify(dropped),
+);
+const card = await partOf(cdp, "class", "w");
+await Bun.sleep(600);
+const settled = await partOf(cdp, "class", "w");
+check(
+  "it settles at the gap from the edge",
+  settled !== null && Math.abs(settled.x - 12) <= 1,
+  JSON.stringify({ card, settled }),
+);
+
+await cdp.send("DOM.focus", { nodeId: (await partOf(cdp, "class", "grip"))?.nodeId ?? 0 });
+await app.keyboard.press("ArrowUp");
+await until("the widget to go up", async () => (await place())?.y === 0);
+check("an arrow key sends it against the top edge", (await place())?.y === 0);
+await app.keyboard.press("ArrowDown");
+await until("the widget to go down", async () => (await place())?.y === 1);
+check("and another against the bottom edge", (await place())?.y === 1);
+// The tester types in a field, then folds, unfolds and drags the widget: the field keeps the focus, nothing is heard.
+await app.locator("#q").click();
+await app.keyboard.type("Dub");
+await heard(app);
+const before = await stepCount();
+await clickPart(app, cdp, "data-act", "fold");
+await clickPart(app, cdp, "data-act", "unfold");
+await Bun.sleep(400);
+const dragFrom = await partOf(cdp, "class", "grip");
+await app.mouse.move((dragFrom?.x ?? 0) + 10, (dragFrom?.y ?? 0) + 2);
+await app.mouse.down();
+await app.mouse.move(400, 300, { steps: 8 });
+await app.mouse.move(60, 500, { steps: 8 });
+await app.mouse.up();
+await Bun.sleep(300);
+const pageHeard = await heard(app);
+check(
+  "the page hears none of the clicks and drags on the widget",
+  pageHeard.length === 0,
+  pageHeard.join(", "),
+);
+check(
+  "the field the tester was in keeps the focus",
+  await app.evaluate(() => document.activeElement?.id === "q"),
+);
+await Bun.sleep(800);
+check("no step is recorded for the widget's gestures", (await stepCount()) === before);
+
+await app.locator("#mat-input-3").fill("Dupont");
+await app.locator("#canton").selectOption("Valais");
+await app.locator("text=Actif").click();
+await app.locator('button[type="submit"]').first().click();
+await app.waitForURL(/\/done/u);
+await until(
+  "the steps of the form, up to the next page",
+  async () => (await session())?.steps.at(-1)?.url.endsWith("/done") === true,
+);
+check("the widget shows again on the next page", await until("the widget", () => widgetShown(app)));
+await Bun.sleep(500);
+const nextPage = await partOf(cdp, "class", "w");
+check(
+  "where the tester left it",
+  nextPage !== null && Math.abs(nextPage.x - 12) <= 1,
+  JSON.stringify(nextPage),
+);
+
+await Bun.sleep(1200);
+await until("the widget", () => widgetShown(app));
+const pageShot = await app.screenshot();
+const strip: Box = { x: 0, y: 0, width: 330, height: 800 };
+const inPage = await colourIn(
+  app,
+  `data:image/png;base64,${pageShot.toString("base64")}`,
+  strip,
+  WIDGET_FILL,
+);
+
+const expecting = await stepCount();
+await clickPart(app, cdp, "data-act", "pick");
+check(
+  "pointing an expected result takes the widget off",
+  await until("the widget to go", async () => !(await widgetShown(app))),
+);
+app.once("dialog", (dialog) => {
+  void dialog.accept("L'employé est créé");
+});
+await app.locator(".toast").click();
+await until("the expected result", async () => (await stepCount()) > expecting);
+const expected = (await session())?.steps.find((step) => step.kind === "expect");
+check(
+  "the widget's button points an expected result",
+  expected?.note === "L'employé est créé",
+  JSON.stringify((await session())?.steps.map(({ kind }) => kind)),
+);
+check("the widget comes back after", await until("the widget", () => widgetShown(app)));
+
+await Bun.sleep(800);
+await clickPart(app, cdp, "data-act", "stop");
+await until("the recording to stop", async () => (await session())?.recording === false);
+check("its stop button ends the recording", (await session())?.recording === false);
+await until("the export button", async () => (await partOf(cdp, "data-act", "export")) !== null);
+const downloadsBefore = await worker.evaluate(
+  async () => (await chrome.downloads.search({})).length,
+);
+await clickPart(app, cdp, "data-act", "export");
+const zipPath = await (async (): Promise<string> => {
+  for (let tried = 0; tried < 100; tried += 1) {
+    const [done] = await worker.evaluate(async (count) => {
+      const all = await chrome.downloads.search({ orderBy: ["-startTime"] });
+      return all.length > count
+        ? all.filter(({ state }) => state === "complete").map(({ filename }) => filename)
+        : [];
+    }, downloadsBefore);
+    if (done !== undefined) {
+      return done;
+    }
+    await Bun.sleep(200);
+  }
+  throw new Error("The export did not complete.");
+})();
+check("its export button writes the zip", zipPath.endsWith(".zip"), zipPath);
+
+const zip = await readExport(zipPath);
+const files = ExportedJson.parse(JSON.parse(zip.json)).steps.flatMap(({ shot }) =>
+  shot === null ? [] : [shot],
+);
+const counts = await Promise.all(
+  files.map((file) => {
+    const bytes = zip.entries.get(file);
+    return bytes === undefined
+      ? -1
+      : colourIn(
+          app,
+          `data:image/png;base64,${Buffer.from(bytes).toString("base64")}`,
+          strip,
+          WIDGET_FILL,
+        );
+  }),
+);
+check(
+  "the check sees the widget in a screenshot of the page taken meanwhile",
+  inPage > 2000,
+  String(inPage),
+);
+check(
+  "no exported screenshot shows the widget",
+  files.length >= 6 && counts.every((count) => count >= 0 && count < 50),
+  `${String(files.length)} screenshots, widget pixels: ${counts.join(", ")}`,
+);
+
+await chooseSurface("popup");
+check(
+  "choosing the popup takes the widget off the page",
+  await until(
+    "the widget to go",
+    async () => await app.evaluate(() => document.querySelector("stepcapture-widget") === null),
+  ),
+);
+await chooseSurface("widget");
+await until("the widget", () => widgetShown(app));
+await clickPart(app, cdp, "data-act", "dismiss");
+check(
+  "its × takes it off for this recording",
+  await until(
+    "the widget to go",
+    async () => await app.evaluate(() => document.querySelector("stepcapture-widget") === null),
+  ),
+);
+await app.reload();
+await Bun.sleep(800);
+check(
+  "and it stays off on the next page",
+  await app.evaluate(() => document.querySelector("stepcapture-widget") === null),
+);
+
+const panel = await context.newPage();
+await panel.goto(`chrome-extension://${new URL(worker.url()).host}/panel.html`);
+await panel.waitForSelector("#steps li.step");
+const bands = await panel.locator("#steps li.phase").allTextContents();
+check(
+  "the side panel groups the steps under their phases",
+  bands.join(" / ") === "Étant donné / Quand / Alors",
+  bands.join(" / "),
+);
+check(
+  "and shows the last screenshot",
+  await panel
+    .locator("#last-shot img")
+    .evaluate((image) => image instanceof HTMLImageElement && image.naturalWidth > 0),
+);
+check("the service worker logs no error", workerErrors.length === 0, workerErrors.join("\n"));
+
+await context.close();
+await server.stop(true);
+if (failures.length > 0) {
+  console.log(`\n${String(failures.length)} check(s) failed.`);
+  process.exit(1);
+}
+console.log("\nAll widget checks passed.");

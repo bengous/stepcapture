@@ -945,7 +945,12 @@ export function popupDriver(worker: Worker, port: number): PopupDriver {
   }
 
   async function open(): Promise<void> {
-    await worker.evaluate(() => chrome.action.openPopup());
+    // The settings may have the toolbar icon open the side panel, which serves the same page: the popup is set back
+    // for the check, which opens it as the icon would.
+    await worker.evaluate(async () => {
+      await chrome.action.setPopup({ popup: "popup.html" });
+      await chrome.action.openPopup();
+    });
     await attach();
   }
 

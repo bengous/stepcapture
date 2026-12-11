@@ -4,7 +4,7 @@
 import type { Followed } from "./export/downloads.ts";
 import type { Exported, ExportState } from "./export/export.ts";
 import { StepDraftSchema, TargetSchema } from "./export/session.ts";
-import type { Immutable, Session, ShotKey } from "./export/session.ts";
+import type { Immutable, Session, ShotKey, Step } from "./export/session.ts";
 import type { Settings, SettingsRead } from "./settings/defaults.ts";
 import { SettingsSchema } from "./settings/settings.ts";
 import { z } from "./zod.ts";
@@ -56,6 +56,22 @@ export const FieldsReportSchema = z.object({
 });
 export type FieldsReport = Immutable<z.infer<typeof FieldsReportSchema>>;
 
+/**
+ * Where the widget stands in the page (`src/widget/`): `x` and `y` place it in the room the viewport leaves around it,
+ * 0 at the left or top edge, 1 at the right or bottom one, so that it keeps its edge as the window or the widget
+ * changes size; `open` when it shows its card rather than its pill.
+ */
+export const WidgetPlaceSchema = z.object({
+  x: z.number().min(0).max(1),
+  y: z.number().min(0).max(1),
+  open: z.boolean(),
+});
+export type WidgetPlace = z.infer<typeof WidgetPlaceSchema>;
+
+/** What the widget's buttons ask: point an expected result, stop, record again, export, or leave this recording. */
+export const WIDGET_ACTIONS = ["pick", "stop", "resume", "export", "dismiss"] as const;
+export type WidgetAction = (typeof WIDGET_ACTIONS)[number];
+
 export const RequestSchema = z.discriminatedUnion("type", [
   z.object({ type: z.literal("status") }),
   // A typed field's step comes with the fields of the top frame measured as it was left, before the page changes.
@@ -83,6 +99,9 @@ export const RequestSchema = z.discriminatedUnion("type", [
     image: z.templateLiteral(["data:image/png;base64,", z.string()]).nullable(),
     imageError: z.string().nullable(),
   }),
+  // The widget in the recorded page: what its buttons ask, and where the tester left it.
+  z.object({ type: z.literal("widget"), action: z.enum(WIDGET_ACTIONS) }),
+  z.object({ type: z.literal("widget-place"), place: WidgetPlaceSchema }),
   z.object({ type: z.literal("getSettings") }),
   z.object({
     type: z.literal("saveSettings"),
@@ -95,7 +114,12 @@ export type RequestType = Request["type"];
 export type RequestOf<K extends RequestType> = Extract<Request, { readonly type: K }>;
 
 export interface Replies {
-  readonly status: { readonly recording: boolean; readonly maskValues: boolean };
+  /** `widget` to the top frame of the recorded tab, when the widget shows there. */
+  readonly status: {
+    readonly recording: boolean;
+    readonly maskValues: boolean;
+    readonly widget: WidgetView | null;
+  };
   readonly step: null;
   readonly fields: null;
   readonly start: null;
@@ -117,6 +141,8 @@ export interface Replies {
   readonly copy: null;
   /** The files are started; a `card-saved` message tells the page what became of them. */
   readonly "save-card": null;
+  readonly widget: null;
+  readonly "widget-place": null;
   readonly getSettings: SettingsRead;
   readonly saveSettings: Settings;
 }
@@ -135,6 +161,27 @@ export function done<K extends RequestType>(_type: K, result: Replies[K]): Answe
   return { ok: true, result };
 }
 
+/** A step as the widget lists it: its number, its kind, the verb and what it acted on. */
+export interface WidgetLine {
+  readonly number: number;
+  readonly kind: Step["kind"];
+  readonly verb: string;
+  readonly what: string;
+}
+
+/** What the widget in the recorded page shows, as the service worker sends it. */
+export interface WidgetView {
+  readonly recording: boolean;
+  readonly name: string;
+  readonly count: number;
+  /** The last steps, oldest first. */
+  readonly last: readonly WidgetLine[];
+  /** What became of the last export, as the popup says it; empty before any. */
+  readonly exported: string;
+  readonly exportFailed: boolean;
+  readonly place: WidgetPlace;
+}
+
 /** What the service worker tells the recorder of a page. */
 export type PageMessage =
   | { readonly type: "state"; readonly recording: boolean; readonly maskValues: boolean }
@@ -144,7 +191,14 @@ export type PageMessage =
   | { readonly type: "fields"; readonly round: string }
   /** Whether a view transition runs: a frame in one answers `true`, the others do not answer. */
   | { readonly type: "transition" }
-  | { readonly type: "card-saved"; readonly files: readonly Pick<Followed, "file" | "arrival">[] };
+  | { readonly type: "card-saved"; readonly files: readonly Pick<Followed, "file" | "arrival">[] }
+  /** To the top frame: the widget as it now stands, or `null` to take it off. */
+  | { readonly type: "widget"; readonly view: WidgetView | null }
+  /**
+   * To the top frame, around each capture: `on` takes the widget off the screen, and its answer `true` comes once the
+   * page has been drawn without it; then it comes back.
+   */
+  | { readonly type: "capturing"; readonly on: boolean };
 
 /** What `chrome.storage.local` holds: the recording, and one data URL per screenshot. */
 export type StoredShots = Record<ShotKey, string>;
