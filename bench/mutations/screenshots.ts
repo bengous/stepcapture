@@ -1,7 +1,8 @@
 // The protections of the screenshots' covers for frames drawn at another size (#62) or turned and mirrored (#95), for
 // frames scrolled or nested in a scaled frame (#65), against a view transition's old view (#60), and of the one capture
-// taken again as a transition ends (#103), and of the redrawing of a capture that only the headless flow sees (its
-// encoding, its covers, its format): `bun run bench mutate bench/mutations/screenshots.ts`. Each must turn its check red.
+// taken again as a transition ends (#103), and of the redrawing of a capture: its encoding, its covers and its format,
+// which only the headless flow sees, and whether a step's PNG is redrawn at all, which `shots.test.ts` counts:
+// `bun run bench mutate bench/mutations/screenshots.ts`. Each must turn its check red.
 import type { Mutation } from "../mutate.ts";
 
 export const mutations: readonly Mutation[] = [
@@ -220,20 +221,20 @@ export const mutations: readonly Mutation[] = [
     file: "src/screenshots/shots.ts",
     from: "jpeg || (covers !== null && covers.rects.length > 0)",
     to: "jpeg && (covers !== null && covers.rects.length > 0)",
-    checks: ["e2e:shot-mask"],
+    checks: ["unit:src/screenshots/shots.test.ts", "e2e:shot-mask"],
   },
   {
     name: "a PNG capture redrawn only when nothing is to be covered",
     file: "src/screenshots/shots.ts",
     from: "jpeg || (covers !== null && covers.rects.length > 0)",
     to: "jpeg || (covers === null && covers.rects.length > 0)",
-    checks: ["e2e:shot-mask"],
+    checks: ["unit:src/screenshots/shots.test.ts", "e2e:shot-mask"],
   },
   {
     name: "a PNG capture redrawn whenever covers were sought, none drawn or not",
     file: "src/screenshots/shots.ts",
     from: "jpeg || (covers !== null && covers.rects.length > 0)",
     to: "jpeg || (covers !== null || covers.rects.length > 0)",
-    checks: ["e2e:shot-mask", "e2e:export"],
+    checks: ["unit:src/screenshots/shots.test.ts"],
   },
 ];
