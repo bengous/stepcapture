@@ -85,7 +85,7 @@ export const scenarios: readonly Scenario[] = [
     ],
     known: [
       { secret: "Dunlin-Code-2187", why: "the page shows it before it is typed (#70)" },
-      { secret: "Emu", why: "under four characters, the README's floor" },
+      { secret: "Emu", why: "under four characters, the floor docs/masking.md declares" },
     ],
     visible: ["Profil", "Afficher le résumé", "Terminer"],
     minSteps: 14,

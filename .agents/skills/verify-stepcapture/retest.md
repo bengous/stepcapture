@@ -27,10 +27,10 @@ The bench records with main's scenarios whatever `--head` builds. Read this skil
 
 ## Tagging a finding
 
-- **IMPORTANT** blocks the merge: a promise broken (a value the mask hides shows in the export, the popup, an element card or an image; a network call; a permission or an export format changed without agreement), the branch worse than main on what main did (a leak, a step lost, a locator a replay no longer follows, a text main kept readable and a tester needs, such as a heading or the next button's name, now masked), a claim of the proof sheet that does not hold, or the README or `docs/masking.md` saying something false about what is masked.
+- **IMPORTANT** blocks the merge: a promise broken (a value the mask hides shows in the export, the popup, an element card or an image; a network call; a permission or an export format changed without agreement), the branch worse than main on what main did (a leak, a step lost, a locator a replay no longer follows, a text main kept readable and a tester needs, such as a heading or the next button's name, now masked), a claim of the proof sheet that does not hold, or `docs/masking.md` or `docs/limits.md` saying something false about what is masked.
 - **NIT** does not block: wording, a protection no check turns red (`GREEN` in `mutate`), a test that could be tighter, a case worse than main that is narrow and that you name with why. The author fixes it or answers in a line.
 - **SIMPLIFY** does not block: a smaller design that does the same, proposed as `review.md` says.
-- **PRE-EXISTING** does not block: what main does too (shown with main's build) or what the README already declares as a limit. You open an issue with the facts observed, and name it in your comment.
+- **PRE-EXISTING** does not block: what main does too (shown with main's build) or what `docs/masking.md` or `docs/limits.md` already declares as a limit. You open an issue with the facts observed, and name it in your comment.
 
 ## The next rounds
 

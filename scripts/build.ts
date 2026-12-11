@@ -12,7 +12,7 @@ const root = join(import.meta.dir, "..");
 const source = join(root, "src");
 const output = join(root, "dist");
 
-// The runtime promises that it sends nothing over the network (the README's Network), and the extension CSP forbids
+// The runtime promises that it sends nothing over the network (`docs/install.md`, Network), and the extension CSP forbids
 // evaluating strings: a dependency that brings either in fails the build here, before a browser refuses it.
 const FORBIDDEN =
   /\b(?:eval|fetch|importScripts)\s*\(|\bnew\s+(?:Function|XMLHttpRequest|WebSocket|EventSource)\b|\bsendBeacon\b/u;

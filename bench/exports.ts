@@ -98,7 +98,7 @@ export interface Shown {
   /** file name and count, `steps.md ×3`. */
   readonly where: string;
   readonly total: number;
-  /** The README's reason when the scenario declares it a known limit, else "". */
+  /** The docs' reason when the scenario declares it a known limit, else "". */
   readonly known: string;
 }
 

@@ -12,8 +12,8 @@ Read this before you open a pull request. You prove the change; the re-tester re
 6. For a promise:
    - Attack around your fix: the same leak in the forms next to it (the value as a number, in an attribute, in a frame, in a shadow root, in another script, a text long enough to break a `RegExp`), each kept as a trap (`bench.md`, "A new trap").
    - `bun run bench mutate` on each protection, with the check that holds it: a protection only another one covers is untested.
-   - Correct what the change makes false in the README's "What stays visible" and "Limits" and in `docs/masking.md`, and add the limit you measured.
-7. Docs: correct what the change makes false in `AGENTS.md`, the rules, this skill and the README, and add what cost you time and the code does not show (`AGENTS.md`, "Keeping these instructions true"). A change to `dist/` adds its fragment (`release.md`).
+   - Correct what the change makes false in `docs/masking.md` (its "What stays visible") and `docs/limits.md`, and add the limit you measured.
+7. Docs: correct what the change makes false in `AGENTS.md`, the rules, this skill, the README and `docs/`, and add what cost you time and the code does not show (`AGENTS.md`, "Keeping these instructions true"). A change to `dist/` adds its fragment (`release.md`).
 
 ## The proof sheet
 

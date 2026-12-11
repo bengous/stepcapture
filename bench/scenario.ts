@@ -34,7 +34,7 @@ export interface Scenario {
   /** Must not appear in steps.md, steps.json, the popup's lines or a card when values are masked. */
   readonly secrets: readonly Secret[];
   /**
-   * May appear when masked: a limit the README declares, with its reason. A trap's `leaks` check ignores these;
+   * May appear when masked: a limit `docs/masking.md` or `docs/limits.md` declares, with its reason. A trap's `leaks` check ignores these;
    * `compare` still says when the branch shows one that main did not.
    */
   readonly known?: readonly { readonly secret: Secret; readonly why: string }[];

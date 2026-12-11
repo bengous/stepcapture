@@ -55,7 +55,7 @@ export const scenarios: readonly Scenario[] = [
     known: [
       {
         secret: "Ombre-Fermee-4403",
-        why: "a closed shadow root is out of the recorder's reach, declared in the README",
+        why: "a closed shadow root is out of the recorder's reach, declared in docs/masking.md",
       },
     ],
     visible: ["Publier", "Fin"],

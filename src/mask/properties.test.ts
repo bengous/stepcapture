@@ -1,6 +1,6 @@
 // The rules the mask keeps for any value and any page text, each checked on inputs a seeded generator makes: no leak,
 // no throw and no pattern built from a value, not more than the value, the same text masked twice or in another order
-// of values. A failing rule prints its seed and the smallest input found that breaks it. A limit the README declares is
+// of values. A failing rule prints its seed and the smallest input found that breaks it. A limit the docs declare is
 // named where a rule makes room for it; a defect found and not fixed yet is a `test.failing` example at the end, which
 // turns red once it is fixed.
 //
@@ -352,7 +352,7 @@ const VARIANTS = {
 type Variant = keyof typeof VARIANTS;
 const CASE: ReadonlySet<Variant> = new Set(["upper", "lower"]);
 // What the screenshots' net claims: a field's value as it holds it, its accents and the Unicode form of its letters
-// aside (README, "What else the mask is measured to leave").
+// aside (`docs/masking.md`, "What else the mask is measured to leave").
 const IMAGE_VARIANTS: readonly Variant[] = [
   "asTyped",
   "nfc",
@@ -380,7 +380,7 @@ const lettersOf = (text: string): string => loosened(text).text.trim();
 
 /**
  * Why the case of `value` may leave it readable, as a limit: a letter whose capital is written with two that are not its
- * decomposition (README, "a letter spelt as two": Greek's `ᾳ` as `ΑΙ`, its iota subscript an accent a page may leave
+ * decomposition (`docs/masking.md`, "a letter spelt as two": Greek's `ᾳ` as `ΑΙ`, its iota subscript an accent a page may leave
  * out). `null` when its case is matched.
  */
 function caseLimit(value: string): string | null {
@@ -390,14 +390,14 @@ function caseLimit(value: string): string | null {
       .map((one) => lettersOf(one))
       .find((one) => one !== lettersOf(char));
     if (capital !== undefined && Array.from(capital).length > Array.from(lettersOf(char)).length) {
-      return `README: a letter spelt as two (${char} as ${capital})`;
+      return `docs/masking.md: a letter spelt as two (${char} as ${capital})`;
     }
   }
   return null;
 }
 
 /**
- * Why `value`, written back by `variants`, may stay readable, as a limit the README or `docs/masking.md` declares;
+ * Why `value`, written back by `variants`, may stay readable, as a limit `docs/masking.md` or `docs/limits.md` declares;
  * `null` when it must be masked.
  */
 function limitOf(value: string, variants: readonly Variant[]): string | null {
@@ -737,7 +737,7 @@ describe("no leak", () => {
     );
   });
 
-  test("the screenshots' net finds a field's value written back as the README says", async () => {
+  test("the screenshots' net finds a field's value written back as docs/masking.md says", async () => {
     await holds(
       "no leak in the screenshots' net",
       600,
