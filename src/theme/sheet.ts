@@ -1,7 +1,7 @@
 // The theme as CSS: the variables of `palette.ts`, light and dark, and the fonts' faces. The build writes it as
 // `dist/theme.css` for the popup and the settings page, with the fonts as files of the extension; the report writes it
 // into its own page, with the fonts inside it as data URLs.
-import { DARK, FONT_FILES, LIGHT, MONO, SANS, type Scheme } from "./palette.ts";
+import { DARK, FONT_FILES, LIGHT, MONO, PAGE, SANS, type Scheme } from "./palette.ts";
 
 const kebab = (name: string): string =>
   name.replaceAll(/[A-Z]/gu, (letter) => `-${letter.toLowerCase()}`);
@@ -21,7 +21,8 @@ export function themeSheet(fontUrl: (file: string) => string): string {
   return [
     "/* Stepcapture's theme, written from src/theme/palette.ts: change a colour or a font there. */",
     ...faces,
-    `:root {\n${variables(LIGHT)}\n  --sans: ${SANS};\n  --mono: ${MONO};\n  color-scheme: light dark;\n}`,
+    // The frame around a step's element is drawn on a screenshot, the same in light and dark.
+    `:root {\n${variables(LIGHT)}\n  --highlight: ${PAGE.highlight};\n  --highlight-edge: ${PAGE.highlightEdge};\n  --sans: ${SANS};\n  --mono: ${MONO};\n  color-scheme: light dark;\n}`,
     `@media (prefers-color-scheme: dark) {\n  :root {\n${variables(DARK).replaceAll(/^/gmu, "  ")}\n  }\n}`,
     "",
   ].join("\n");

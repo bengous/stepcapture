@@ -16,6 +16,18 @@ export function intersect(one: Rect, other: Rect): Rect | null {
     : null;
 }
 
+/** Where a frame element's content box, its document's viewport, starts inside its border box: border and padding. */
+export function contentInset(
+  frame: Element,
+  view: Window,
+): { readonly x: number; readonly y: number } {
+  const style = view.getComputedStyle(frame);
+  return {
+    x: frame.clientLeft + (Number.parseFloat(style.paddingLeft) || 0),
+    y: frame.clientTop + (Number.parseFloat(style.paddingTop) || 0),
+  };
+}
+
 export function moved(rect: Rect, by: { readonly x: number; readonly y: number }): Rect {
   return { ...rect, left: rect.left + by.x, top: rect.top + by.y };
 }

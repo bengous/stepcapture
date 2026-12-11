@@ -38,6 +38,7 @@ function element(
     note,
     shot: null,
     shotError: "none",
+    highlight: null,
     target: {
       description: { tag: "input", role, name, label, text, heading: "", openingTag: "<input>" },
       xpaths: [],
@@ -74,6 +75,7 @@ describe("stepLine", () => {
         note: "",
         shot: null,
         shotError: "none",
+        highlight: null,
       }),
     ).toEqual({ what: "/dossiers?page=2", detail: "Dossiers" });
   });
@@ -205,6 +207,7 @@ describe("verbOf", () => {
         note: "",
         shot: null,
         shotError: "none",
+        highlight: null,
       }),
     ).toBe("Ouvrir");
   });

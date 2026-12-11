@@ -343,9 +343,11 @@ try {
     fill?.target?.xpaths[0]?.matches === 1,
     fill?.target?.xpaths[0]?.xpath,
   );
-  const images = [...zip.entries.keys()].filter((name) => name.endsWith(".png"));
+  const images = [...zip.entries.keys()].filter(
+    (name) => name.endsWith(".png") && !name.endsWith("-framed.png"),
+  );
   check(
-    "every step has its screenshot in the zip, as steps.md cites it",
+    "every step has its screenshot in the zip, as steps.md cites it, its framed copy beside it",
     images.length === steps.length &&
       steps.every(({ shot }) => shot !== null) &&
       exportMismatch(zip) === "",

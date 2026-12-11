@@ -7,6 +7,7 @@
 // frame of another origin shows a password.
 
 import type { FieldsReport, Rect } from "../messages.ts";
+import { intersect } from "./visible.ts";
 
 /** What the frames of the tab said at one moment of a capture: the top frame, and the frames of another origin. */
 export interface Measured {
@@ -30,16 +31,6 @@ interface Placement {
   readonly x: number;
   readonly y: number;
   readonly clip: Rect;
-}
-
-function intersect(one: Rect, other: Rect): Rect | null {
-  const left = Math.max(one.left, other.left);
-  const top = Math.max(one.top, other.top);
-  const right = Math.min(one.left + one.width, other.left + other.width);
-  const bottom = Math.min(one.top + one.height, other.top + other.height);
-  return right > left && bottom > top
-    ? { left, top, width: right - left, height: bottom - top }
-    : null;
 }
 
 function fits(report: FieldsReport, box: Rect): boolean {
@@ -113,6 +104,21 @@ function place(top: FieldsReport, others: readonly FieldsReport[]): Placed {
     }
   }
   return { placements, boxes, fitted };
+}
+
+/**
+ * Where `report`, a frame's report not among `measured`'s, sits in the top frame's viewport: in each frame box of
+ * another origin its viewport's size matches, as the fields of a frame are placed.
+ */
+export function placementsOf(
+  measured: Measured,
+  report: FieldsReport,
+): readonly { readonly x: number; readonly y: number }[] {
+  const { top, others } = measured;
+  if (top === null) {
+    return [];
+  }
+  return place(top, [...others, report]).placements.get(report) ?? [];
 }
 
 /** The parts of one moment's capture to cover; `null` when the top frame did not say. */

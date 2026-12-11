@@ -199,8 +199,14 @@ try {
   const building = await popup.waitText("#exported", (text) => text !== "");
   check(
     "a popup opened again while the zip builds says it is being prepared, not the last outcome",
-    building === "Préparation de l'export…",
+    building.startsWith("Préparation de l'export"),
     building,
+  );
+  const counted = await popup.waitText("#exported", (text) => /image \d+ sur \d+…$/u.test(text));
+  check(
+    "it then counts the screenshots ready as the zip builds",
+    /^Préparation de l'export : image \d+ sur \d+…$/u.test(counted),
+    counted,
   );
   // The zip of a hundred full-size screenshots takes some seconds to build, more on a loaded machine (issue #53).
   const again = await popup.waitText(

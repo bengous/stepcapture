@@ -1,6 +1,17 @@
 // A capture redrawn in the service worker: decoded, cut, drawn on and encoded again. A step's JPEG, its covered
 // fields and an element card's image all go through it.
+import type { Highlight } from "../export/session.ts";
+import { PAGE } from "../theme/palette.ts";
 import type { Covers } from "./covers.ts";
+import {
+  FRAME_EDGE_PX,
+  FRAME_LINE_PX,
+  RING_RADIUS_PX,
+  frameBox,
+  isFramed,
+  showsRing,
+} from "./highlight.ts";
+import { pngOf } from "./png.ts";
 
 export interface Region {
   readonly left: number;
@@ -11,12 +22,20 @@ export interface Region {
 
 export type ImageType = "image/png" | "image/jpeg";
 
+/** The quality a JPEG is encoded at: a step's screenshot, and its framed copy encoded again from it. */
+export const JPEG_QUALITY = 0.9;
+
 export interface Redraw<T extends ImageType> {
   readonly type: T;
   readonly quality?: number;
   /** The part of the capture kept, in its pixels; all of it by default. */
   readonly region?: Region;
   readonly draw?: (context: OffscreenCanvasRenderingContext2D) => void;
+  /**
+   * A PNG written by `png.ts` rather than the canvas: markedly lighter, but slower to write, so for the images an
+   * export adds, not for a capture a step waits on.
+   */
+  readonly compact?: boolean;
 }
 
 function bytesOf(dataUrl: string): Uint8Array<ArrayBuffer> {
@@ -32,16 +51,18 @@ function base64Of(bytes: Uint8Array): string {
   return btoa(chunks.join(""));
 }
 
-/** A PNG capture redrawn as `plan` says once the capture's size is known. */
+/** A capture, PNG or JPEG, redrawn as `plan` says once the capture's size is known. */
 export async function redrawn<T extends ImageType>(
-  png: string,
+  image: string,
   plan: (size: { readonly width: number; readonly height: number }) => Redraw<T>,
 ): Promise<`data:${T};base64,${string}`> {
-  const bitmap = await createImageBitmap(new Blob([bytesOf(png)], { type: "image/png" }));
+  const type = image.startsWith("data:image/jpeg") ? "image/jpeg" : "image/png";
+  const bitmap = await createImageBitmap(new Blob([bytesOf(image)], { type }));
   const {
-    type,
+    type: encoded,
     quality,
     draw,
+    compact = false,
     region = { left: 0, top: 0, width: bitmap.width, height: bitmap.height },
   } = plan(bitmap);
   const canvas = new OffscreenCanvas(region.width, region.height);
@@ -62,8 +83,14 @@ export async function redrawn<T extends ImageType>(
   );
   bitmap.close();
   draw?.(context);
-  const blob = await canvas.convertToBlob(quality === undefined ? { type } : { type, quality });
-  return `data:${type};base64,${base64Of(new Uint8Array(await blob.arrayBuffer()))}`;
+  if (compact && encoded === "image/png") {
+    const { data } = context.getImageData(0, 0, region.width, region.height);
+    return `data:${encoded};base64,${base64Of(await pngOf(data, region.width, region.height))}`;
+  }
+  const blob = await canvas.convertToBlob(
+    quality === undefined ? { type: encoded } : { type: encoded, quality },
+  );
+  return `data:${encoded};base64,${base64Of(new Uint8Array(await blob.arrayBuffer()))}`;
 }
 
 const COVER_FILL = "#dee2e6";
@@ -102,6 +129,60 @@ export function coverDrawing(
         context.textBaseline = "middle";
         context.fillText(COVER_DOTS_TEXT, left + width / 2, top + height / 2, width - 4);
       }
+    }
+  };
+}
+
+/**
+ * Strokes `trace` (a rectangle or a path) in the outline's yellow with a graphite line on each side, as an element
+ * card's element and a step's frame are drawn; `scale` turns CSS pixels into the image's.
+ */
+export function outlined(
+  context: OffscreenCanvasRenderingContext2D,
+  trace: (context: OffscreenCanvasRenderingContext2D) => void,
+  scale: number,
+): void {
+  for (const [colour, width] of [
+    [PAGE.highlightEdge, FRAME_LINE_PX + 2 * FRAME_EDGE_PX],
+    [PAGE.highlight, FRAME_LINE_PX],
+  ] as const) {
+    context.strokeStyle = colour;
+    context.lineWidth = width * scale;
+    context.beginPath();
+    trace(context);
+    context.stroke();
+  }
+}
+
+/**
+ * Draws the frame around the step's element, dashed when another element covers it, and the ring where the click
+ * landed on a large element (`highlight.ts`). `scale` turns the top frame's CSS pixels into the capture's.
+ */
+export function highlightDrawing(
+  highlight: Highlight,
+  scale: number,
+): (context: OffscreenCanvasRenderingContext2D) => void {
+  return (context) => {
+    if (!isFramed(highlight)) {
+      return;
+    }
+    const box = frameBox(highlight.box);
+    context.lineJoin = "round";
+    context.setLineDash(highlight.seen === "covered" ? [8 * scale, 5 * scale] : []);
+    outlined(
+      context,
+      (path) => path.rect(box.left * scale, box.top * scale, box.width * scale, box.height * scale),
+      scale,
+    );
+    context.setLineDash([]);
+    const { point } = highlight;
+    if (showsRing(highlight) && point !== null) {
+      outlined(
+        context,
+        (path) =>
+          path.arc(point.x * scale, point.y * scale, RING_RADIUS_PX * scale, 0, 2 * Math.PI),
+        scale,
+      );
     }
   };
 }

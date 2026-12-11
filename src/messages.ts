@@ -56,13 +56,31 @@ export const FieldsReportSchema = z.object({
 });
 export type FieldsReport = Immutable<z.infer<typeof FieldsReportSchema>>;
 
+/**
+ * Where a step's element is, as the recorder of the frame it is in measures it (`src/screenshots/highlight-page.ts`):
+ * its box and the click's point, in CSS pixels of the top frame's viewport when `placed`, else of the outermost frame
+ * of its origin, whose `viewport` it gives, for the service worker to place it as it places a frame's fields.
+ */
+export const LocatedSchema = z.object({
+  seen: z.enum(["visible", "covered", "gone"]),
+  box: RectSchema.nullable(),
+  point: z.object({ x: z.number(), y: z.number() }).nullable(),
+  viewport: z.object({ width: z.number().nonnegative(), height: z.number().nonnegative() }),
+  placed: z.boolean(),
+});
+export type Located = Immutable<z.infer<typeof LocatedSchema>>;
+
 export const RequestSchema = z.discriminatedUnion("type", [
   z.object({ type: z.literal("status") }),
   // A typed field's step comes with the fields of the top frame measured as it was left, before the page changes.
+  // `mark` names the step's element to its recorder, which says where it is as the screenshot is taken; a typed field's
+  // step also says where the field was as it was left, for when its frame no longer answers then.
   z.object({
     type: z.literal("step"),
     step: StepDraftSchema,
     fields: FieldsReportSchema.optional(),
+    mark: z.string().max(64).optional(),
+    located: LocatedSchema.optional(),
   }),
   // A frame of another origin than its parent says where it shows values, when the service worker asks (`round`).
   z.object({ type: z.literal("fields"), round: z.string(), report: FieldsReportSchema }),
@@ -107,7 +125,8 @@ export interface Replies {
   /** The zip written in the folder chosen on disk, or its download as the browser has it once started. */
   readonly export: Exported;
   /**
-   * The recording's last export, followed since, or `"preparing"` while its zip builds; `null` before any, and once
+   * The recording's last export, followed since, or `"preparing"` while its zip builds, then how many of its images are
+   * ready; `null` before any, and once
    * the recording changes or starts again.
    */
   readonly "export-state": ExportState | null;
@@ -142,6 +161,8 @@ export type PageMessage =
   | { readonly type: "copy" }
   /** Where the frames show values: the top frame answers with its report, a frame of another origin sends its own. */
   | { readonly type: "fields"; readonly round: string }
+  /** Where the element of the step `mark` names is now: the frame that sent the step answers with a `Located`. */
+  | { readonly type: "whereIs"; readonly mark: string }
   /** Whether a view transition runs: a frame in one answers `true`, the others do not answer. */
   | { readonly type: "transition" }
   | { readonly type: "card-saved"; readonly files: readonly Pick<Followed, "file" | "arrival">[] };

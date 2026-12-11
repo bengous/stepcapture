@@ -1,12 +1,23 @@
 import { cut } from "../element/describe.ts";
 import type { Card } from "../messages.ts";
 import type { ImageFormat } from "../settings/defaults.ts";
-import type { ElementDraft, ElementStepKind, Session, Step } from "./session.ts";
+import type { ElementDraft, ElementStepKind, Highlight, Session, Step } from "./session.ts";
 
 type StepTarget = ElementDraft["target"];
 
 export function shotFile(index: number, format: ImageFormat): string {
   return `step-${String(index + 1).padStart(2, "0")}.${format === "png" ? "png" : "jpg"}`;
+}
+
+/** The screenshot with the step's element framed, beside the one as taken. */
+export function framedFile(index: number, format: ImageFormat): string {
+  return `step-${String(index + 1).padStart(2, "0")}-framed.${format === "png" ? "png" : "jpg"}`;
+}
+
+/** A step's image files in the export: its screenshot, and the one with its element framed, or `null`. */
+export interface StepFiles {
+  readonly shot: string;
+  readonly framed: string | null;
 }
 
 /** A folder name for the export: the start time and the scenario's name, safe on Windows. */
@@ -151,14 +162,42 @@ function blockLines({ block }: StepTarget): string[] {
   ];
 }
 
-function imageOf(file: string | null, number: string): string {
-  if (file === null) {
+function imageOf(files: StepFiles | null, number: string): StepFiles {
+  if (files === null) {
     throw new Error(`Step ${number} has a screenshot but no image file.`);
   }
-  return file;
+  return files;
 }
 
-function stepMarkdown(step: Step, index: number, file: string | null): string {
+const px = (value: number): string => String(Math.round(value));
+
+/** Where the step's element is on its screenshot, in CSS pixels of the view the screenshot shows. */
+function highlightLine({ seen, box, point, viewport }: Highlight): string {
+  const view = `${px(viewport.width)} × ${px(viewport.height)}`;
+  if (seen === "gone" || box === null) {
+    return seen === "unplaced"
+      ? "- element on the screenshot: not placed (inside a frame whose place in the tab is unknown)"
+      : "- element on the screenshot: not shown (removed, hidden or out of view when it was taken)";
+  }
+  const clicked = point === null ? "" : `, clicked at (${px(point.x)}, ${px(point.y)})`;
+  const under = seen === "covered" ? ", covered by another element" : "";
+  return `- element on the screenshot: ${px(box.width)} × ${px(box.height)} at (${px(box.left)}, ${px(box.top)}) of a ${view} view${clicked}${under}`;
+}
+
+function screenshotLine(step: Step, files: StepFiles | null, number: string): string {
+  if (step.shot === null) {
+    return `- screenshot: none (${step.shotError})`;
+  }
+  const { shot, framed } = imageOf(files, number);
+  if (framed === null) {
+    return `- screenshot: ![step ${number}](${shot})`;
+  }
+  return framed === shot
+    ? `- screenshot, the element framed: ![step ${number}](${shot})`
+    : `- screenshot, the element framed: ![step ${number}](${framed}) (as taken: ${shot})`;
+}
+
+function stepMarkdown(step: Step, index: number, files: StepFiles | null): string {
   const number = String(index + 1);
   const noteLabel = step.kind === "expect" ? "expected" : "note";
   return [
@@ -168,9 +207,8 @@ function stepMarkdown(step: Step, index: number, file: string | null): string {
     ...(step.frameUrl === null ? [] : [`- frame: ${step.frameUrl}`]),
     ...(step.note === "" ? [] : [`- ${noteLabel} (tester): ${step.note}`]),
     ...(step.kind === "navigate" ? [] : targetLines(step.kind, step.target)),
-    step.shot === null
-      ? `- screenshot: none (${step.shotError})`
-      : `- screenshot: ![step ${number}](${imageOf(file, number)})`,
+    screenshotLine(step, files, number),
+    ...(step.highlight === null || step.shot === null ? [] : [highlightLine(step.highlight)]),
     ...(step.kind === "navigate" ? [] : blockLines(step.target)),
   ].join("\n");
 }
@@ -221,12 +259,12 @@ export function cardMarkdown(card: Card, shot: CardShot): string {
  * The scenario as an agent reads it: one section per step, in the order the tester acted. `files` names each step's
  * image as the export writes it, `null` for a step without one.
  */
-export function sessionMarkdown(session: Session, files: readonly (string | null)[]): string {
+export function sessionMarkdown(session: Session, files: readonly (StepFiles | null)[]): string {
   const header = [
     `# Scenario: ${session.name === "" ? "(unnamed)" : session.name}`,
     "",
     `Recorded by a tester in the browser, ${session.startedAt} to ${session.endedAt ?? "still recording"}, ${String(session.steps.length)} steps.`,
-    "Each step is what the tester did, the element it targeted, XPath candidates counted against the live page, the DOM around the element, and a screenshot taken after the step. `expect` steps are checks the tester pointed at, with the expected result in their words.",
+    "Each step is what the tester did, the element it targeted, XPath candidates counted against the live page, the DOM around the element, and a screenshot taken after the step, the element framed in yellow on it where it still shows. `expect` steps are checks the tester pointed at, with the expected result in their words.",
     session.maskValues
       ? "Typed values were masked at capture."
       : "Passwords were masked at capture; other values are as typed.",

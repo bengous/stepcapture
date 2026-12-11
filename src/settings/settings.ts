@@ -10,6 +10,8 @@ export const SettingsSchema = z.object({
   folder: z.string().refine((folder) => checkFolder(folder).ok, "not a folder under Downloads"),
   maskByDefault: z.boolean(),
   imageFormat: z.enum(["png", "jpeg"]),
+  // Settings saved before this one existed read with its default.
+  cleanShots: z.boolean().default(DEFAULT_SETTINGS.cleanShots),
 }) satisfies z.ZodType<Settings>;
 
 async function read(): Promise<Settings> {
