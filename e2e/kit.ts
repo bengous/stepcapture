@@ -765,6 +765,24 @@ const RECORDED = flat(
 );
 const OTHER = flat("Autre onglet", OTHER_COLOUR);
 
+/**
+ * A button that starts a view transition of the whole page lasting `SHARED_TRANSITION_MS`, and two fields far apart:
+ * the steps taken during it share the one screenshot taken once it ends (`e2e/transition-frames.e2e.ts`).
+ */
+export const SHARED_TRANSITION_MS = 2500;
+const SHARED_TRANSITION = `<!doctype html><html lang="fr"><head><title>Transition</title>${STYLE}
+<style>::view-transition-group(*), ::view-transition-old(*), ::view-transition-new(*) { animation-duration: ${String(SHARED_TRANSITION_MS)}ms }</style></head><body>
+<main style="max-width:none;margin:24px;grid-template-columns:320px 320px">
+  <button type="button" id="go" style="grid-column:1/3;justify-self:start">Animer</button>
+  <label>Nom <input id="nom"></label>
+  <label style="margin-top:200px">Ville <input id="ville"></label>
+  <p id="out" style="grid-column:1/3">Avant</p>
+</main>
+<script>document.querySelector('#go').addEventListener('click', () => {
+  document.startViewTransition(() => { document.querySelector('#out').textContent = 'Après'; });
+});</script>
+</body></html>`;
+
 const PAGES: ReadonlyMap<string, string> = new Map([
   ["/form", FORM],
   ["/frame", FRAME],
@@ -795,6 +813,7 @@ const PAGES: ReadonlyMap<string, string> = new Map([
   ["/highlight", HIGHLIGHT],
   ["/recorded", RECORDED],
   ["/other", OTHER],
+  ["/shared-transition", SHARED_TRANSITION],
 ]);
 
 const EXTENSION = join(import.meta.dir, "../dist");

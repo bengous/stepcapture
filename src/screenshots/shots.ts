@@ -42,6 +42,16 @@ export interface Spot {
   readonly sent: Located | null;
 }
 
+/**
+ * A capture of the tab as the steps it serves share it: the image and where the frames showed values, and where the
+ * element of each step it was taken for is on it, asked of that step's frame as it was taken.
+ */
+interface Taken {
+  readonly png: string;
+  readonly measured: Promise<readonly Measured[]>;
+  readonly highlights: ReadonlyMap<Spot, Promise<Highlight | null>>;
+}
+
 // A recorder answers within milliseconds; one whose page is busy or gone is not waited for longer than this.
 const WHERE_IS_WAIT_MS = 1000;
 
@@ -108,25 +118,31 @@ function addressOf(tabId: number): Promise<string | null> {
 
 /** A capture taken once a view transition in the tab ended, and the tab's address as it was taken. */
 interface Retaken {
-  readonly taken: Capture;
+  readonly taken: Taken;
   readonly address: string | null;
 }
 
-// The capture taken once the transition seen in a tab ends, while it is awaited: every step whose capture saw that
-// transition is served by it, as soon as it ends, rather than each by its own capture, in a row spaced
-// `SHOT_SPACING_MS` apart, by which time the tester may have moved on.
-const retaking = new Map<number, Promise<Retaken>>();
+/** Takes a capture of the tab, asking each of `spots` where its element is on it. */
+type Take = (spots: readonly Spot[]) => Promise<Taken>;
+
+// The capture taken once the transition seen in a tab ends, while it is awaited, and the elements of the steps it is
+// awaited for: every step whose capture saw that transition is served by it, as soon as it ends, rather than each by
+// its own capture, in a row spaced `SHOT_SPACING_MS` apart, by which time the tester may have moved on.
+const retaking = new Map<number, { readonly spots: Spot[]; readonly retaken: Promise<Retaken> }>();
 
 /**
  * `take`n once no frame of the tab is in a view transition, by the first step whose capture saw one; another step
- * whose capture saw it while it is awaited is served by the same capture. A transition still running after
- * `TRANSITION_WAIT_MS` throws: the image would show what no measure covers.
+ * whose capture saw it while it is awaited is served by the same capture, which asks where each step's element is
+ * (`spots`): two steps sharing one image each frame their own element on it.
+ * A transition still running after `TRANSITION_WAIT_MS` throws: the image would show what no measure covers.
  */
-function pastTransition(tabId: number, take: () => Promise<Capture>): Promise<Retaken> {
+function pastTransition(tabId: number, spots: readonly Spot[], take: Take): Promise<Retaken> {
   const awaited = retaking.get(tabId);
   if (awaited !== undefined) {
-    return awaited;
+    awaited.spots.push(...spots);
+    return awaited.retaken;
   }
+  const joined = [...spots];
   const retaken = (async (): Promise<Retaken> => {
     const until = Date.now() + TRANSITION_WAIT_MS;
     let running = true;
@@ -142,10 +158,11 @@ function pastTransition(tabId: number, take: () => Promise<Capture>): Promise<Re
     if (running) {
       throw new Error(IN_TRANSITION);
     }
-    const taken = await take();
+    // No step joins from now on: one whose capture sees a transition waits for its own end.
+    const taken = await take(joined);
     return { taken, address: await addressOf(tabId) };
   })();
-  retaking.set(tabId, retaken);
+  retaking.set(tabId, { spots: joined, retaken });
   awaitedLater(retaken);
   return retaken;
 }
@@ -164,23 +181,23 @@ function placed(moments: readonly Measured[]): boolean {
 }
 
 /**
- * `take`n again as soon as no frame of the tab is in a view transition, when the first capture started during one:
- * the screen then shows the document its measures read (`pastTransition`). A page that moved on before the second
- * capture (another transition running, another address) throws: the image would show a page later than the step's.
+ * `take`n for the step of `spots`, and again as soon as no frame of the tab is in a view transition, when the first
+ * capture started during one: the screen then shows the document its measures read (`pastTransition`). A page that
+ * moved on before the second capture (another transition running, another address) throws: the image would show a page
+ * later than the step's.
  */
-async function pastTransitions(tabId: number, take: () => Promise<Capture>): Promise<Capture> {
-  const taken = await take();
+async function pastTransitions(tabId: number, spots: readonly Spot[], take: Take): Promise<Taken> {
+  const taken = await take(spots);
   if (placed(await taken.measured.catch(() => []))) {
     return taken;
   }
   // Read as the transition is seen, once the navigation it draws has its address: a later one must not pass for it.
   const address = addressOf(tabId);
-  const { taken: retaken, address: moved } = await pastTransition(tabId, take);
+  const { taken: retaken, address: moved } = await pastTransition(tabId, spots, take);
   if (inTransition(await retaken.measured.catch(() => [])) || moved !== (await address)) {
     throw new Error(MOVED_ON);
   }
-  // The image and its measures are the tab's; the fields sent with the step are this step's own.
-  return { ...retaken, sent: taken.sent };
+  return retaken;
 }
 
 /** The recorded tab is not the one its window shows: no attempt at its turn can capture it. */
@@ -237,6 +254,26 @@ async function pngOfShownTab(tabId: number): Promise<string> {
 }
 
 /**
+ * Where the element of each of `spots` is, asked of its frame now, placed with the fields measured at the same moment
+ * (`during`).
+ */
+function highlightsOf(
+  tabId: number,
+  spots: readonly Spot[],
+  during: Promise<Measured>,
+): ReadonlyMap<Spot, Promise<Highlight | null>> {
+  return new Map(
+    spots.map((spot) => {
+      const highlight = Promise.all([askWhereIs(tabId, spot), during.catch(() => null)]).then(
+        ([found, moment]) => highlightOf(found, spot.sent, moment),
+      );
+      awaitedLater(highlight);
+      return [spot, highlight] as const;
+    }),
+  );
+}
+
+/**
  * A capture during a repaint can fail with "image readback failed", one during which the page was replaced may show the
  * widget (`widgetOff`), and one during which another tab was brought up may show it (`pngOfShownTab`): each is tried
  * once more. One whose turn comes while another tab shows is not: the step says so at once. The frames are asked where
@@ -251,7 +288,7 @@ export function capture(
   spot: Spot | null = null,
 ): Promise<Capture> {
   const asked = Date.now();
-  const once = async (): Promise<Capture> => {
+  const once = async (spots: readonly Spot[]): Promise<Taken> => {
     await slot(asked);
     // Not a guard of the image (`pngOfShownTab` reads the tab again): a hidden page draws nothing, and would never say
     // the widget is off.
@@ -260,9 +297,8 @@ export function capture(
     const widgetBack = await widgetOff(tabId);
     const during = measure(tabId);
     awaitedLater(during);
-    // Asked with the fields, as the capture starts: the element is placed where the image shows it.
-    const located = spot === null ? null : askWhereIs(tabId, spot);
-    awaitedLater(located);
+    // Asked with the fields, as the capture starts: each element is placed where the image shows it.
+    const highlights = highlightsOf(tabId, spots, during);
     let png: string;
     try {
       png = await pngOfShownTab(tabId);
@@ -273,17 +309,20 @@ export function capture(
     awaitedLater(after);
     const measured = Promise.all([during, after]);
     awaitedLater(measured);
-    const highlight =
-      spot === null || located === null
-        ? Promise.resolve(null)
-        : Promise.all([located, during.catch(() => null)]).then(([found, moment]) =>
-            highlightOf(found, spot.sent, moment),
-          );
-    awaitedLater(highlight);
-    return { png, measured, sent, highlight };
+    return { png, measured, highlights };
   };
-  return pastTransitions(tabId, () =>
-    once().catch((error: unknown) => (error instanceof NotShown ? Promise.reject(error) : once())),
+  const take: Take = (spots) =>
+    once(spots).catch((error: unknown) =>
+      error instanceof NotShown ? Promise.reject(error) : once(spots),
+    );
+  return pastTransitions(tabId, spot === null ? [] : [spot], take).then(
+    ({ png, measured, highlights }) => ({
+      png,
+      measured,
+      // The fields sent with the step and its element are this step's own, on a capture it may share.
+      sent,
+      highlight: (spot === null ? undefined : highlights.get(spot)) ?? Promise.resolve(null),
+    }),
   );
 }
 

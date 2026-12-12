@@ -7,7 +7,8 @@ import type { Page, Worker } from "playwright";
 
 import { SessionSchema } from "../src/export/session.ts";
 import type { Session } from "../src/export/session.ts";
-import type { PopupDriver } from "./kit.ts";
+import { readExport } from "./kit.ts";
+import type { ExportZip, PopupDriver } from "./kit.ts";
 
 /** The last line `finish` prints: how many checks passed and failed, as the file counted them. */
 export const endedLine = (ok: number, failed: number): string =>
@@ -130,6 +131,14 @@ export async function exported(worker: Worker, popup: PopupDriver): Promise<stri
     await Bun.sleep(200);
   }
   throw new Error("The export download did not complete.");
+}
+
+/** Stops the recording from the popup, opened for it, exports it, and reads the zip from disk. */
+export async function stoppedExport(worker: Worker, popup: PopupDriver): Promise<ExportZip> {
+  await popup.open();
+  await popup.click("#stop");
+  await popup.waitText("#summary", (text) => text.startsWith("Terminé ·"));
+  return readExport(await exported(worker, popup));
 }
 
 /**

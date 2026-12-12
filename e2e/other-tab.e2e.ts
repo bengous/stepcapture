@@ -11,14 +11,13 @@
 import type { Page } from "playwright";
 
 import type { Session } from "../src/export/session.ts";
-import { checks, exported, recordingOf, until } from "./checks.ts";
+import { checks, recordingOf, stoppedExport, until } from "./checks.ts";
 import {
   OTHER_COLOUR,
   RECORDED_COLOUR,
   exportMismatch,
   launch,
   popupDriver,
-  readExport,
   startApp,
 } from "./kit.ts";
 import { colourIn } from "./pixels.ts";
@@ -57,10 +56,7 @@ async function imagesOf(recorded: Session): Promise<Array<{ where: string; url: 
       ? []
       : [{ where: `stored step ${String(index + 1)}`, url: stored[shot] as string | null }],
   );
-  await popup.open();
-  await popup.click("#stop");
-  await popup.waitText("#summary", (text) => text.startsWith("Terminé ·"));
-  const zip = await readExport(await exported(worker, popup));
+  const zip = await stoppedExport(worker, popup);
   const mismatch = exportMismatch(zip);
   check("the export's files agree with each other", mismatch === "", mismatch);
   for (const [name, bytes] of zip.entries) {

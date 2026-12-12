@@ -32,8 +32,9 @@ interface Page {
   readonly taken: number[];
   /** The tab's address. */
   url: string;
-  /** Where the step's element is, as its recorder answers. */
+  /** Where the step's element is, as its recorder answers; by the frame asked, when given. */
   located?: Located;
+  locatedIn?: Readonly<Record<number, Located>>;
   /** The fields the page shows before the first capture is taken, and from then on, when not none. */
   shows?: { readonly before: FieldsReport["fields"]; readonly after: FieldsReport["fields"] };
   /** Each frame asked where a step's element is, with the element's mark. */
@@ -99,7 +100,7 @@ const fakeChrome = {
     ): Promise<unknown> => {
       if (message.type === "whereIs") {
         page.asked?.push({ frameId: options?.frameId, mark: message.mark });
-        return Promise.resolve(page.located);
+        return Promise.resolve(page.locatedIn?.[options?.frameId ?? 0] ?? page.located);
       }
       if (message.type === "capturing") {
         // The widget's top frame answers by its document: another one once the first capture is taken.
@@ -633,5 +634,66 @@ describe("the capture of the recorded tab while the tester goes to another", () 
     await advance(2000);
     await Promise.all([shots.capture(TAB_ID).catch(() => null), advance(2000)]);
     expect(heard.size).toBe(0);
+  });
+});
+
+/** An element of `width` × 20 at `left`, seen where the step's frame says. */
+const placedAt = (left: number): Located => ({
+  seen: "visible",
+  box: { left, top: 6, width: 70, height: 20 },
+  point: { x: left + 5, y: 9 },
+  viewport,
+  placed: true,
+});
+const leftOf = async (capture: Promise<Capture> | null): Promise<number | null> =>
+  (await (await (capture as Promise<Capture>)).highlight)?.box?.left ?? null;
+
+// The capture taken again once a view transition ends serves every step that saw it: each step's element is framed
+// where it is on that capture, not where the element of the step that started it is.
+describe("the frame of each step a capture taken again after a view transition serves", () => {
+  test("is each step's own, as on captures of their own", async () => {
+    const shots = await freshShots();
+    page.locatedIn = { 0: placedAt(10), 2: placedAt(300) };
+    const first = shots.captureOfStep(typed({ mark: "a" }), from(0));
+    await advance(100);
+    const second = shots.captureOfStep(typed({ mark: "b" }), from(2));
+    await advance(1000);
+    expect(page.taken).toHaveLength(2);
+    expect([await leftOf(first), await leftOf(second)]).toEqual([10, 300]);
+  });
+
+  test("is each step's own on the one capture they share", async () => {
+    const shots = await freshShots();
+    page.locatedIn = { 0: placedAt(10), 2: placedAt(300) };
+    page.transition = true;
+    const first = shots.captureOfStep(typed({ mark: "a" }), from(0));
+    await advance(100);
+    const second = shots.captureOfStep(typed({ mark: "b" }), from(2));
+    await advance(700);
+    expect(page.taken).toHaveLength(2);
+    page.transition = false;
+    await advance(2000);
+    expect(page.taken).toHaveLength(3);
+    expect((await (first as Promise<Capture>)).png).toBe("capture 3");
+    expect((await (second as Promise<Capture>)).png).toBe("capture 3");
+    expect([await leftOf(first), await leftOf(second)]).toEqual([10, 300]);
+    // Each element is asked where it is on the capture taken again.
+    expect(page.asked?.filter(({ mark }) => mark === "b")).toHaveLength(2);
+  });
+
+  test("frames a step that joins a capture started by a step with no element", async () => {
+    const shots = await freshShots();
+    page.locatedIn = { 2: placedAt(300) };
+    page.transition = true;
+    // A navigation starts the capture taken again; a marked step joins it.
+    const navigation = shots.capture(TAB_ID);
+    await advance(100);
+    const marked = shots.captureOfStep(typed({ mark: "b" }), from(2));
+    await advance(700);
+    page.transition = false;
+    await advance(2000);
+    expect(page.taken).toHaveLength(3);
+    expect(await (await navigation).highlight).toBeNull();
+    expect(await leftOf(marked)).toBe(300);
   });
 });
