@@ -40,9 +40,12 @@ export function contextRegion(box: Box, viewportHeight: number): Region {
  * The tab of a request that only the top frame's pointing sends: the card's capture shows the whole tab, which a
  * frame of another site must not obtain.
  */
-export function topFrameTab(sender: chrome.runtime.MessageSender): chrome.tabs.Tab {
-  if (sender.tab === undefined || sender.frameId !== 0) {
+export function topFrameTab(
+  sender: chrome.runtime.MessageSender,
+): chrome.tabs.Tab & { readonly id: number } {
+  const { tab } = sender;
+  if (tab?.id === undefined || sender.frameId !== 0) {
     throw new Error("Only the top frame of a tab asks for an element card.");
   }
-  return sender.tab;
+  return { ...tab, id: tab.id };
 }

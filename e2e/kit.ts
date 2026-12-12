@@ -749,6 +749,22 @@ const HIGHLIGHT = `<!doctype html><html lang="fr"><head><title>Surlignage</title
 <div id="layer" hidden style="position:fixed;inset:0;background:#fff;padding:40px">Fenêtre ouverte</div>
 </body></html>`;
 
+/**
+ * Two pages each of one flat colour, the recorded one with three buttons, the other with none: a screenshot of either
+ * says by its colour which tab it shows (`e2e/other-tab.e2e.ts`).
+ */
+export const RECORDED_COLOUR = [40, 150, 90] as const;
+export const OTHER_COLOUR = [200, 50, 60] as const;
+const flat = (title: string, [red, green, blue]: readonly number[], body = ""): string =>
+  `<!doctype html><html lang="fr"><head><title>${title}</title>${STYLE}</head><body style="background:rgb(${String(red)},${String(green)},${String(blue)})">
+<main style="margin:24px">${body}</main></body></html>`;
+const RECORDED = flat(
+  "Onglet enregistré",
+  RECORDED_COLOUR,
+  '<button type="button">Un</button> <button type="button">Deux</button> <button type="button">Trois</button>',
+);
+const OTHER = flat("Autre onglet", OTHER_COLOUR);
+
 const PAGES: ReadonlyMap<string, string> = new Map([
   ["/form", FORM],
   ["/frame", FRAME],
@@ -777,6 +793,8 @@ const PAGES: ReadonlyMap<string, string> = new Map([
   ["/blank-frames", BLANK_FRAMES],
   ["/background", BACKGROUND],
   ["/highlight", HIGHLIGHT],
+  ["/recorded", RECORDED],
+  ["/other", OTHER],
 ]);
 
 const EXTENSION = join(import.meta.dir, "../dist");
