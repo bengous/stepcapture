@@ -63,10 +63,19 @@ export function phasedItems(steps: readonly Step[], remove: Remove): HTMLLIEleme
   });
 }
 
-/** Shows in `figure` the screenshot of the last step that has one, read from storage as the service worker keeps it. */
+/**
+ * Shows in `figure` the screenshot of the last step that has one, read from storage as the service worker keeps it,
+ * captioned with the number that step has in `steps`. The image is read again only when the last screenshot is
+ * another one: a deletion before it renumbers the caption alone.
+ */
 export function lastShotIn(figure: HTMLElement): (steps: readonly Step[]) => Promise<void> {
+  const caption = document.createElement("figcaption");
   let shown: string | null = null;
+  // Renders overlap while an image is read: only the last one asked shows.
+  let latest = 0;
   return async (steps) => {
+    latest += 1;
+    const asked = latest;
     const index = steps.findLastIndex((step) => step.shot !== null);
     const step = steps[index];
     const key = step?.shot ?? null;
@@ -75,21 +84,19 @@ export function lastShotIn(figure: HTMLElement): (steps: readonly Step[]) => Pro
       shown = null;
       return;
     }
-    if (key === shown) {
-      return;
+    if (key !== shown) {
+      const stored: Record<string, unknown> = await chrome.storage.local.get(key);
+      const url = stored[key];
+      if (asked !== latest || typeof url !== "string" || !url.startsWith("data:image/")) {
+        return;
+      }
+      shown = key;
+      const image = document.createElement("img");
+      image.src = url;
+      image.alt = "";
+      figure.replaceChildren(image, caption);
     }
-    const stored: Record<string, unknown> = await chrome.storage.local.get(key);
-    const url = stored[key];
-    if (typeof url !== "string" || !url.startsWith("data:image/")) {
-      return;
-    }
-    shown = key;
-    const image = document.createElement("img");
-    image.src = url;
-    image.alt = "";
-    const caption = document.createElement("figcaption");
     caption.textContent = `Capture de l'étape ${String(index + 1)} : ${verbOf(step)} ${stepLine(step).what}`;
-    figure.replaceChildren(image, caption);
     figure.hidden = false;
   };
 }

@@ -55,7 +55,12 @@ const messageOf = (error: unknown): string =>
   error instanceof Error ? error.message : String(error);
 
 const removeStep = (index: number): void => {
-  void run({ type: "delete", index });
+  void run({ type: "delete", index }).then((shotLeft) => {
+    // The step is deleted, its screenshot left in storage: the tester is told so, in red, as a refusal would be.
+    if (typeof shotLeft === "string") {
+      errorLine.textContent = shotLeft;
+    }
+  });
 };
 
 function showPill(text: string, state: "recording" | "ended" | "unreadable"): void {

@@ -83,6 +83,16 @@ try {
     lost.title,
   );
   check("the lost step is not in the recording", (await stepCount()) === before);
+  const unnamed = await worker.evaluate(async () => {
+    const all = await chrome.storage.local.get(null);
+    const named = JSON.stringify(all["session"]);
+    return Object.keys(all).filter((key) => key.startsWith("shot:") && !named.includes(key));
+  });
+  check(
+    "nor is its screenshot left in storage",
+    unnamed.length === 0,
+    `screenshots named by no step: ${unnamed.join(", ")}`,
+  );
 
   // Where the tester follows the recording says it too, for as long as the icon does.
   const said = (text: string): boolean =>
