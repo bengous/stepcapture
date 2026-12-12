@@ -22,7 +22,8 @@ const MAX_DEPTH = 8;
 const MAX_CLIMB = 8;
 // How much of the old box and of the element found there must be the same area, for the one to stand for the other.
 const SAME_PLACE = 0.6;
-// How long after a step the nodes the page adds are noted at most, when its capture does not ask where it is first.
+// How long after a step the nodes the page adds are noted: its capture may be taken again once a view transition ends,
+// and ask where its element is again (`pastTransition`), after the page redrew it.
 const WATCH_MS = 5000;
 
 interface Kept {
@@ -34,45 +35,61 @@ interface Kept {
   readonly rect: Rect;
   readonly scroll: { readonly x: number; readonly y: number };
   readonly root: WeakRef<Document | ShadowRoot>;
+  /** The first batch of nodes the page added after the step (`noted`). */
+  readonly since: number;
 }
 
 const kept = new Map<string, Kept>();
 
-// The nodes the page added since a step was sent: an element found at the step's element's place stands for it only
-// when the page drew it since, never when it was there already (a sibling moved into the place of one removed). They
-// are noted from each step until its capture has asked where its element is (`whereIs`), and read only when a node
-// stands where the step's element stood: a page that redraws thousands of nodes pays for little more than the records.
+// The nodes the page added, in numbered batches: an element found at the step's element's place stands for it only
+// when the page drew it since the step, never when it was there already (a sibling moved into the place of one
+// removed). They are noted until `WATCH_MS` after the last step, a batch older than that is dropped, and they are read
+// only when a node stands where the step's element stood: a page that redraws thousands of nodes pays for little more
+// than the records.
 let watcher: MutationObserver | null = null;
-let records: (readonly MutationRecord[])[] = [];
-const awaited = new Set<string>();
+let noted: {
+  readonly batch: number;
+  readonly at: number;
+  readonly records: readonly MutationRecord[];
+}[] = [];
+let batches = 0;
 let stopWatching: ReturnType<typeof setTimeout> | undefined;
+
+function note(records: readonly MutationRecord[]): void {
+  const at = performance.now();
+  noted = noted.filter((older) => at - older.at < WATCH_MS);
+  noted.push({ batch: batches, at, records });
+  batches += 1;
+}
 
 function unwatch(): void {
   watcher?.disconnect();
   watcher = null;
-  records = [];
-  awaited.clear();
+  noted = [];
   clearTimeout(stopWatching);
 }
 
-function watch(root: Document | ShadowRoot, mark: string): void {
-  watcher ??= new MutationObserver((noted) => {
-    records.push(noted);
-  });
+/** Notes the nodes the page adds from now on in `root`, and gives the number of the first batch to come. */
+function watch(root: Document | ShadowRoot): number {
+  if (watcher === null) {
+    watcher = new MutationObserver(note);
+  } else {
+    note(watcher.takeRecords());
+  }
   watcher.observe(root, { childList: true, subtree: true });
-  awaited.add(mark);
   clearTimeout(stopWatching);
   stopWatching = setTimeout(unwatch, WATCH_MS);
+  return batches;
 }
 
-/** The nodes the page added since the first step still awaited. */
-function addedNodes(): Set<Node> {
+/** The nodes the page added from batch `since` on. */
+function addedNodes(since: number): Set<Node> {
   if (watcher !== null) {
-    records.push(watcher.takeRecords());
+    note(watcher.takeRecords());
   }
   const added = new Set<Node>();
-  for (const batch of records) {
-    for (const record of batch) {
+  for (const { batch, records } of noted) {
+    for (const record of batch < since ? [] : records) {
       for (const node of record.addedNodes) {
         added.add(node);
       }
@@ -161,7 +178,7 @@ export function markStep(element: Element, point: { x: number; y: number } | nul
   const { left, top, width, height } = element.getBoundingClientRect();
   const node = element.getRootNode();
   const root = node instanceof ShadowRoot ? node : document;
-  watch(root, mark);
+  const since = watch(root);
   kept.set(mark, {
     element: new WeakRef(element),
     at,
@@ -169,6 +186,7 @@ export function markStep(element: Element, point: { x: number; y: number } | nul
     rect: { left, top, width, height },
     scroll: { x: scrollX, y: scrollY },
     root: new WeakRef(root),
+    since,
   });
   for (const old of kept.keys()) {
     if (kept.size <= KEPT) {
@@ -261,7 +279,7 @@ function standIn(step: Kept): Element | null {
     if (
       found.tagName === step.tag &&
       overlap(found.getBoundingClientRect(), was) >= SAME_PLACE &&
-      isNew(found, (added ??= addedNodes()))
+      isNew(found, (added ??= addedNodes(step.since)))
     ) {
       return found;
     }
@@ -280,10 +298,6 @@ export function whereIs(mark: string): Located {
   }
   const own = step.element.deref();
   const element = own?.isConnected === true ? own : standIn(step);
-  awaited.delete(mark);
-  if (awaited.size === 0) {
-    unwatch();
-  }
   if (element === null) {
     return gone;
   }

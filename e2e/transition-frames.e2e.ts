@@ -2,7 +2,9 @@
 // (`pastTransition` in `src/screenshots/shots.ts`), and each frames its own element on it. On the kit's
 // `/shared-transition` page, a click starts a transition of the whole page, then two fields far apart are filled and
 // left while it runs: the three steps' images in the zip are the same bytes, and each step's `highlight` in
-// `steps.json` is where its own element stands on the page. In Playwright's Chromium with the unpacked extension.
+// `steps.json` is where its own element stands on the page. Then a button and a field that the page redraws as new
+// nodes during the transition their step starts are framed as the new ones, and a button that removes itself is not
+// framed as one the page added before its step. In Playwright's Chromium with the unpacked extension.
 // Usage: bun run test:e2e transition-frames
 import type { Rect } from "../src/messages.ts";
 import { checks, recordingOf, stoppedExport } from "./checks.ts";
@@ -25,6 +27,18 @@ const near = (box: Rect | null | undefined, element: Rect | undefined): boolean 
 
 try {
   const app = await context.newPage();
+  /** Where the elements of `selectors` stand on the page now. */
+  const boxesOf = (selectors: readonly string[]): Promise<Rect[]> =>
+    app.evaluate(
+      (all) =>
+        all.map((selector) => {
+          const { left, top, width, height } = document
+            .querySelector(selector)
+            ?.getBoundingClientRect() ?? { left: 0, top: 0, width: 0, height: 0 };
+          return { left, top, width, height };
+        }),
+      [...selectors],
+    );
   await app.goto(`${origin}/shared-transition`);
   await app.bringToFront();
   await popup.open();
@@ -48,15 +62,45 @@ try {
     steps.map(({ kind, shotError }) => `${kind} ${String(shotError)}`).join("; "),
   );
 
-  const boxes = await app.evaluate(
-    (selectors) =>
-      selectors.map((selector) => {
-        const { left, top, width, height } = document
-          .querySelector(selector)
-          ?.getBoundingClientRect() ?? { left: 0, top: 0, width: 0, height: 0 };
-        return { left, top, width, height };
-      }),
-    [...ELEMENTS],
+  const boxes = await boxesOf(ELEMENTS);
+
+  // A button, then a field, that the page replaces by a new node inside the view transition their step starts: each
+  // step frames the new one on the screenshot taken once the transition ends. The button's capture first asks where
+  // it is during the transition, the field's before the transition starts.
+  const ended = (): Promise<unknown> =>
+    app.waitForFunction(() => !document.documentElement.matches(":active-view-transition"));
+  await ended();
+  await app.click("#redraw");
+  await stepsReach(ELEMENTS.length + 2);
+  await settled();
+  await ended();
+  await app.locator("#code").focus();
+  await app.keyboard.insertText("A-17");
+  await app.keyboard.press("Tab");
+  const redrawn = (await stepsReach(ELEMENTS.length + 3))?.steps.slice(-2) ?? [];
+  await settled();
+  await ended();
+  const redrawnBoxes = await boxesOf(["#redrawn", "#recode"]);
+  check(
+    "a button and a field the page redraws during the view transition their step starts are framed as the new ones",
+    redrawn.length === 2 &&
+      redrawn.every(
+        ({ highlight }, index) =>
+          highlight?.seen === "visible" && near(highlight.box, redrawnBoxes[index]),
+      ),
+    JSON.stringify({ framed: redrawn.map(({ highlight }) => highlight), redrawnBoxes }),
+  );
+
+  // A node the page added before a step is not that step's element redrawn, though it takes its place.
+  await app.click("#add");
+  await stepsReach(ELEMENTS.length + 4);
+  await app.click("#drop");
+  const dropped = (await stepsReach(ELEMENTS.length + 5))?.steps.at(-1);
+  await settled();
+  check(
+    "a button that removes itself is not framed as the one the page added before its step, which takes its place",
+    dropped?.highlight?.seen === "gone",
+    JSON.stringify(dropped?.highlight),
   );
 
   const zip = await stoppedExport(worker, popup);
