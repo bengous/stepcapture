@@ -1,8 +1,8 @@
 // What the service worker does late belongs to the recording it began for: a step whose reading of the recording is
 // held while the recording is cleared and another started, an end whose wait for the page outlasts a clear and a new
-// start, a lost step's warning held while the recording is replaced. Each is held in the service worker by wrapping
-// the Chrome call it awaits, released once the next recording runs. On the kit's pages, in Playwright's Chromium with
-// the unpacked extension. Usage: bun e2e/late-answers.e2e.ts (after bun run build).
+// start or another end and a resume, a lost step's warning held while the recording is replaced. Each is held in the
+// service worker by wrapping the Chrome call it awaits, released once the next recording runs. On the kit's pages, in
+// Playwright's Chromium with the unpacked extension. Usage: bun e2e/late-answers.e2e.ts (after bun run build).
 import type { Page } from "playwright";
 
 import { checks, exported, recordingOf, until } from "./checks.ts";
@@ -155,28 +155,44 @@ check(
 await cleared();
 await other.close();
 
-// 2. An end of A whose wait for the page is held; A is cleared and B started in the same tab: B goes on recording.
-await app.goto(`${origin}/form`);
-check("an end held: A starts", await startOn(app, "A"));
-await hold("tabs.sendMessage", '"settle"');
-await ask({ type: "stop" }, false);
-check("an end held: its wait for the page is held", await until("the held settle", isHeld));
-await ask({ type: "clear" });
-check("an end held: B starts in the same tab", await startOn(app, "B"));
-await release();
-await Bun.sleep(1500);
-const ended = await session();
-check(
-  "an end of A held while A is cleared and B started: B goes on recording",
-  ended?.name === "B" && ended.recording,
-  JSON.stringify({ name: ended?.name, recording: ended?.recording }),
-);
-await app.locator(BOX).click();
-check(
-  "an end of A held while A is cleared and B started: a fresh click of B is its step",
-  await until("B's box", async () => (await session())?.steps.at(-1)?.kind === "check"),
-);
-await cleared();
+// 2. An end of A whose wait for the page is held; A is cleared and B started in the same tab, or A ended again and
+//    resumed: the recording that runs then goes on.
+async function endHeld(next: "start" | "resume"): Promise<void> {
+  const name = next === "start" ? "B" : "A";
+  const label =
+    next === "start"
+      ? "an end of A held while A is cleared and B started"
+      : "an end of A held while A is ended again and resumed";
+  await app.goto(`${origin}/form`);
+  check(`${label}: A starts`, await startOn(app, "A"));
+  await hold("tabs.sendMessage", '"settle"');
+  await ask({ type: "stop" }, false);
+  check(`${label}: its wait for the page is held`, await until("the held settle", isHeld));
+  if (next === "start") {
+    await ask({ type: "clear" });
+    check(`${label}: B starts in the same tab`, await startOn(app, "B"));
+  } else {
+    await ask({ type: "stop" });
+    await ask({ type: "resume" });
+    check(`${label}: A records again`, (await session())?.recording === true);
+  }
+  await release();
+  await Bun.sleep(1500);
+  const ended = await session();
+  check(
+    `${label}: ${name} goes on recording`,
+    ended?.name === name && ended.recording,
+    JSON.stringify({ name: ended?.name, recording: ended?.recording }),
+  );
+  await app.locator(BOX).click();
+  check(
+    `${label}: a fresh click of ${name} is its step`,
+    await until(`${name}'s box`, async () => (await session())?.steps.at(-1)?.kind === "check"),
+  );
+  await cleared();
+}
+await endHeld("start");
+await endHeld("resume");
 
 // 3. A step of A refused by the storage, A cleared and B started in the same tab before its warning is written: the
 //    warning held on the icon, or the refusal itself held. B says no lost step, on its screens and its icon.

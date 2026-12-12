@@ -116,14 +116,32 @@ export const partText = (cdp: CDPSession, name: string, word: string): Promise<s
     return outerHTML.replaceAll(/<[^>]*>/gu, "");
   });
 
-/** Clicks a part of the widget with the mouse, as the tester would. */
+/** Where a part of the widget stands once it stops moving: the widget slides to its edge as its size changes. */
+export async function stillPartOf(
+  cdp: CDPSession,
+  name: string,
+  word: string,
+): Promise<(Box & { readonly nodeId: number }) | null> {
+  let last = await partOf(cdp, name, word);
+  for (let tried = 0; tried < 20; tried += 1) {
+    await Bun.sleep(100);
+    const now = await partOf(cdp, name, word);
+    if (now === null || last === null || (now.x === last.x && now.y === last.y)) {
+      return now;
+    }
+    last = now;
+  }
+  return last;
+}
+
+/** Clicks a part of the widget with the mouse, as the tester would, once it stands still. */
 export async function clickPart(
   app: Page,
   cdp: CDPSession,
   name: string,
   word: string,
 ): Promise<void> {
-  const part = await partOf(cdp, name, word);
+  const part = await stillPartOf(cdp, name, word);
   if (part === null) {
     throw new Error(`The widget shows no ${name}=${word}.`);
   }
