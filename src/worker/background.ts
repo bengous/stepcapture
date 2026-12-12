@@ -87,10 +87,7 @@ async function start(name: string, maskValues: boolean): Promise<void> {
 }
 
 async function stop(): Promise<void> {
-  const before = await load();
-  if (before?.recording === true) {
-    await settleTyping(before.tabId);
-  }
+  await settleTyping(await load());
   const session = await serial(async () => {
     const current = await load();
     if (current === null) {

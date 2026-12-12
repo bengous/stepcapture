@@ -1,7 +1,8 @@
 // What the tester was doing as a recording ends stays with it: a field typed in and still focused as Terminer is pressed
 // (the widget's Terminer leaves it focused) is that recording's last step, and nothing of it reaches the recording
 // started next, nor the same one resumed, even once the field is left after the end. Terminer and Reprendre are
-// pressed from the widget, the side panel and the popup; the field is left before the end, or after it. On the kit's
+// pressed from the widget, the side panel and the popup; the field is left before the end, or after it; the field
+// is in the page or in a frame of either origin; the page freezes past the end's wait. On the kit's
 // form, in Playwright's Chromium with the unpacked extension. Usage: bun e2e/recording-end.e2e.ts (after bun run build).
 import { checks, recordingOf, until } from "./checks.ts";
 import { launch, popupDriver, startApp } from "./kit.ts";
@@ -113,6 +114,171 @@ async function scenario(where: Where, left: Left, next: Next): Promise<void> {
   await popup.click("#clear");
   await until("the recording cleared", async () => (await session()) === null);
 }
+
+// A field typed in and put back as it was, still focused at Terminer: the end writes nothing, as leaving it would not
+// (the browser sends no `change`), nor does a chip input the page emptied.
+await chooseSurface("widget");
+await app.goto(`${origin}/form`);
+await startOnForm("A");
+await app.locator(FIELD).click();
+await app.keyboard.type("x");
+await app.keyboard.press("Backspace");
+const beforeEnd = await stepCount();
+await press("widget", "stop");
+const putBack = (await session())?.steps ?? [];
+check(
+  "a field typed in and put back as it was at Terminer: the end writes no step for it",
+  putBack.length === beforeEnd && fills(putBack) === 0,
+  putBack.map(({ kind }) => kind).join(" → "),
+);
+await openPopup();
+await popup.click("#clear");
+await until("the recording cleared", async () => (await session()) === null);
+
+// Typing done outside a recording is no step of a later one, even when the field is left in it: typed after Terminer,
+// then Effacer and Démarrer; typed in another tab, then Démarrer there.
+await chooseSurface("widget");
+await app.goto(`${origin}/form`);
+await startOnForm("A");
+await app.locator(FIELD).click();
+await app.keyboard.type(TYPED);
+await press("widget", "stop");
+await app.keyboard.type("late");
+await openPopup();
+await popup.click("#clear");
+await until("the recording cleared", async () => (await session()) === null);
+await startOnForm("B");
+await tick();
+const late = (await session())?.steps ?? [];
+check(
+  "typed after Terminer, the field left in the next recording: no step of it there",
+  fills(late) === 0 && !JSON.stringify(late).includes("late"),
+  late.map(({ kind }) => kind).join(" → "),
+);
+await openPopup();
+await popup.click("#stop");
+await popup.click("#clear");
+await until("the recording cleared", async () => (await session()) === null);
+const other = await context.newPage();
+await other.goto(`${origin}/form`);
+await other.locator(FIELD).click();
+await other.keyboard.type(TYPED);
+await other.bringToFront();
+await popup.open();
+await popup.start("B");
+await until("the first step", async () => (await stepCount()) >= 1);
+await other.locator('input[name="actif"]').click();
+await until("the box's step", async () => (await stepCount()) >= 2);
+await Bun.sleep(800);
+const before = (await session())?.steps ?? [];
+check(
+  "typed in another tab before Démarrer there, the field left in the recording: no step of it",
+  fills(before) === 0 && !JSON.stringify(before).includes(TYPED),
+  before.map(({ kind }) => kind).join(" → "),
+);
+await popup.open();
+await popup.click("#stop");
+await popup.click("#clear");
+await until("the recording cleared", async () => (await session()) === null);
+await other.close();
+
+/** A field typed in a frame of the page (`#same`, of its origin; `#other`, of another), then the widget's Terminer. */
+async function inFrame(frame: "#same" | "#other"): Promise<void> {
+  const label = `a field in the ${frame === "#same" ? "same-origin" : "cross-origin"} frame`;
+  await chooseSurface("widget");
+  await app.goto(`${origin}/masked`);
+  await startOnForm("A");
+  await app.frameLocator(frame).locator("#code").click();
+  await app.keyboard.type(TYPED);
+  await press("widget", "stop");
+  await app.keyboard.press("Tab");
+  await Bun.sleep(500);
+  const ended = (await session())?.steps ?? [];
+  check(
+    `${label}, left after Terminer: the ended recording has the field's step, once`,
+    fills(ended) === 1 && JSON.stringify(ended).includes(TYPED),
+    ended.map(({ kind }) => kind).join(" → "),
+  );
+  await openPopup();
+  await popup.click("#clear");
+  await until("the recording cleared", async () => (await session()) === null);
+  await startOnForm("B");
+  await app.locator("#done").click();
+  await until("the button's step", async () => (await stepCount()) >= 2);
+  await Bun.sleep(800);
+  const next = (await session())?.steps ?? [];
+  check(
+    `${label}, left after Terminer: no gesture of the ended recording comes after it`,
+    fills(next) === 0 && !JSON.stringify(next).includes(TYPED),
+    next.map(({ kind }) => kind).join(" → "),
+  );
+  await openPopup();
+  await popup.click("#stop");
+  await popup.click("#clear");
+  await until("the recording cleared", async () => (await session()) === null);
+}
+
+await inFrame("#same");
+await inFrame("#other");
+
+// A page frozen as Terminer is pressed, longer than the end waits for it: the recording ends all the same, Effacer
+// then Démarrer follow at once, and the field's step the page sends once it thaws is not the next recording's.
+const FROZEN_MS = 9000;
+await chooseSurface("panel");
+await app.goto(`${origin}/form`);
+await startOnForm("A");
+const frozenFrom = (await session())?.startedAt;
+await app.locator(FIELD).click();
+await app.keyboard.type(TYPED);
+await app.evaluate((ms) => {
+  setTimeout(() => {
+    const thaws = Date.now() + ms;
+    while (Date.now() < thaws) {
+      // The page's thread is busy: it hears no message until it thaws.
+    }
+  }, 50);
+}, FROZEN_MS);
+await Bun.sleep(300);
+const frozenAt = Date.now();
+await panel.click("#stop");
+await until("the recording to stop", async () => !(await isRecording()), 120);
+const endedIn = Date.now() - frozenAt;
+check(
+  "a page frozen as Terminer is pressed: the recording ends before it thaws",
+  endedIn < FROZEN_MS - 1000,
+  `${String(endedIn)} ms after Terminer`,
+);
+await panel.click("#clear");
+await panel.click("#clear");
+await until("the recording cleared", async () => (await session()) === null);
+await panel.evaluate(() => {
+  const name = document.querySelector("#name");
+  const form = document.querySelector("#start-form");
+  if (name instanceof HTMLInputElement && form instanceof HTMLFormElement) {
+    name.value = "B";
+    form.requestSubmit();
+  }
+});
+await until(
+  "the next recording",
+  async () => {
+    const next = await session();
+    return next?.recording === true && next.startedAt !== frozenFrom;
+  },
+  120,
+);
+await Bun.sleep(Math.max(0, FROZEN_MS - (Date.now() - frozenAt)) + 1500);
+await tick();
+const thawed = (await session())?.steps ?? [];
+check(
+  "a page frozen as Terminer is pressed: the step it sends once it thaws is not the next recording's",
+  fills(thawed) === 0 && !JSON.stringify(thawed).includes(TYPED),
+  thawed.map(({ kind }) => kind).join(" → "),
+);
+await panel.click("#stop");
+await panel.click("#clear");
+await panel.click("#clear");
+await until("the recording cleared", async () => (await session()) === null);
 
 // Effacer while a field is typed in: the next recording does not write it.
 await chooseSurface("popup");

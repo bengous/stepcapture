@@ -7,6 +7,8 @@ import { editableText, editingHostOf } from "./editable.ts";
 import { listen } from "./listen.ts";
 
 const typed = new WeakMap<Element, string>();
+// The text each field held as it took the focus, or as the browser last said it changed: what its `change` compares.
+const held = new WeakMap<Element, string>();
 
 /** The text field, or the editable element's root, an event is for; `null` for another element. */
 function textFieldOf(event: Event): Element | null {
@@ -52,6 +54,18 @@ export function watchTyping(
   };
   listen("beforeinput", check, true);
   listen("focusout", check, true);
+  const hold = (event: Event): void => {
+    const field = textFieldOf(event);
+    // An editor's text is read from its layout: only while recording, as below.
+    if (
+      field !== null &&
+      (following() || field.localName === "input" || field.localName === "textarea")
+    ) {
+      held.set(field, textOf(field));
+    }
+  };
+  listen("focusin", hold, true);
+  listen("change", hold, true);
   listen(
     "input",
     (event) => {
@@ -66,6 +80,14 @@ export function watchTyping(
     },
     true,
   );
+}
+
+/**
+ * Whether `field` holds another text than as it took the focus, as a browser decides to send `change` when it is left;
+ * `true` when its focus came unseen.
+ */
+export function changedSinceFocus(field: Element): boolean {
+  return held.get(field) !== textOf(field);
 }
 
 /**

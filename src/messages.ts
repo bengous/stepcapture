@@ -217,7 +217,10 @@ export type PageMessage =
   | { readonly type: "state"; readonly recording: boolean; readonly maskValues: boolean }
   | { readonly type: "pick" }
   | { readonly type: "unpick" }
-  /** The recording is about to end: the frame typing in a field writes it, and answers `true` once its step is kept. */
+  /**
+   * The recording is about to end: the frame whose keyboard is in a field typed in writes it, and answers `true` once
+   * the service worker has handled its step (kept it, or said why not).
+   */
   | { readonly type: "settle" }
   | { readonly type: "copy" }
   /** Where the frames show values: the top frame answers with its report, a frame of another origin sends its own. */

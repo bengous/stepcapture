@@ -27,13 +27,12 @@ import { listen } from "./listen.ts";
 import { hideNotice, showNotice } from "./notice.ts";
 import { currentPointing, pointingNow, startPointing, stopPointing } from "./pointing.ts";
 import type { Pointing } from "./pointing.ts";
+import { clickedOf, elementOf, onPointerDown } from "./pressed.ts";
 import { taken } from "./taken.ts";
 import type { Point, Taken } from "./taken.ts";
-import { watchTyping } from "./typed.ts";
+import { changedSinceFocus, watchTyping } from "./typed.ts";
 
 const SUBMIT_AFTER_CLICK_MS = 1000;
-// A press and the click that ends it, at most this far apart, are one gesture.
-const PRESS_MS = 3000;
 
 let recording = false;
 let maskValues = false;
@@ -46,7 +45,11 @@ let lastFill: { readonly element: Element | null; readonly value: string } = {
   element: null,
   value: "",
 };
-let pressed: { readonly element: Element; readonly at: number } | null = null;
+
+/** Counts the field's text as written: leaving it with that text writes no step. */
+function written(field: Element): void {
+  lastFill = { element: field, value: typedValueOf(field) };
+}
 
 /** Sends a step; the promise settles once the service worker has kept it, or not. */
 function emit(
@@ -59,7 +62,7 @@ function emit(
   hideNotice();
   keyChoices.stepped();
   if (kind === "fill") {
-    lastFill = { element, value: typedValueOf(element) };
+    written(element);
   }
   const { mark, ...said } = read ?? taken(kind, element, point, maskValues);
   return ask({
@@ -116,10 +119,10 @@ function leave(field: Element): Promise<unknown> {
  * it is left writes nothing; a select a key opened). An expected result pointed at or written once the recording
  * stopped would make no step.
  */
-function onState(state: { readonly recording: boolean; readonly maskValues: boolean }): void {
+function onState(state: Extract<PageMessage, { type: "state" }>): void {
   ({ recording, maskValues } = state);
   if (typing !== null) {
-    lastFill = { element: typing, value: typedValueOf(typing) };
+    written(typing);
   }
   typing = null;
   keyChoices.forget();
@@ -131,25 +134,25 @@ function onState(state: { readonly recording: boolean; readonly maskValues: bool
   }
 }
 
-function elementOf(node: EventTarget | null): Element | null {
-  return node instanceof Element ? node : null;
-}
-
 function onInput(event: Event): void {
   // The element typed in, inside an open shadow root too, where `target` is the shadow root's host. A field in a shadow
-  // root, which `passwordsShown` does not watch, is remembered as it is typed in.
+  // root, which `watchShownPasswords` does not watch, is remembered as it is typed in.
   const element = elementOf(event.composedPath()[0] ?? null);
   if (element !== null && isPasswordField(element)) {
     rememberPassword(element);
   }
-  if (!recording || element === null) {
+  // An editor sends `input` from its root; a paragraph inside it would be a field of its own.
+  const field = element === null || isTyped(element) ? element : editingHostOf(element);
+  if (field === null) {
     return;
   }
-  // An editor sends `input` from its root; a paragraph inside it would be a field of its own.
-  const field = isTyped(element) ? element : editingHostOf(element);
-  if (field !== null) {
+  if (recording) {
     typing = field;
     keyChoices.typedIn(field);
+  } else {
+    // Typed outside a recording: no step of a later one. The `change` the browser sends as the field is left writes
+    // nothing, unless that recording types in it too.
+    written(field);
   }
 }
 
@@ -164,34 +167,6 @@ function onFocusOut(event: FocusEvent): void {
   if (left !== null && field.contains(left) && !(next instanceof Node && field.contains(next))) {
     void leave(field);
   }
-}
-
-function onPointerDown(event: PointerEvent): void {
-  const element = elementOf(event.composedPath()[0] ?? event.target);
-  pressed = element === null ? null : { element, at: Date.now() };
-}
-
-/**
- * The element the tester clicked: the one they pressed, when the click went to an element around it. A browser sends
- * the click to the nearest element holding both the press and the release, and a select that opens on the press (MUI's)
- * puts a backdrop under the pointer before the release: the click would go to `body`, which says nothing.
- */
-function clickedOf(event: MouseEvent): Element | null {
-  const clicked = elementOf(event.composedPath()[0] ?? event.target);
-  const press = pressed;
-  pressed = null;
-  if (
-    clicked === null ||
-    press === null ||
-    event.detail === 0 ||
-    Date.now() - press.at > PRESS_MS ||
-    press.element === clicked ||
-    !press.element.isConnected ||
-    !clicked.contains(press.element)
-  ) {
-    return clicked;
-  }
-  return press.element;
 }
 
 function onClick(event: MouseEvent): void {
@@ -291,15 +266,18 @@ listen("focusout", onFocusOut, true);
 listen("submit", onSubmit, true);
 
 /**
- * The recording ends: the field still being typed in is its last step, written under its rules before it ends. The
- * frame that has one answers once that step is kept; the others stay silent.
+ * The recording ends: the field still typed in is its last step, written under its rules before it ends, as leaving it
+ * would: not when it holds the text it had as it took the focus (a chip input the page emptied, a text typed and
+ * erased), on which the browser sends no `change`. The frame that writes one answers once its step is handled; the
+ * others stay silent. A frame left for another sent its fields' `change` (or `focusout`) as it was left: at most one
+ * frame answers.
  */
 function settle(respond: (reply: true) => void): boolean {
-  const left = recording && typing !== null ? leave(typing) : null;
-  void left?.then(() => {
-    respond(true);
-  });
-  return left !== null;
+  if (!recording || typing === null || !changedSinceFocus(typing)) {
+    return false;
+  }
+  void leave(typing).then(() => respond(true));
+  return true;
 }
 
 /** What the recorder answers the service worker: a capture's answer is the document's own token (`widgetCapturing`). */
