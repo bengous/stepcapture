@@ -4,6 +4,7 @@ import type { Session, Step } from "../export/session.ts";
 import type { Replies, RequestOf, RequestType } from "../messages.ts";
 import { askAccess, chosenFolder } from "../settings/disk-folder.ts";
 import { exportFailed, exportLine, PREPARING } from "./export-line.ts";
+import { heldList } from "./held-press.ts";
 import { askAtLoad, NO_ANSWER } from "./page-load.ts";
 import { clearConfirmed } from "./panel.ts";
 import { assignedKeys, keyElements } from "./shortcuts.ts";
@@ -25,6 +26,7 @@ const maskInput = find("#mask", HTMLInputElement);
 const sessionView = find("#session", HTMLElement);
 const summary = find("#summary", HTMLSpanElement);
 const steps = find("#steps", HTMLOListElement);
+const stepsHold = heldList(steps);
 const empty = find("#empty", HTMLParagraphElement);
 const notice = find("#notice", HTMLParagraphElement);
 const exported = find("#exported", HTMLParagraphElement);
@@ -77,6 +79,9 @@ function render(session: Session | null): void {
     title.textContent = "Stepcapture";
     title.title = "";
     summary.hidden = true;
+    stepsHold.draw(() => {
+      steps.replaceChildren();
+    });
     void showLastShot?.([]);
     return;
   }
@@ -91,8 +96,10 @@ function render(session: Session | null): void {
   buttons.export.hidden = session.recording;
   buttons.clear.hidden = false;
   empty.hidden = count > 0;
-  steps.replaceChildren(...(inPanel ? phasedItems : stepItems)(session.steps, removeStep));
-  steps.lastElementChild?.scrollIntoView({ block: "end" });
+  stepsHold.draw(() => {
+    steps.replaceChildren(...(inPanel ? phasedItems : stepItems)(session.steps, removeStep));
+    steps.lastElementChild?.scrollIntoView({ block: "end" });
+  });
   void showLastShot?.(session.steps);
 }
 
@@ -109,7 +116,9 @@ function renderUnreadable(error: unknown): void {
     button.hidden = button !== buttons.clear;
   }
   empty.hidden = true;
-  steps.replaceChildren();
+  stepsHold.draw(() => {
+    steps.replaceChildren();
+  });
   errorLine.textContent = `Cet enregistrement vient d'une version précédente de Stepcapture, ou il est abîmé : vous ne pouvez que l'effacer (Effacer). ${messageOf(error)}`;
 }
 

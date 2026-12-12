@@ -4,6 +4,8 @@ paths:
   - "src/worker/widget.ts"
   - "src/worker/surface.ts"
   - "src/pages/step-list.ts"
+  - "src/pages/popup.ts"
+  - "src/pages/held-press.ts"
   - "src/pages/step-line.ts"
   - "src/worker/step-lost.ts"
   - "src/recorder/expect-card.ts"
@@ -21,6 +23,7 @@ paths:
 ## The side panel and the icon
 
 - The side panel is the popup's own page, `popup.html?surface=panel` (Chrome takes a query in `side_panel.default_path`): `src/pages/popup.ts` reads it, marks `<body data-surface="panel">` for `popup.css`, groups the steps by phase, shows the last screenshot and never closes itself. A feature of the popup reaches the panel with no other change; a difference between them reads that flag.
+- The list of steps is drawn anew with each change of the recording, and Chromium sends no click once the element pressed is gone: a list that changes while the tester holds it down, with the main button or with Space on a button (Space clicks on its release, Enter on its press), is drawn after the release and its click, or `PRESS_DRAW_WAIT_MS` after the first change held when the page never hears the release (`PressHold` and `heldList` in `src/pages/held-press.ts`). `e2e/delete-step.e2e.ts` holds a step's `×` down, with the mouse and with Space, while a step arrives, with the side panel in a window of its own: opened as a tab, it would be the active tab, whose steps get no screenshot.
 - The panel draws the phases the report guesses for a recording nobody edited (`phasesOf` and `isArrival` in `src/html-report/phases.ts`, the words of `phaseWords`): one guess for both. The panel stores none; the phase a person chooses lives in the report's story.
 - The toolbar icon and `_execute_action` open the side panel only while the action has no popup: `applySurface` (`src/worker/surface.ts`) sets both `setPanelBehavior` and `setPopup`, at load and at each change of the settings. Chrome opens a side panel only on a user gesture; the extension cannot choose its side, width or pin, which are Chrome's.
 

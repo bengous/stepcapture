@@ -4,9 +4,11 @@
 // then the removal of its screenshot, which the tester is told stays until the recording is cleared. The side panel's
 // last screenshot is captioned with the number its step has after the deletion. A deletion removes the step clicked,
 // whichever list the click was on: two clicks before the list is drawn again, on the same step or on the next one, as
-// from two views, remove that step once, or those two steps. Steps whose capture was refused are told apart by when
-// they were recorded.
+// from two views, remove that step once, or those two steps; a × held down, with the mouse or Space, while a step
+// arrives is not lost. Steps whose capture was refused are told apart by when they were recorded.
 // Usage: bun run test:e2e delete-step
+import type { Page } from "playwright";
+
 import { checks, exported, recordingOf, until } from "./checks.ts";
 import type { ExportZip } from "./kit.ts";
 import { exportMismatch, launch, popupDriver, readExport, startApp } from "./kit.ts";
@@ -101,6 +103,23 @@ async function allow(): Promise<void> {
   });
 }
 
+/**
+ * The side panel, which stands beside the page, the page staying the active tab: here, in a window of its own. The
+ * toolbar popup opens in the last window focused, which a key pressed in that one makes it.
+ */
+async function openPanel(): Promise<Page> {
+  const opening = context.waitForEvent("page");
+  await worker.evaluate(
+    async (url) => {
+      await chrome.windows.create({ url, focused: false });
+    },
+    `chrome-extension://${new URL(worker.url()).host}/popup.html?surface=panel`,
+  );
+  const panel = await opening;
+  await panel.waitForSelector("#session:not([hidden])");
+  return panel;
+}
+
 try {
   const app = await context.newPage();
   await app.goto(`${origin}/form`);
@@ -112,16 +131,67 @@ try {
     await app.getByLabel("Actif").click();
     await stepsReach(1 + clicked);
   }
+  const panel = await openPanel();
+
+  // A step arrives while the tester holds a step's × down: the list drawn anew would lose the press and its click.
+  const pressedOn = await recordedAt();
+  const cross = await panel.locator("#steps li.step button").first().boundingBox();
+  await panel.mouse.move((cross?.x ?? 0) + 4, (cross?.y ?? 0) + 4);
+  await panel.mouse.down();
+  await app.getByLabel("Actif").click();
+  await stepsReach(pressedOn.length + 1);
+  await panel.mouse.up();
+  const arrived = (await recordedAt()).at(-1) ?? "";
+  await until(
+    "the step pressed deleted",
+    async () => !(await recordedAt()).includes(pressedOn[0] ?? ""),
+  );
+  const afterPress = await recordedAt();
+  check(
+    "a step's × held down while a step arrives deletes that step on release",
+    JSON.stringify(afterPress) === JSON.stringify([...pressedOn.slice(1), arrived]),
+    `left: ${afterPress.join(", ")}; pressed on: ${pressedOn.join(", ")}`,
+  );
+
+  // A release the page never hears (let go in another window) does not keep the list from showing the new step.
+  await panel.mouse.move((cross?.x ?? 0) + 4, (cross?.y ?? 0) + 4);
+  await panel.mouse.down();
+  await app.getByLabel("Actif").click();
+  const listed = await stepsReach(afterPress.length + 1);
+  const drawn = await until(
+    "the list to show the step",
+    async () => (await panel.locator("#steps li.step").count()) === (listed?.steps.length ?? 0),
+  );
+  check("a list held down shows the step that arrived a moment later, still pressed", drawn);
+  await panel.mouse.up();
+
+  // Space on a button clicks it on its release: a step arriving while Space is held down must not lose it either.
+  const spacedOn = await recordedAt();
+  await panel.locator("#steps li.step button").first().focus();
+  await panel.keyboard.down(" ");
+  await app.getByLabel("Actif").click();
+  await stepsReach(spacedOn.length + 1);
+  await panel.keyboard.up(" ");
+  const spaceArrived = (await recordedAt()).at(-1) ?? "";
+  await until(
+    "the step deleted with Space",
+    async () => !(await recordedAt()).includes(spacedOn[0] ?? ""),
+  );
+  const afterSpace = await recordedAt();
+  check(
+    "a step's × held with Space while a step arrives deletes that step on release",
+    JSON.stringify(afterSpace) === JSON.stringify([...spacedOn.slice(1), spaceArrived]),
+    `left: ${afterSpace.join(", ")}; pressed on: ${spacedOn.join(", ")}`,
+  );
+
+  // The toolbar popup opens in the last window focused, which the keys made the side panel's.
+  await app.bringToFront();
   await popup.open();
   await popup.click("#stop");
   await popup.waitText("#summary", (text) => text.startsWith("Terminé ·"));
   const recorded = await stepCount();
-  check("the recording holds eight steps", recorded === 8, `${String(recorded)} steps`);
+  check("the recording holds nine steps", recorded === 9, `${String(recorded)} steps`);
   const initially = await recordedAt();
-
-  const panel = await context.newPage();
-  await panel.goto(`chrome-extension://${new URL(worker.url()).host}/popup.html?surface=panel`);
-  await panel.waitForSelector("#session:not([hidden])");
   const errorLine = (): Promise<string> =>
     panel
       .locator("#error")
@@ -284,7 +354,9 @@ try {
     JSON.stringify(cleared),
   );
 
-  // Steps whose capture was refused have no screenshot: only when they were recorded tells them apart.
+  // Steps whose capture was refused have no screenshot: only when they were recorded tells them apart. The side
+  // panel's window, which keys left the last focused, is closed for the toolbar popup to open.
+  await panel.close();
   await app.bringToFront();
   await popup.open();
   await popup.start("Sans capture");
@@ -302,12 +374,11 @@ try {
   await popup.open();
   await popup.click("#stop");
   await popup.waitText("#summary", (text) => text.startsWith("Terminé ·"));
-  await panel.reload();
-  await panel.waitForSelector("#session:not([hidden])");
+  const unshotPanel = await openPanel();
   const shotless = ((await session())?.steps ?? []).map(({ shot }) => shot);
   const unshot = await recordedAt();
   // The second step without a screenshot: the first one would be found by its screenshot alone.
-  await panel.locator("#steps li.step button").nth(2).click();
+  await unshotPanel.locator("#steps li.step button").nth(2).click();
   await until("a step deleted", async () => (await stepCount()) === unshot.length - 1);
   const leftUnshot = await recordedAt();
   check(
