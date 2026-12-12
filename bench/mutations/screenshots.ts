@@ -150,9 +150,23 @@ export const mutations: readonly Mutation[] = [
   {
     name: "a node the page added before a step taken for that step's element redrawn",
     file: "src/screenshots/highlight-page.ts",
-    from: "batch < since ? [] : records",
-    to: "records",
+    from: "    if (number < since) {\n      continue;\n    }\n",
+    to: "",
     checks: ["e2e:transition-frames"],
+  },
+  {
+    name: "the nodes the page adds kept past `WATCH_MS` while later steps keep it watched",
+    file: "src/screenshots/highlight-page.ts",
+    from: "  noted = noted.filter((older) => at - older.at < WATCH_MS);\n",
+    to: "",
+    checks: ["unit:src/screenshots/highlight-page.test.ts"],
+  },
+  {
+    name: "the page watched for good once a step was sent",
+    file: "src/screenshots/highlight-page.ts",
+    from: "  stopWatching = setTimeout(unwatch, WATCH_MS);\n",
+    to: "",
+    checks: ["unit:src/screenshots/highlight-page.test.ts"],
   },
   {
     name: "a frame turned or mirrored at its size not told from its style (#95)",

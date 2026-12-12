@@ -48,18 +48,21 @@ const kept = new Map<string, Kept>();
 // than the records.
 let watcher: MutationObserver | null = null;
 let noted: {
-  readonly batch: number;
+  readonly number: number;
   readonly at: number;
   readonly records: readonly MutationRecord[];
 }[] = [];
 let batches = 0;
 let stopWatching: ReturnType<typeof setTimeout> | undefined;
 
+/** Drops the batches older than `WATCH_MS`, and notes `records` as the next batch, when there are any. */
 function note(records: readonly MutationRecord[]): void {
   const at = performance.now();
   noted = noted.filter((older) => at - older.at < WATCH_MS);
-  noted.push({ batch: batches, at, records });
-  batches += 1;
+  if (records.length > 0) {
+    noted.push({ number: batches, at, records });
+    batches += 1;
+  }
 }
 
 function unwatch(): void {
@@ -82,14 +85,15 @@ function watch(root: Document | ShadowRoot): number {
   return batches;
 }
 
-/** The nodes the page added from batch `since` on. */
+/** The nodes the page added from batch `since` on, in the last `WATCH_MS`. */
 function addedNodes(since: number): Set<Node> {
-  if (watcher !== null) {
-    note(watcher.takeRecords());
-  }
+  note(watcher?.takeRecords() ?? []);
   const added = new Set<Node>();
-  for (const { batch, records } of noted) {
-    for (const record of batch < since ? [] : records) {
+  for (const { number, records } of noted) {
+    if (number < since) {
+      continue;
+    }
+    for (const record of records) {
       for (const node of record.addedNodes) {
         added.add(node);
       }

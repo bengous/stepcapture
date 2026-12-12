@@ -81,15 +81,14 @@ try {
   await settled();
   await ended();
   const redrawnBoxes = await boxesOf(["#redrawn", "#recode"]);
-  check(
-    "a button and a field the page redraws during the view transition their step starts are framed as the new ones",
-    redrawn.length === 2 &&
-      redrawn.every(
-        ({ highlight }, index) =>
-          highlight?.seen === "visible" && near(highlight.box, redrawnBoxes[index]),
-      ),
-    JSON.stringify({ framed: redrawn.map(({ highlight }) => highlight), redrawnBoxes }),
-  );
+  for (const [index, what] of ["a button clicked", "a field left"].entries()) {
+    const highlight = redrawn[index]?.highlight;
+    check(
+      `${what}, which the page redraws during the view transition its step starts, is framed as the new node`,
+      highlight?.seen === "visible" && near(highlight.box, redrawnBoxes[index]),
+      JSON.stringify({ highlight, box: redrawnBoxes[index] }),
+    );
+  }
 
   // A node the page added before a step is not that step's element redrawn, though it takes its place.
   await app.click("#add");
