@@ -304,16 +304,25 @@ await app.evaluate(() => {
 });
 
 // A page that blurs the card: the next key takes the keyboard back, the page does not hear it, and its character is
-// the note's.
+// the note's. The browser tells the document that the card's field took the caret by a `selectionchange` sent later,
+// which can come after the blur: sent here once blurred, as late as it can be.
 await pointAt(".toast");
 await app.evaluate(() => {
   (document.activeElement as HTMLElement | null)?.blur();
 });
 await heardByPage(app);
+await app.evaluate(() => {
+  document.dispatchEvent(new Event("selectionchange"));
+});
 await app.keyboard.type("secret");
 // Raising the card again under a still mouse makes the page see the mouse leave its element: that is all it may hear.
 const heardBlurred = (await heardByPage(app)).filter((type) => !/^(pointer|mouse)/u.test(type));
 const blurred = await answer("");
+check(
+  "a page that blurs the card: a selectionchange sent after the blur is not heard",
+  !heardBlurred.includes("selectionchange"),
+  heardBlurred.join(", "),
+);
 check(
   "a page that blurs the card: the page hears none of the keys and the note is whole",
   blurred.ok && blurred.note === "secret" && heardBlurred.length === 0,

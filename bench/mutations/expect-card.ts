@@ -94,4 +94,11 @@ export const mutations: readonly Mutation[] = [
     to: "  answered(note);",
     checks: [PAGE],
   },
+  {
+    name: "a selectionchange of the card's field sent once the page blurred it reaches the page",
+    file: "src/recorder/in-page.ts",
+    from: "(document.activeElement === host || selectionAt(host))",
+    to: "document.activeElement === host",
+    checks: [PAGE],
+  },
 ];
