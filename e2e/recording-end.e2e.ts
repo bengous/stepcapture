@@ -4,9 +4,10 @@
 // pressed from the widget, the side panel and the popup; the field is left before the end, or after it; the field
 // is in the page or in a frame of either origin; the page freezes past the end's wait. On the kit's
 // form, in Playwright's Chromium with the unpacked extension. Usage: bun e2e/recording-end.e2e.ts (after bun run build).
+import { stateLine } from "../src/pages/step-line.ts";
 import { checks, recordingOf, until } from "./checks.ts";
 import { launch, popupDriver, startApp } from "./kit.ts";
-import { clickPart, storeOf } from "./widget-kit.ts";
+import { clickPart, partText, storeOf } from "./widget-kit.ts";
 
 type Where = "widget" | "panel" | "popup";
 /** Whether the tester leaves the field before pressing Terminer, or after. */
@@ -40,6 +41,15 @@ const isRecording = async (): Promise<boolean> => (await session())?.recording =
 /** Presses Terminer or Reprendre where the tester follows the recording. */
 async function press(where: Where, act: "stop" | "resume"): Promise<void> {
   if (where === "widget") {
+    // The widget draws each step once stored, which moves its buttons: it is pressed once it shows the last one.
+    const now = await session();
+    const shown = stateLine(now?.recording === true, now?.steps.length ?? 0);
+    const ready = await until("the widget to show the last step", async () => {
+      return (await partText(cdp, "class", "status")) === shown;
+    });
+    if (!ready) {
+      throw new Error(`The widget never showed "${shown}" to be pressed.`);
+    }
     await clickPart(app, cdp, "data-act", act);
   } else if (where === "panel") {
     await panel.click(`#${act}`);

@@ -13,7 +13,7 @@ import { checks, recordingOf, until } from "./checks.ts";
 import { answerExpected, launch, popupDriver, readExport, rgbOf, startApp } from "./kit.ts";
 import { colourIn } from "./pixels.ts";
 import type { Box } from "./pixels.ts";
-import { clickPart, partOf, storeOf, widgetShown } from "./widget-kit.ts";
+import { clickPart, partOf, partText, stillPartOf, storeOf, widgetShown } from "./widget-kit.ts";
 
 const { server, origin } = startApp();
 const { context, worker, port } = await launch({ headless: true });
@@ -296,9 +296,94 @@ check(
 await clickPart(app, cdp, "data-act", "unfold");
 await until("the widget to unfold", async () => (await place())?.open === true);
 await Bun.sleep(400);
-await clickPart(app, cdp, "data-act", "stop");
+// The widget is drawn again whenever the recording changes, which a step does while the tester holds a button down.
+await worker.evaluate(() => {
+  const counted = globalThis as typeof globalThis & { widgetSends: number };
+  counted.widgetSends = 0;
+  const send = chrome.tabs.sendMessage.bind(chrome.tabs);
+  chrome.tabs.sendMessage = ((...args: Parameters<typeof send>) => {
+    counted.widgetSends += (args[1] as { type?: string } | undefined)?.type === "widget" ? 1 : 0;
+    return send(...args);
+  }) as typeof chrome.tabs.sendMessage;
+});
+// Held down and never let go where the page hears it (the tester let go in another tab), while views keep coming, the
+// widget still shows what changed, a moment after the first of them.
+const lostLine = async (): Promise<string> => (await partText(cdp, "class", "lost")) ?? "";
+const tabId = (await session())?.tabId ?? -1;
+const lose = (): Promise<void> =>
+  worker.evaluate(
+    (tab) => chrome.storage.local.set({ stepLost: { tabId: tab, reason: "held" } }),
+    tabId,
+  );
+async function pressStatus(): Promise<void> {
+  const statusAt = await stillPartOf(cdp, "class", "status");
+  if (statusAt === null) {
+    throw new Error("The widget shows no status.");
+  }
+  await app.mouse.move(statusAt.x + statusAt.width / 2, statusAt.y + statusAt.height / 2);
+  await app.mouse.down();
+}
+async function unlose(): Promise<void> {
+  await app.mouse.up();
+  await worker.evaluate(() => chrome.storage.local.remove("stepLost"));
+  await until("the lost step's line to go", async () => (await lostLine()) === "");
+}
+await pressStatus();
+await lose();
+let nudges = 0;
+const nudging = setInterval(() => {
+  nudges += 1;
+  void worker.evaluate(
+    (nth) => chrome.storage.local.set({ widgetDismissed: `nudge ${String(nth)}` }),
+    nudges,
+  );
+}, 200);
+await Bun.sleep(300);
+const whileHeld = await lostLine();
+check(
+  "held down without a release while views keep coming, the widget shows what changed a moment later",
+  whileHeld === "" && (await until("the lost step's line", async () => (await lostLine()) !== "")),
+  `a moment after the change: ${JSON.stringify(whileHeld)}`,
+);
+clearInterval(nudging);
+await unlose();
+// Taken off the page and shown again in the middle of a press, the widget shows the view it comes back with.
+await pressStatus();
+await chooseSurface("popup");
+await until("the widget to go", async () => !(await widgetShown(app)));
+await lose();
+await chooseSurface("widget");
+await until("the widget back", () => widgetShown(app));
+const backWith = await lostLine();
+check(
+  "taken off and shown again during a press, the widget shows its view at once",
+  backWith !== "",
+  JSON.stringify(backWith),
+);
+await unlose();
+const stopAt = await stillPartOf(cdp, "data-act", "stop");
+if (stopAt === null) {
+  throw new Error("The widget shows no stop button.");
+}
+await app.mouse.move(stopAt.x + stopAt.width / 2, stopAt.y + stopAt.height / 2);
+await worker.evaluate(() => {
+  (globalThis as typeof globalThis & { widgetSends: number }).widgetSends = 0;
+});
+await app.mouse.down();
+await worker.evaluate(() => chrome.storage.local.set({ widgetDismissed: "another recording" }));
+const sentWhilePressed = await until("the widget's view sent during the press", () =>
+  worker.evaluate(
+    () => (globalThis as typeof globalThis & { widgetSends: number }).widgetSends > 0,
+  ),
+);
+await Bun.sleep(300);
+await app.mouse.up();
 await until("the recording to stop", async () => (await session())?.recording === false);
-check("its stop button ends the recording", (await session())?.recording === false);
+check(
+  "its stop button ends the recording, though the widget's view came while it was held down",
+  sentWhilePressed && (await session())?.recording === false,
+  `view sent during the press: ${String(sentWhilePressed)}`,
+);
 await until("the export button", async () => (await partOf(cdp, "data-act", "export")) !== null);
 const downloadsBefore = await worker.evaluate(
   async () => (await chrome.downloads.search({})).length,
