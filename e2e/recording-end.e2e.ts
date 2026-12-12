@@ -57,6 +57,25 @@ async function startOnForm(name: string): Promise<void> {
   await until("the first step", async () => (await stepCount()) >= 1);
 }
 
+/** Ends the recording from the popup when it still runs, and clears it. */
+async function cleared(): Promise<void> {
+  await openPopup();
+  if (await isRecording()) {
+    await popup.click("#stop");
+  }
+  await popup.click("#clear");
+  await until("the recording cleared", async () => (await session()) === null);
+}
+
+/** Starts a recording with the widget on a fresh form, and types `text` in its field. */
+async function typedInA(text: string): Promise<void> {
+  await chooseSurface("widget");
+  await app.goto(`${origin}/form`);
+  await startOnForm("A");
+  await app.locator(FIELD).click();
+  await app.keyboard.type(text);
+}
+
 /** Ticks the form's box: the one gesture after the end. */
 async function tick(): Promise<void> {
   const before = await stepCount();
@@ -107,21 +126,12 @@ async function scenario(where: Where, left: Left, next: Next): Promise<void> {
     fills(after) === 0 && !JSON.stringify(after).includes(TYPED) && after.at(-1)?.kind === "check",
     after.map(({ kind }) => kind).join(" → "),
   );
-  await openPopup();
-  if (await isRecording()) {
-    await popup.click("#stop");
-  }
-  await popup.click("#clear");
-  await until("the recording cleared", async () => (await session()) === null);
+  await cleared();
 }
 
 // A field typed in and put back as it was, still focused at Terminer: the end writes nothing, as leaving it would not
 // (the browser sends no `change`), nor does a chip input the page emptied.
-await chooseSurface("widget");
-await app.goto(`${origin}/form`);
-await startOnForm("A");
-await app.locator(FIELD).click();
-await app.keyboard.type("x");
+await typedInA("x");
 await app.keyboard.press("Backspace");
 const beforeEnd = await stepCount();
 await press("widget", "stop");
@@ -131,22 +141,14 @@ check(
   putBack.length === beforeEnd && fills(putBack) === 0,
   putBack.map(({ kind }) => kind).join(" → "),
 );
-await openPopup();
-await popup.click("#clear");
-await until("the recording cleared", async () => (await session()) === null);
+await cleared();
 
 // Typing done outside a recording is no step of a later one, even when the field is left in it: typed after Terminer,
 // then Effacer and Démarrer; typed in another tab, then Démarrer there.
-await chooseSurface("widget");
-await app.goto(`${origin}/form`);
-await startOnForm("A");
-await app.locator(FIELD).click();
-await app.keyboard.type(TYPED);
+await typedInA(TYPED);
 await press("widget", "stop");
 await app.keyboard.type("late");
-await openPopup();
-await popup.click("#clear");
-await until("the recording cleared", async () => (await session()) === null);
+await cleared();
 await startOnForm("B");
 await tick();
 const late = (await session())?.steps ?? [];
@@ -155,10 +157,7 @@ check(
   fills(late) === 0 && !JSON.stringify(late).includes("late"),
   late.map(({ kind }) => kind).join(" → "),
 );
-await openPopup();
-await popup.click("#stop");
-await popup.click("#clear");
-await until("the recording cleared", async () => (await session()) === null);
+await cleared();
 const other = await context.newPage();
 await other.goto(`${origin}/form`);
 await other.locator(FIELD).click();
@@ -199,9 +198,7 @@ async function inFrame(frame: "#same" | "#other"): Promise<void> {
     fills(ended) === 1 && JSON.stringify(ended).includes(TYPED),
     ended.map(({ kind }) => kind).join(" → "),
   );
-  await openPopup();
-  await popup.click("#clear");
-  await until("the recording cleared", async () => (await session()) === null);
+  await cleared();
   await startOnForm("B");
   await app.locator("#done").click();
   await until("the button's step", async () => (await stepCount()) >= 2);
@@ -212,10 +209,7 @@ async function inFrame(frame: "#same" | "#other"): Promise<void> {
     fills(next) === 0 && !JSON.stringify(next).includes(TYPED),
     next.map(({ kind }) => kind).join(" → "),
   );
-  await openPopup();
-  await popup.click("#stop");
-  await popup.click("#clear");
-  await until("the recording cleared", async () => (await session()) === null);
+  await cleared();
 }
 
 await inFrame("#same");
@@ -291,16 +285,13 @@ await popup.click("#clear");
 await until("the recording cleared", async () => (await session()) === null);
 await startOnForm("B");
 await tick();
-const cleared = (await session())?.steps ?? [];
+const wiped = (await session())?.steps ?? [];
 check(
   "Effacer while a field is typed in: the next recording does not write it",
-  fills(cleared) === 0 && !JSON.stringify(cleared).includes(TYPED),
-  cleared.map(({ kind }) => kind).join(" → "),
+  fills(wiped) === 0 && !JSON.stringify(wiped).includes(TYPED),
+  wiped.map(({ kind }) => kind).join(" → "),
 );
-await openPopup();
-await popup.click("#stop");
-await popup.click("#clear");
-await until("the recording cleared", async () => (await session()) === null);
+await cleared();
 
 // A select opened with a key in the ended recording: the option chosen in the next one is its only step, not the
 // opening's click too.
@@ -308,10 +299,7 @@ await app.goto(`${origin}/typing`);
 await startOnForm("A");
 await app.locator("#bureau").focus();
 await app.keyboard.press("Enter");
-await openPopup();
-await popup.click("#stop");
-await popup.click("#clear");
-await until("the recording cleared", async () => (await session()) === null);
+await cleared();
 await startOnForm("B");
 await app.keyboard.press("Enter");
 await until("the option's step", async () => (await stepCount()) >= 2);
@@ -324,10 +312,7 @@ check(
     !JSON.stringify(chosen[1]).includes('"combobox"'),
   JSON.stringify(chosen.map(({ kind, target }) => [kind, target?.description.role ?? null])),
 );
-await openPopup();
-await popup.click("#stop");
-await popup.click("#clear");
-await until("the recording cleared", async () => (await session()) === null);
+await cleared();
 
 for (const where of ["widget", "panel", "popup"] as const) {
   for (const left of ["after", "before"] as const) {
