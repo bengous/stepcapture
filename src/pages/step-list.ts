@@ -6,8 +6,8 @@ import { isArrival, phasesOf } from "../html-report/phases.ts";
 import { storyOf } from "../html-report/story.ts";
 import { stepLine, verbOf } from "./step-line.ts";
 
-/** Deletes the step at `index`, as the service worker is asked to. */
-export type Remove = (index: number) => void;
+/** Deletes `step`, as the service worker is asked to. */
+export type Remove = (step: Step) => void;
 
 function stepItem(step: Step, index: number, remove: Remove, arrival: boolean): HTMLLIElement {
   const item = document.createElement("li");
@@ -31,7 +31,7 @@ function stepItem(step: Step, index: number, remove: Remove, arrival: boolean): 
   button.textContent = "×";
   button.title = `Supprimer l'étape ${String(index + 1)}`;
   button.addEventListener("click", () => {
-    remove(index);
+    remove(step);
   });
   item.append(kind, text, button);
   return item;

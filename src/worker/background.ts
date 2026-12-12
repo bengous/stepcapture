@@ -222,7 +222,7 @@ async function handleExtensionPage(
     case "copy":
       return done(message.type, await copyInActiveTab());
     case "delete":
-      return done(message.type, await deleteStep(message.index));
+      return done(message.type, await deleteStep(message));
     case "get":
       return done(message.type, await endIfTabGone());
     case "step-lost":
