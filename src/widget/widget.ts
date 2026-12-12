@@ -23,8 +23,9 @@ import type { Point, Size } from "./snap.ts";
  */
 const CAPTURE_SAFETY_MS = 5000;
 /**
- * How long a view that arrives while the widget is held down waits for the release: a release the page never hears
- * (the tester let go in another tab) would leave the widget showing an older recording.
+ * How long the first view that arrives while the widget is held down waits for the release, later ones included: a
+ * release the page never hears (the tester let go in another tab) would leave the widget showing an older recording.
+ * A press that ends within it keeps its click; a longer one may lose it.
  */
 const PRESS_DRAW_WAIT_MS = 1000;
 /** How long the widget takes to appear; it is not animated into place meanwhile. */
@@ -201,13 +202,16 @@ function render(): void {
     return;
   }
   if (!host.isConnected) {
+    // A press on a widget taken off the page ended unheard.
+    held = false;
     enter();
   }
   place ??= view.place;
   if (held) {
+    if (!drawAfterPress) {
+      pressWait = setTimeout(released, PRESS_DRAW_WAIT_MS);
+    }
     drawAfterPress = true;
-    clearTimeout(pressWait);
-    pressWait = setTimeout(released, PRESS_DRAW_WAIT_MS);
   } else {
     draw(view, place.open);
   }

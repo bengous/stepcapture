@@ -44,9 +44,12 @@ async function press(where: Where, act: "stop" | "resume"): Promise<void> {
     // The widget draws each step once stored, which moves its buttons: it is pressed once it shows the last one.
     const now = await session();
     const shown = stateLine(now?.recording === true, now?.steps.length ?? 0);
-    await until("the widget to show the last step", async () => {
+    const ready = await until("the widget to show the last step", async () => {
       return (await partText(cdp, "class", "status")) === shown;
     });
+    if (!ready) {
+      throw new Error(`The widget never showed "${shown}" to be pressed.`);
+    }
     await clickPart(app, cdp, "data-act", act);
   } else if (where === "panel") {
     await panel.click(`#${act}`);

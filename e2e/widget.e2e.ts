@@ -306,35 +306,69 @@ await worker.evaluate(() => {
     return send(...args);
   }) as typeof chrome.tabs.sendMessage;
 });
-// Held down and never let go where the page hears it (the tester let go in another tab), the widget still shows what
-// changed, a moment later.
-const statusAt = await stillPartOf(cdp, "class", "status");
-if (statusAt === null) {
-  throw new Error("The widget shows no status.");
-}
-await app.mouse.move(statusAt.x + statusAt.width / 2, statusAt.y + statusAt.height / 2);
-await app.mouse.down();
+// Held down and never let go where the page hears it (the tester let go in another tab), while views keep coming, the
+// widget still shows what changed, a moment after the first of them.
 const lostLine = async (): Promise<string> => (await partText(cdp, "class", "lost")) ?? "";
 const tabId = (await session())?.tabId ?? -1;
-await worker.evaluate(
-  (tab) => chrome.storage.local.set({ stepLost: { tabId: tab, reason: "held" } }),
-  tabId,
-);
+const lose = (): Promise<void> =>
+  worker.evaluate(
+    (tab) => chrome.storage.local.set({ stepLost: { tabId: tab, reason: "held" } }),
+    tabId,
+  );
+async function pressStatus(): Promise<void> {
+  const statusAt = await stillPartOf(cdp, "class", "status");
+  if (statusAt === null) {
+    throw new Error("The widget shows no status.");
+  }
+  await app.mouse.move(statusAt.x + statusAt.width / 2, statusAt.y + statusAt.height / 2);
+  await app.mouse.down();
+}
+async function unlose(): Promise<void> {
+  await app.mouse.up();
+  await worker.evaluate(() => chrome.storage.local.remove("stepLost"));
+  await until("the lost step's line to go", async () => (await lostLine()) === "");
+}
+await pressStatus();
+await lose();
+let nudges = 0;
+const nudging = setInterval(() => {
+  nudges += 1;
+  void worker.evaluate(
+    (nth) => chrome.storage.local.set({ widgetDismissed: `nudge ${String(nth)}` }),
+    nudges,
+  );
+}, 200);
 await Bun.sleep(300);
 const whileHeld = await lostLine();
 check(
-  "held down without a release, the widget shows what changed a moment later",
+  "held down without a release while views keep coming, the widget shows what changed a moment later",
   whileHeld === "" && (await until("the lost step's line", async () => (await lostLine()) !== "")),
   `a moment after the change: ${JSON.stringify(whileHeld)}`,
 );
-await app.mouse.up();
-await worker.evaluate(() => chrome.storage.local.remove("stepLost"));
-await until("the lost step's line to go", async () => (await lostLine()) === "");
+clearInterval(nudging);
+await unlose();
+// Taken off the page and shown again in the middle of a press, the widget shows the view it comes back with.
+await pressStatus();
+await chooseSurface("popup");
+await until("the widget to go", async () => !(await widgetShown(app)));
+await lose();
+await chooseSurface("widget");
+await until("the widget back", () => widgetShown(app));
+const backWith = await lostLine();
+check(
+  "taken off and shown again during a press, the widget shows its view at once",
+  backWith !== "",
+  JSON.stringify(backWith),
+);
+await unlose();
 const stopAt = await stillPartOf(cdp, "data-act", "stop");
 if (stopAt === null) {
   throw new Error("The widget shows no stop button.");
 }
 await app.mouse.move(stopAt.x + stopAt.width / 2, stopAt.y + stopAt.height / 2);
+await worker.evaluate(() => {
+  (globalThis as typeof globalThis & { widgetSends: number }).widgetSends = 0;
+});
 await app.mouse.down();
 await worker.evaluate(() => chrome.storage.local.set({ widgetDismissed: "another recording" }));
 const sentWhilePressed = await until("the widget's view sent during the press", () =>

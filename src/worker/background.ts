@@ -145,6 +145,7 @@ async function clear(): Promise<void> {
   await serial(async () => {
     // A recording that no longer reads must still be cleared; only its page then misses the news.
     const session = await load().catch(() => null);
+    // `run` goes as hygiene: nothing reads it without a recording, and a start writes a new one with it.
     await chrome.storage.local.remove(["session", "run"]);
     await removeShots();
     await forgetExport();
