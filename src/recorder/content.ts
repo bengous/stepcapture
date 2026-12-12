@@ -36,6 +36,8 @@ const SUBMIT_AFTER_CLICK_MS = 1000;
 
 let recording = false;
 let maskValues = false;
+/** Whether the service worker has told this page a recording's state since it asked for it (`status`). */
+let stated = false;
 // A card masks typed values as the recording does, whichever tab it comes from: `status` answers it for any tab.
 // Masked until that answer arrives.
 let copyMasks: boolean | null = null;
@@ -120,6 +122,7 @@ function leave(field: Element): Promise<unknown> {
  * stopped would make no step.
  */
 function onState(state: Extract<PageMessage, { type: "state" }>): void {
+  stated = true;
   ({ recording, maskValues } = state);
   if (typing !== null) {
     written(typing);
@@ -335,6 +338,11 @@ chrome.runtime.onMessage.addListener(
 // oxlint-disable-next-line unicorn/prefer-top-level-await -- a manifest content script is a classic script, which has none.
 void ask({ type: "status" }).then(
   (status) => {
+    // A `state` heard meanwhile is newer: the service worker stores a change before it tells the pages, and tells the
+    // widget again with it.
+    if (stated) {
+      return;
+    }
     ({ recording, maskValues } = status);
     // `null` but in the top frame of the tab the widget shows in.
     showWidget(status.widget);

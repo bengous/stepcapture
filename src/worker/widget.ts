@@ -47,8 +47,16 @@ async function shownNow(): Promise<{ readonly tabId: number; readonly view: Widg
   return { tabId: session.tabId, view: { ...widgetView(session, place, exported), zoom, lost } };
 }
 
+/** How many times the widget's view was read to be sent: a reading a later one has started since is older, and dropped. */
+let pushes = 0;
+
 async function push(): Promise<void> {
+  pushes += 1;
+  const mine = pushes;
   const shown = await shownNow();
+  if (mine !== pushes) {
+    return;
+  }
   const was = widgetTab();
   widgetShownIn(shown?.tabId ?? null);
   if (was !== null && was !== shown?.tabId) {

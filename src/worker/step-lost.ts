@@ -5,7 +5,9 @@
 // is cleared. `chrome.storage.local` keeps it under `stepLost`, since the service worker does not outlive a long
 // recording; the worker keeps it too, for a storage that refuses the warning as it refused the step.
 import { warnOnIcon } from "../card/element-card.ts";
+import type { Session } from "../export/session.ts";
 import { z } from "../zod.ts";
+import { load, serial } from "./storage.ts";
 
 // A warning stored by an earlier version, with no `reason`, reads as none: its recording was made before the update.
 const StepLostSchema = z.object({ tabId: z.int(), reason: z.string() });
@@ -21,22 +23,33 @@ async function standing(): Promise<z.infer<typeof StepLostSchema> | null> {
 }
 
 /**
- * Waits for a step of tab `tabId` to be added, from its page or a navigation; one that fails is said on the tab's icon,
- * with why, until its recording is replaced or cleared, and the failure goes on to the caller.
+ * Waits for a step of recording `of` to be added, from its page or a navigation; one that fails is said on the tab's
+ * icon, with why, until its recording is replaced or cleared, and the failure goes on to the caller. The warning is
+ * written under the write lock, and only while that recording is still the one stored: one cleared or replaced
+ * meanwhile took it with it.
  */
-export async function saidIfLost(tabId: number, adding: Promise<void>): Promise<void> {
+export async function saidIfLost(
+  of: Pick<Session, "tabId" | "startedAt">,
+  adding: Promise<void>,
+): Promise<void> {
   try {
     await adding;
   } catch (error) {
     const reason = error instanceof Error ? error.message : String(error);
-    // The icon first: the storage that refused the step may refuse this too.
-    await warnOnIcon(tabId, onIcon(reason));
-    lostHere = { tabId, reason };
-    await chrome.storage.local.set({ stepLost: lostHere }).catch((kept: unknown) => {
-      console.warn(
-        "stepcapture: the lost step's warning lasts only until the tab navigates:",
-        kept,
-      );
+    const { tabId } = of;
+    await serial(async () => {
+      if ((await load().catch(() => null))?.startedAt !== of.startedAt) {
+        return;
+      }
+      // The icon first: the storage that refused the step may refuse this too.
+      await warnOnIcon(tabId, onIcon(reason));
+      lostHere = { tabId, reason };
+      await chrome.storage.local.set({ stepLost: lostHere }).catch((kept: unknown) => {
+        console.warn(
+          "stepcapture: the lost step's warning lasts only until the tab navigates:",
+          kept,
+        );
+      });
     });
     throw error;
   }

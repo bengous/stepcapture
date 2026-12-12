@@ -23,7 +23,14 @@ function set(items: Record<string, unknown>): Promise<void> {
 const fakeChrome = {
   storage: {
     local: {
-      get: (key: string) => Promise.resolve(key in stored ? { [key]: stored[key] } : {}),
+      get: (keys: string | readonly string[]) =>
+        Promise.resolve(
+          Object.fromEntries(
+            (typeof keys === "string" ? [keys] : keys)
+              .filter((key) => key in stored)
+              .map((key) => [key, stored[key]]),
+          ),
+        ),
       set,
       remove: (key: string) => {
         const { [key]: _gone, ...rest } = stored;
