@@ -101,11 +101,12 @@ interface Guarded {
   readonly lets: (event: Event, onHost: boolean) => boolean;
 }
 
-/** Whether the document's selection stands at `host`, as it does while a field of the host holds the caret. */
+/** Whether the document's selection is a caret at `host`, as it is while a field of the host holds the caret. */
 function selectionAt(host: HTMLElement): boolean {
   const selection = document.getSelection();
   return (
-    selection?.anchorNode === host.parentNode &&
+    selection?.isCollapsed === true &&
+    selection.anchorNode === host.parentNode &&
     selection.anchorNode?.childNodes[selection.anchorOffset] === host
   );
 }

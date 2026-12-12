@@ -319,6 +319,11 @@ await app.keyboard.type("secret");
 const heardBlurred = (await heardByPage(app)).filter((type) => !/^(pointer|mouse)/u.test(type));
 const blurred = await answer("");
 check(
+  "a page that blurs the card: a selectionchange sent after the blur is not heard",
+  !heardBlurred.includes("selectionchange"),
+  heardBlurred.join(", "),
+);
+check(
   "a page that blurs the card: the page hears none of the keys and the note is whole",
   blurred.ok && blurred.note === "secret" && heardBlurred.length === 0,
   `${blurred.note} · ${heardBlurred.join(", ")}`,
