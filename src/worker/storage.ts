@@ -35,10 +35,14 @@ export async function load(): Promise<Session | null> {
   return (await loadRun()).session;
 }
 
-/** Opens a new period of recording, as a recording starts or is resumed; called under the write lock. */
-export async function newRun(): Promise<string> {
+/**
+ * Saves a recording that starts or is resumed with a new period of recording, in one write, so that no instant holds
+ * the one without the other (a service worker stopped between two writes would leave the older period open). Called
+ * under the write lock; returns the period.
+ */
+export async function saveNewRun(session: Session): Promise<string> {
   const run = crypto.randomUUID();
-  await chrome.storage.local.set({ run });
+  await chrome.storage.local.set({ session, run });
   return run;
 }
 

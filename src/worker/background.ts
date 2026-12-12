@@ -24,7 +24,7 @@ import {
 import { fromExtensionPage, isPageRequest } from "./senders.ts";
 import type { PageRequest } from "./senders.ts";
 import { forgetStepLost, lostWarning, saidIfLost, warnAgain } from "./step-lost.ts";
-import { load, loadRun, messageOf, newRun, removeShots, save, serial } from "./storage.ts";
+import { load, loadRun, messageOf, removeShots, save, saveNewRun, serial } from "./storage.ts";
 import "./surface.ts";
 import { widgetAction, widgetFor, widgetPlace } from "./widget.ts";
 
@@ -87,8 +87,7 @@ async function start(name: string, maskValues: boolean): Promise<void> {
     await removeShots();
     await forgetExport();
     await forgetStepLost();
-    await save(session);
-    return newRun();
+    return saveNewRun(session);
   });
   await broadcast(session, true);
   await addStep(navigation(tab), captureFor("navigate", tab.id), run);
@@ -134,8 +133,7 @@ async function resume(): Promise<void> {
       tabId: kept ? current.tabId : (active?.id ?? current.tabId),
     };
     await forgetExport();
-    await save(next);
-    return { session: next, moved: !kept, run: await newRun() };
+    return { session: next, moved: !kept, run: await saveNewRun(next) };
   });
   await broadcast(session, true);
   if (moved && active !== undefined) {
