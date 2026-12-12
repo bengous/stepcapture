@@ -26,6 +26,24 @@ export async function tellPage(
     : chrome.tabs.sendMessage<PageMessage>(tabId, message, { frameId }));
 }
 
+/** How long the end of a recording waits for the page to write the field still being typed in. */
+const SETTLE_WAIT_MS = 5000;
+
+/**
+ * Has the page write the field still being typed in (the widget's Terminer leaves it focused) as the recording's last
+ * step, under its rules. Waited for outside the write lock, which that step needs to be stored.
+ */
+export async function settleTyping(tabId: number): Promise<void> {
+  await Promise.race([
+    tellPage(tabId, { type: "settle" }).catch(() => {
+      // No frame types in a field (each stays silent), or no recorder listens there: nothing is left to write.
+    }),
+    new Promise((resolve) => {
+      setTimeout(resolve, SETTLE_WAIT_MS);
+    }),
+  ]);
+}
+
 async function activeTabId(): Promise<number> {
   const [tab] = await chrome.tabs.query({ active: true, currentWindow: true });
   if (tab?.id === undefined) {

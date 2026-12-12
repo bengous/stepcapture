@@ -12,7 +12,14 @@ import type { Capture } from "../screenshots/shots.ts";
 import { loadSettings, readSettings, saveSettings } from "../settings/settings.ts";
 import { endIfTabGone, navigation, tabExists } from "./recorded-tab.ts";
 import "../export/settle-downloads.ts";
-import { copyInActiveTab, pick, runShortcut, tellPage, unpick } from "./run-command.ts";
+import {
+  copyInActiveTab,
+  pick,
+  runShortcut,
+  settleTyping,
+  tellPage,
+  unpick,
+} from "./run-command.ts";
 import { fromExtensionPage, isPageRequest } from "./senders.ts";
 import type { PageRequest } from "./senders.ts";
 import { forgetStepLost, lostWarning, saidIfLost, warnAgain } from "./step-lost.ts";
@@ -80,6 +87,10 @@ async function start(name: string, maskValues: boolean): Promise<void> {
 }
 
 async function stop(): Promise<void> {
+  const before = await load();
+  if (before?.recording === true) {
+    await settleTyping(before.tabId);
+  }
   const session = await serial(async () => {
     const current = await load();
     if (current === null) {

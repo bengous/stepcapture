@@ -55,6 +55,20 @@ export function rememberPassword(field: Element): void {
 }
 
 /**
+ * A "show password" button turns the field into one of type `text`: what was a password field stays one, in a step or
+ * a card, recording or not.
+ */
+export function watchShownPasswords(): void {
+  new MutationObserver((changes) => {
+    for (const { target, oldValue } of changes) {
+      if (target instanceof HTMLInputElement && oldValue?.toLowerCase() === "password") {
+        rememberPassword(target);
+      }
+    }
+  }).observe(document, { subtree: true, attributeFilter: ["type"], attributeOldValue: true });
+}
+
+/**
  * Whether `element` is a password field: by its type, by the type it had before the page showed its value
  * (`rememberPassword`), or because the page asks the browser to fill it with the current password. `new-password`
  * says nothing: pages put it on ordinary fields to keep the browser from filling them.

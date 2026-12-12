@@ -5,7 +5,12 @@ import { cardSavedNotice } from "../card/card-saved.ts";
 import { copyCard, failed } from "../card/copy-card.ts";
 import { descriptionOf } from "../element/describe.ts";
 import type { ElementStepKind } from "../export/session.ts";
-import { isPasswordField, maskingAlso, rememberPassword } from "../mask/mask.ts";
+import {
+  isPasswordField,
+  maskingAlso,
+  rememberPassword,
+  watchShownPasswords,
+} from "../mask/mask.ts";
 import { rememberText } from "../mask/remember.ts";
 import type { FieldsReport, Located, PageMessage } from "../messages.ts";
 import { answerFields, fieldsReport, inViewTransition } from "../screenshots/fields-report.ts";
@@ -43,20 +48,21 @@ let lastFill: { readonly element: Element | null; readonly value: string } = {
 };
 let pressed: { readonly element: Element; readonly at: number } | null = null;
 
+/** Sends a step; the promise settles once the service worker has kept it, or not. */
 function emit(
   kind: ElementStepKind,
   element: Element,
   note: string,
   point: Point,
   read?: Taken,
-): void {
+): Promise<unknown> {
   hideNotice();
   keyChoices.stepped();
   if (kind === "fill") {
     lastFill = { element, value: typedValueOf(element) };
   }
   const { mark, ...said } = read ?? taken(kind, element, point, maskValues);
-  ask({
+  return ask({
     type: "step",
     step: { kind, ...said, note },
     mark,
@@ -82,12 +88,12 @@ function send(
   read?: Taken,
 ): void {
   if (typing !== null && typing !== element) {
-    leave(typing);
+    void leave(typing);
   }
   if (kind === "fill" && typing === element) {
     typing = null;
   }
-  emit(kind, element, note, point, read);
+  void emit(kind, element, note, point, read);
 }
 
 /**
@@ -95,14 +101,33 @@ function send(
  * from the next step or the focus leaving it, unless its text is the one its last step wrote (a key that only formats
  * it, as Ctrl+B does, sends `input` too).
  */
-function leave(field: Element): void {
+function leave(field: Element): Promise<unknown> {
   typing = null;
-  if (
-    !isEditingHost(field) ||
+  return !isEditingHost(field) ||
     lastFill.element !== field ||
     lastFill.value !== editableText(field)
-  ) {
-    emit("fill", field, "", null);
+    ? emit("fill", field, "", null)
+    : Promise.resolve();
+}
+
+/**
+ * The recording ends, starts, is resumed or cleared: the gestures under way belong to the one they began in, and none is
+ * left for the next to finish (a field typed in, whose text counts as written so that the `change` the browser sends as
+ * it is left writes nothing; a select a key opened). An expected result pointed at or written once the recording
+ * stopped would make no step.
+ */
+function onState(state: { readonly recording: boolean; readonly maskValues: boolean }): void {
+  ({ recording, maskValues } = state);
+  if (typing !== null) {
+    lastFill = { element: typing, value: typedValueOf(typing) };
+  }
+  typing = null;
+  keyChoices.forget();
+  if (!recording) {
+    if (currentPointing() === "expect") {
+      stopPointing();
+    }
+    cancelCard();
   }
 }
 
@@ -137,7 +162,7 @@ function onFocusOut(event: FocusEvent): void {
   const left = elementOf(event.composedPath()[0] ?? event.target);
   const next = event.relatedTarget;
   if (left !== null && field.contains(left) && !(next instanceof Node && field.contains(next))) {
-    leave(field);
+    void leave(field);
   }
 }
 
@@ -235,21 +260,7 @@ function onChosen(pointing: Pointing, element: Element): void {
   });
 }
 
-// A "show password" button turns the field into one of type `text`: what was a password field stays one, in a step
-// or a card, recording or not.
-const passwordsShown = new MutationObserver((changes) => {
-  for (const { target, oldValue } of changes) {
-    if (target instanceof HTMLInputElement && oldValue?.toLowerCase() === "password") {
-      rememberPassword(target);
-    }
-  }
-});
-passwordsShown.observe(document, {
-  subtree: true,
-  attributeFilter: ["type"],
-  attributeOldValue: true,
-});
-
+watchShownPasswords();
 watchScrolls();
 shareRemembered();
 maskingAlso(() => rememberedAround());
@@ -279,6 +290,18 @@ listen("input", onInput, true);
 listen("focusout", onFocusOut, true);
 listen("submit", onSubmit, true);
 
+/**
+ * The recording ends: the field still being typed in is its last step, written under its rules before it ends. The
+ * frame that has one answers once that step is kept; the others stay silent.
+ */
+function settle(respond: (reply: true) => void): boolean {
+  const left = recording && typing !== null ? leave(typing) : null;
+  void left?.then(() => {
+    respond(true);
+  });
+  return left !== null;
+}
+
 /** What the recorder answers the service worker: a capture's answer is the document's own token (`widgetCapturing`). */
 type Reply = FieldsReport | Located | string | true;
 
@@ -288,6 +311,9 @@ chrome.runtime.onMessage.addListener(
     if (message.type === "capturing") {
       void widgetCapturing(message.on).then(respond);
       return true;
+    }
+    if (message.type === "settle") {
+      return settle(respond);
     }
     if (message.type === "widget") {
       showWidget(message.view);
@@ -301,14 +327,7 @@ chrome.runtime.onMessage.addListener(
         respond(true);
       }
     } else if (message.type === "state") {
-      ({ recording, maskValues } = message);
-      // An expected result pointed at or written once the recording stopped would make no step.
-      if (!recording) {
-        if (currentPointing() === "expect") {
-          stopPointing();
-        }
-        cancelCard();
-      }
+      onState(message);
     } else if (message.type === "copy") {
       copyMasks = null;
       ask({ type: "status" }).then(

@@ -13,6 +13,8 @@ export interface KeyChoices {
   readonly stepped: () => void;
   /** The tester typed in `field`: when it opened the list, the typing that filters it says how. */
   readonly typedIn: (field: Element) => void;
+  /** The recording changed: no select opened and no choice made before it is followed any more. */
+  readonly forget: () => void;
   /** Whether a click on `element` is the one a native button sends for the key that just chose it. */
   readonly isKeyClick: (event: MouseEvent, element: Element) => boolean;
 }
@@ -122,6 +124,10 @@ export function watchKeyChoices({ active, types, chosen }: KeyChoiceRules): KeyC
   return {
     stepped: () => {
       state.opened = null;
+    },
+    forget: () => {
+      state.opened = null;
+      state.choice = null;
     },
     typedIn: (field) => {
       if (state.opened === field) {
