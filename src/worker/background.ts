@@ -17,12 +17,9 @@ import { copyInActiveTab, pick, runShortcut, tellPage, unpick } from "./run-comm
 import { fromExtensionPage, isPageRequest } from "./senders.ts";
 import type { PageRequest } from "./senders.ts";
 import { forgetStepLost, lostWarning, saidIfLost, warnAgain } from "./step-lost.ts";
-import { load, removeShots, save, serial } from "./storage.ts";
+import { load, messageOf, removeShots, save, serial } from "./storage.ts";
 import "./surface.ts";
 import { widgetAction, widgetFor, widgetPlace } from "./widget.ts";
-
-const messageOf = (error: unknown): string =>
-  error instanceof Error ? error.message : String(error);
 
 async function broadcast(session: Session, recording: boolean): Promise<void> {
   await tellPage(session.tabId, {
@@ -216,10 +213,8 @@ async function handleExtensionPage(
     }
     case "copy":
       return done(message.type, await copyInActiveTab());
-    case "delete": {
-      await deleteStep(message.index);
-      return done(message.type, null);
-    }
+    case "delete":
+      return done(message.type, await deleteStep(message.index));
     case "get":
       return done(message.type, await endIfTabGone());
     case "step-lost":

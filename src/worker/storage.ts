@@ -6,6 +6,10 @@ import { z } from "../zod.ts";
 
 let chain: Promise<unknown> = Promise.resolve();
 
+/** What a refusal says, as the tester reads it. */
+export const messageOf = (error: unknown): string =>
+  error instanceof Error ? error.message : String(error);
+
 /** Runs tasks one after another: steps arrive faster than a screenshot and a storage write complete. */
 export function serial<T>(task: () => Promise<T>): Promise<T> {
   const run = chain.then(task);

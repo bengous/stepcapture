@@ -88,19 +88,22 @@ try {
   const panel = await context.newPage();
   await panel.goto(`chrome-extension://${new URL(worker.url()).host}/popup.html?surface=panel`);
   await panel.waitForSelector("#session:not([hidden])");
-  const deleteFirst = async (): Promise<void> => {
-    await panel.locator("#steps li.step button").first().click();
-    await Bun.sleep(500);
-  };
   const errorLine = (): Promise<string> =>
     panel
       .locator("#error")
       .textContent()
       .then((text) => text ?? "");
+  /** Clicks the first step's ×, and waits until the panel says the deletion was refused, or until `steps` are left. */
+  const deleteFirst = async (steps: number | "refused"): Promise<void> => {
+    await panel.locator("#steps li.step button").first().click();
+    await (steps === "refused"
+      ? until("the panel to say why", async () => (await errorLine()) !== "")
+      : until(`${String(steps)} steps`, async () => (await stepCount()) === steps));
+  };
 
   for (const what of ["export", "session"] as const) {
     await refuse(what);
-    await deleteFirst();
+    await deleteFirst("refused");
     await allow();
     const held = await shotsHeld();
     const said = await errorLine();
@@ -128,7 +131,7 @@ try {
   );
 
   await refuse("shot");
-  await deleteFirst();
+  await deleteFirst("refused");
   await allow();
   const leftBehind = await shotsHeld();
   const said = await errorLine();
@@ -143,19 +146,29 @@ try {
     `said: ${said}`,
   );
 
-  await deleteFirst();
-  const kept = await stepCount();
+  const kept = recorded - 2;
+  await deleteFirst(kept);
+  // The screenshot leaves storage after the step leaves the recording.
+  await until("its screenshot removed", async () => (await shotsHeld()).unnamed.length === 1);
   const afterwards = await shotsHeld();
   check(
     "a deletion storage accepts removes the step and its screenshot",
-    kept === recorded - 2 && afterwards.missing.length === 0 && afterwards.unnamed.length === 1,
-    `${String(kept)} steps, ${JSON.stringify(afterwards)}`,
+    (await stepCount()) === kept &&
+      afterwards.missing.length === 0 &&
+      afterwards.unnamed.length === 1,
+    `${String(await stepCount())} steps, ${JSON.stringify(afterwards)}`,
   );
-  const caption = await panel.locator("#last-shot figcaption").textContent();
+  const captioned = `Capture de l'étape ${String(kept)} :`;
+  const caption = (): Promise<string> =>
+    panel
+      .locator("#last-shot figcaption")
+      .textContent()
+      .then((text) => text ?? "");
+  await until("the caption renumbered", async () => (await caption()).startsWith(captioned));
   check(
     "the side panel captions its last screenshot with the number that step has now",
-    caption?.startsWith(`Capture de l'étape ${String(kept)} :`) === true,
-    caption ?? "",
+    (await caption()).startsWith(captioned),
+    await caption(),
   );
 
   await popup.open();
