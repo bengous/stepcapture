@@ -40,6 +40,30 @@ async function pointAt(selector: string): Promise<boolean> {
   return until(`the card on ${selector}`, () => expectCardOpen(app));
 }
 
+/**
+ * Empties what the page heard, once the card pointing at `selector` is drawn and the mouse, still where it clicked, has
+ * been moved there again: the card drawn under the mouse makes the browser tell the page the mouse left its element,
+ * which it does at the frame that draws the card, however late that is. After an explicit move nothing is left to tell.
+ */
+async function heardOnceDrawn(selector: string): Promise<void> {
+  await app.evaluate(
+    () =>
+      new Promise<void>((resolve) => {
+        requestAnimationFrame(() => {
+          requestAnimationFrame(() => {
+            resolve();
+          });
+        });
+      }),
+  );
+  const box = await app.locator(selector).boundingBox();
+  await app.mouse.move(
+    (box?.x ?? 0) + (box?.width ?? 0) / 2,
+    (box?.y ?? 0) + (box?.height ?? 0) / 2,
+  );
+  await heardByPage(app);
+}
+
 /** Types `note` and Enter in the card, and returns the step it made, or `null`. */
 async function answer(note: string): Promise<{ note: string; ok: boolean; step: unknown }> {
   const count = await stepCount();
@@ -55,7 +79,7 @@ const lastNote = async (): Promise<string> => (await session())?.steps.at(-1)?.n
 // Everything typed for the card reaches it, and the page hears none of it: keys, text, Tab and Shift+Tab, which go
 // round the field, Annuler and Ajouter.
 await pointAt(".toast");
-await heardByPage(app);
+await heardOnceDrawn(".toast");
 await app.keyboard.type("Le message");
 for (const key of ["Tab", "Tab", "Tab", "Tab", "Shift+Tab"]) {
   await app.keyboard.press(key);

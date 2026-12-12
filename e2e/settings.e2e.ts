@@ -521,6 +521,15 @@ try {
   );
   await popupShot("popup-5-unreadable");
   await popup.click("#clear");
+  // The browser is closed only once Effacer is done: the next launch on this profile must find no recording.
+  let cleared = false;
+  for (let attempt = 0; attempt < 50 && !cleared; attempt += 1) {
+    await Bun.sleep(100);
+    cleared = await first.worker.evaluate(
+      async () => (await chrome.storage.local.get("session"))["session"] === undefined,
+    );
+  }
+  check("Effacer removes an unreadable recording", cleared);
   await settingsWhere(first, (settings) => settings?.imageFormat === "jpeg");
   await first.context.close();
 
