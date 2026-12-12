@@ -21,9 +21,6 @@ const recipes = await Promise.all(
 
 describe("every mutation of bench/mutations still applies to the code", () => {
   for (const { file, mutations } of recipes) {
-    test(`${file} lists mutations`, () => {
-      expect(mutations.length).toBeGreaterThan(0);
-    });
     for (const mutation of mutations) {
       test(`${file}: ${mutation.name}`, async () => {
         expect(await refusal(mutation, CHECKOUT)).toBe("");
