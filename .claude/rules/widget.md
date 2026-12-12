@@ -4,6 +4,9 @@ paths:
   - "src/worker/widget.ts"
   - "src/worker/surface.ts"
   - "src/pages/step-list.ts"
+  - "src/pages/popup.ts"
+  - "src/pages/held-press.ts"
+  - "src/pages/held-list.ts"
   - "src/pages/step-line.ts"
   - "src/worker/step-lost.ts"
   - "src/recorder/expect-card.ts"
@@ -21,6 +24,7 @@ paths:
 ## The side panel and the icon
 
 - The side panel is the popup's own page, `popup.html?surface=panel` (Chrome takes a query in `side_panel.default_path`): `src/pages/popup.ts` reads it, marks `<body data-surface="panel">` for `popup.css`, groups the steps by phase, shows the last screenshot and never closes itself. A feature of the popup reaches the panel with no other change; a difference between them reads that flag.
+- The list of steps is drawn anew with each change of the recording, and Chromium sends no click once the element pressed is gone: a list that changes while the tester holds it down, with the main button or with Space on a button (Space clicks on its release, Enter on its press), is drawn after the release and its click, or `PRESS_DRAW_WAIT_MS` after the first change held when the page never hears the release (`PressHold` in `src/pages/held-press.ts`, which knows no DOM; `heldList` in `src/pages/held-list.ts` feeds it the list's events). A redraw asked between the release and its click replaces the one kept. `e2e/delete-step.e2e.ts` holds a step's `×` down, with the mouse and with Space, while a step arrives, with the side panel in a window of its own: opened as a tab, it would be the active tab, whose steps get no screenshot.
 - The panel draws the phases the report guesses for a recording nobody edited (`phasesOf` and `isArrival` in `src/html-report/phases.ts`, the words of `phaseWords`): one guess for both. The panel stores none; the phase a person chooses lives in the report's story.
 - The toolbar icon and `_execute_action` open the side panel only while the action has no popup: `applySurface` (`src/worker/surface.ts`) sets both `setPanelBehavior` and `setPopup`, at load and at each change of the settings. Chrome opens a side panel only on a user gesture; the extension cannot choose its side, width or pin, which are Chrome's.
 
@@ -44,7 +48,7 @@ paths:
 - The content script stays zod-free: the widget takes only types from `src/messages.ts`, its actions from `src/widget/actions.ts`, and asks through `src/ask.ts`. The worker sends it a `WidgetView` (`src/widget/view.ts`) whenever the session, the export, the settings or the recording it was dismissed for change (`widgetPlace` changes as it is dragged, and is read at the next page), and honours its requests (`widget`, `widget-place`) only from the top frame of the recorded tab while the settings choose the widget (`fromWidget` in `src/worker/widget.ts`).
 - A click on it leaves the keyboard in the page's field: Terminer pressed while a field is typed in ends the recording with that field's step, which the page writes before the recording ends (`settle`, in `recorder.md`).
 - The worker reads the view it sends again after every change (`push` in `src/worker/widget.ts`), a moment after: a reading that a later one started after is dropped, so an older view never comes last.
-- The widget is drawn anew with each view (`draw` in `src/widget/widget.ts`), and Chromium sends no click once the element pressed is gone: a view that arrives while the tester holds the main button down on the widget is drawn after the release and its click (`held`), or `PRESS_DRAW_WAIT_MS` after the first such view when the page never hears the release (let go in another tab): a press that ends within it keeps its click. A widget taken off and shown again drops the press. A key that presses a focused button (Space, Enter) is not held. The popup's and the side panel's buttons stand in the page's HTML and are never drawn again; the side panel's list of steps is, with each step's delete button.
+- The widget is drawn anew with each view (`draw` in `src/widget/widget.ts`), and Chromium sends no click once the element pressed is gone: a view that arrives while the tester holds the main button down on the widget is drawn after the release and its click (`hold`, the side panel's `PressHold`, fed by `handle`), or `PRESS_DRAW_WAIT_MS` after the first such view when the page never hears the release (let go in another tab): a press that ends within it keeps its click. A widget taken off and shown again drops the press. A key that presses a focused button (Space, Enter) is not held. The popup's and the side panel's buttons stand in the page's HTML and are never drawn again; the side panel's list of steps is, with each step's delete button.
 - Its place is kept as fractions of the room the viewport leaves it (`src/widget/snap.ts`), so it lands at the same edge whatever the window's size.
 - It keeps its size on the screen at any browser zoom: the worker sends the tab's zoom (`chrome.tabs.getZoom`, again on `onZoomChange`) and the host's CSS `zoom` undoes it. Inside the host every length is the widget's own, the page's larger by that zoom: what it measures (`size`) and where it moves (`moveTo`, `at`) are converted at that edge, and the drag and the snap work in the page's pixels.
 
