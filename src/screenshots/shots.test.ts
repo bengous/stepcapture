@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, describe, expect, jest, test } from "bun:test";
 
 import type { FieldsReport, Located, PageMessage, RequestOf } from "../messages.ts";
+import { widgetShownIn } from "../widget/out-of-shot.ts";
 import type { Capture } from "./shots.ts";
 
 // The capture taken again once a view transition ends, shared by every step whose capture saw it (`pastTransition`
@@ -54,6 +55,10 @@ const fakeChrome = {
       if (message.type === "whereIs") {
         page.asked?.push({ frameId: options?.frameId, mark: message.mark });
         return Promise.resolve(page.located);
+      }
+      if (message.type === "capturing") {
+        // The widget's top frame answers by its document: another one once the first capture is taken.
+        return Promise.resolve(page.taken.length === 0 ? "old page" : "new page");
       }
       if (message.type === "transition") {
         // No frame answers when none is in one.
@@ -136,6 +141,7 @@ beforeEach(() => {
   page = { transition: false, taken: [], url: NEXT_URL, asked: [] };
   redraws = 0;
   Object.assign(globalThis, { chrome: fakeChrome, createImageBitmap: countRedraw });
+  widgetShownIn(null);
   jest.useFakeTimers();
 });
 
@@ -375,5 +381,16 @@ describe("the image a step stores", () => {
     const shot = await shots.stored(capture as Promise<Capture>, true);
     expect(redraws).toBe(1);
     expect(shot.shotError).toBe(REDRAW_REFUSED);
+  });
+});
+
+describe("the capture of a tab the widget shows in", () => {
+  test("is taken again when another document came during it: the new one may have been drawn with its widget", async () => {
+    const shots = await freshShots();
+    widgetShownIn(TAB_ID);
+    const click = shots.capture(tab);
+    await advance(2000);
+    expect(page.taken).toHaveLength(2);
+    expect((await click).png).toBe("capture 2");
   });
 });

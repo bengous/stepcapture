@@ -72,6 +72,20 @@ await app.keyboard.press("Enter");
 await until("the step", async () => (await lastNote()) !== "");
 check("and it all makes the note", (await lastNote()) === "Le message s'affiche", await lastNote());
 
+// Tab goes from the field to the card's own Annuler, whose Space cancels: no step.
+const beforeTab = await stepCount();
+await pointAt("header");
+await app.keyboard.type("Annulé");
+await app.keyboard.press("Tab");
+await app.keyboard.press("Space");
+const tabbedOpen = await until("the card closed", async () => !(await expectCardOpen(app)), 20);
+await Bun.sleep(300);
+check(
+  "Tab goes from the field to the card's Annuler, whose Space cancels it and adds no step",
+  tabbedOpen && (await stepCount()) === beforeTab,
+  `closed ${String(tabbedOpen)} · ${String((await stepCount()) - beforeTab)} step(s)`,
+);
+
 // Enter while an input method composes a character confirms the character, not the card.
 const composing = await stepCount();
 await pointAt(".toast");
@@ -142,11 +156,29 @@ await app.evaluate(() => {
   const loop = setInterval(() => {
     field.focus();
   }, 60);
-  (globalThis as unknown as { stopStealing: () => void }).stopStealing = () => {
+  const page = globalThis as unknown as { stopStealing: () => void; focused: number };
+  page.focused = 0;
+  field.addEventListener("focus", () => {
+    page.focused += 1;
+  });
+  page.stopStealing = () => {
     clearInterval(loop);
   };
 });
 await pointAt(".toast");
+// The card is a modal: the rest of the page is inert, and the page's `focus()` does not even reach its field.
+await app.evaluate(() => {
+  (globalThis as unknown as { focused: number }).focused = 0;
+});
+await Bun.sleep(300);
+const focusedMeanwhile = await app.evaluate(
+  () => (globalThis as unknown as { focused: number }).focused,
+);
+check(
+  "a page that takes the focus back cannot even focus its field while the card is open",
+  focusedMeanwhile === 0,
+  `${String(focusedMeanwhile)} focus event(s) on the page's field`,
+);
 const stolen = await answer("Le message reste");
 const inPageField = await app.evaluate(
   () => document.querySelector<HTMLInputElement>("#steal")?.value ?? "",

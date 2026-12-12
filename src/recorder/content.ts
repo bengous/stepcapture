@@ -279,8 +279,11 @@ listen("input", onInput, true);
 listen("focusout", onFocusOut, true);
 listen("submit", onSubmit, true);
 
+/** What the recorder answers the service worker: a capture's answer is the document's own token (`widgetCapturing`). */
+type Reply = FieldsReport | Located | string | true;
+
 chrome.runtime.onMessage.addListener(
-  (message: PageMessage, _sender, respond: (reply: FieldsReport | Located | true) => void) => {
+  (message: PageMessage, _sender, respond: (reply: Reply) => void) => {
     // Sent to the top frame alone, as `widget` is (`src/worker/widget.ts`).
     if (message.type === "capturing") {
       void widgetCapturing(message.on).then(respond);

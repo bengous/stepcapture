@@ -228,8 +228,8 @@ export type PageMessage =
   /** To the top frame: the widget as it now stands, or `null` to take it off. */
   | { readonly type: "widget"; readonly view: WidgetView | null }
   /**
-   * To the top frame, around each capture: `on` takes the widget off the screen, and its answer `true` comes once the
-   * page has been drawn without it; then it comes back.
+   * To the top frame, around each capture: `on` takes the widget off the screen, and its answer comes once the page
+   * has been drawn without it; then it comes back. Both answer the document's own token (`widgetCapturing`).
    */
   | { readonly type: "capturing"; readonly on: boolean };
 

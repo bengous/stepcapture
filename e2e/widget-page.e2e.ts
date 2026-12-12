@@ -121,6 +121,29 @@ check(
   slow !== null && slow.shot !== null,
   JSON.stringify(slow),
 );
+// A page whose widget is already off answers a capture only once it has been drawn: a page that has just replaced
+// another, its widget not drawn yet, may not have been drawn at all, and the screen then still shows the one before.
+const BUSY_MS = 300;
+await app.evaluate((busy) => {
+  (globalThis as Global).page.busy = busy;
+}, BUSY_MS);
+const tabId = (await session())?.tabId ?? -1;
+const offAnswer = await worker.evaluate(async (tab) => {
+  const ask = (on: boolean): Promise<unknown> =>
+    chrome.tabs.sendMessage(tab, { type: "capturing", on }, { frameId: 0 });
+  await ask(true);
+  const asked = performance.now();
+  await ask(true);
+  const waited = performance.now() - asked;
+  await ask(false);
+  await ask(false);
+  return waited;
+}, tabId);
+check(
+  "a page whose widget is already off answers a capture once it has drawn a frame",
+  offAnswer > BUSY_MS * 1.5,
+  `${String(Math.round(offAnswer))} ms on a page busy ${String(BUSY_MS)} ms a frame`,
+);
 // Too busy to draw the page without the widget in time: no screenshot rather than one that shows it.
 await app.evaluate(() => {
   (globalThis as Global).page.busy = 4000;
