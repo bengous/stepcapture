@@ -1,7 +1,8 @@
 // The protections of the screenshots' covers for frames drawn at another size (#62) or turned and mirrored (#95), for
-// frames scrolled or nested in a scaled frame (#65), against a view transition's old view (#60), and of the one capture
-// taken again as a transition ends (#103), and of the redrawing of a capture: its encoding, its covers and its format,
-// which only the headless flow sees, and whether a step's PNG is redrawn at all, which `shots.test.ts` counts:
+// frames scrolled or nested in a scaled frame (#65), against a view transition's old view (#60), of the one capture
+// taken again as a transition ends (#103) and the element a page redraws during it, and of the redrawing of a capture:
+// its encoding, its covers and its format, which only the headless flow sees, and whether a step's PNG is redrawn at
+// all, which `shots.test.ts` counts:
 // `bun run bench mutate bench/mutations/screenshots.ts`. Each must turn its check red.
 import type { Mutation } from "../mutation.ts";
 
@@ -138,6 +139,34 @@ export const mutations: readonly Mutation[] = [
     from: "  retaking.delete(tabId);\n  return spots;",
     to: "  return spots;",
     checks: ["unit:src/screenshots", "e2e:shot-route"],
+  },
+  {
+    name: "the nodes the page adds no longer noted once a capture asks where the step's element is: one redrawn during a view transition is not found again",
+    file: "src/screenshots/highlight-page.ts",
+    from: "  const element = own?.isConnected === true ? own : standIn(step);\n",
+    to: "  const element = own?.isConnected === true ? own : standIn(step);\n  unwatch();\n",
+    checks: ["e2e:transition-frames"],
+  },
+  {
+    name: "a node the page added before a step taken for that step's element redrawn",
+    file: "src/screenshots/highlight-page.ts",
+    from: "    if (number < since) {\n      continue;\n    }\n",
+    to: "",
+    checks: ["e2e:transition-frames"],
+  },
+  {
+    name: "the nodes the page adds kept past `WATCH_MS` while later steps keep it watched",
+    file: "src/screenshots/highlight-page.ts",
+    from: "  noted = noted.filter((older) => at - older.at < WATCH_MS);\n",
+    to: "",
+    checks: ["unit:src/screenshots/highlight-page.test.ts"],
+  },
+  {
+    name: "the page watched for good once a step was sent",
+    file: "src/screenshots/highlight-page.ts",
+    from: "  stopWatching = setTimeout(unwatch, WATCH_MS);\n",
+    to: "",
+    checks: ["unit:src/screenshots/highlight-page.test.ts"],
   },
   {
     name: "a frame turned or mirrored at its size not told from its style (#95)",

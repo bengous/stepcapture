@@ -766,11 +766,16 @@ const RECORDED = flat(
 const OTHER = flat("Autre onglet", OTHER_COLOUR);
 
 /**
- * A button that starts a view transition of the whole page lasting `SHARED_TRANSITION_MS`, and two fields far apart:
- * the steps taken during it share the one screenshot taken once it ends (`e2e/transition-frames.e2e.ts`). It cannot
- * be much shorter or longer: the third step's capture, two `SHOT_SPACING_MS` turns after the click's, must still see it
- * run, and it must end within `TRANSITION_WAIT_MS` of the click's capture, else the steps get no screenshot
- * (`src/screenshots/shots.ts`). Each check fails, rather than passes, on either side.
+ * The page of `e2e/transition-frames.e2e.ts`:
+ * - `#go` starts a view transition of the whole page lasting `SHARED_TRANSITION_MS`, and `#nom` and `#ville`, far
+ *   apart, are filled during it: the steps share the one screenshot taken once it ends.
+ * - `#redraw` clicked, and `#code` left, start one in which the page replaces them by a new node, as a framework
+ *   redraws what it handles.
+ * - `#add` adds a button beside `#drop`, which then removes itself: the added one takes its place.
+ *
+ * The transition cannot be much shorter or longer: the third step's capture, two `SHOT_SPACING_MS` turns after the
+ * click's, must still see it run, and it must end within `TRANSITION_WAIT_MS` of the click's capture, else the steps
+ * get no screenshot (`src/screenshots/shots.ts`). Each check fails, rather than passes, on either side.
  */
 export const SHARED_TRANSITION_MS = 2500;
 const SHARED_TRANSITION = `<!doctype html><html lang="fr"><head><title>Transition</title>${STYLE}
@@ -780,9 +785,31 @@ const SHARED_TRANSITION = `<!doctype html><html lang="fr"><head><title>Transitio
   <label>Nom <input id="nom"></label>
   <label style="margin-top:200px">Ville <input id="ville"></label>
   <p id="out" style="grid-column:1/3">Avant</p>
+  <button type="button" id="redraw" style="width:140px;height:40px">Redessiner</button>
+  <label>Code <input id="code"></label>
+  <div style="display:flex;gap:0"><button type="button" id="drop" style="width:140px;height:40px" onclick="this.remove()">Retirer</button></div>
+  <button type="button" id="add" style="justify-self:start" onclick="const next = document.createElement('button'); next.type = 'button'; next.textContent = 'Ajouté'; next.style.cssText = 'width:140px;height:40px'; document.querySelector('#drop').after(next)">Ajouter</button>
 </main>
 <script>document.querySelector('#go').addEventListener('click', () => {
   document.startViewTransition(() => { document.querySelector('#out').textContent = 'Après'; });
+});
+document.querySelector('#redraw').addEventListener('click', ({ currentTarget: old }) => {
+  document.startViewTransition(() => {
+    const next = document.createElement('button');
+    next.type = 'button';
+    next.id = 'redrawn';
+    next.textContent = 'Redessiné';
+    next.style.cssText = old.style.cssText;
+    old.replaceWith(next);
+  });
+});
+document.querySelector('#code').addEventListener('change', ({ currentTarget: old }) => {
+  document.startViewTransition(() => {
+    const next = document.createElement('input');
+    next.id = 'recode';
+    next.value = old.value;
+    old.replaceWith(next);
+  });
 });</script>
 </body></html>`;
 
