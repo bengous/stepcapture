@@ -4,7 +4,7 @@ import type { Session, Step } from "../export/session.ts";
 import type { Replies, RequestOf, RequestType } from "../messages.ts";
 import { askAccess, chosenFolder } from "../settings/disk-folder.ts";
 import { exportFailed, exportLine, PREPARING } from "./export-line.ts";
-import { heldList } from "./held-press.ts";
+import { heldList } from "./held-list.ts";
 import { askAtLoad, NO_ANSWER } from "./page-load.ts";
 import { clearConfirmed } from "./panel.ts";
 import { assignedKeys, keyElements } from "./shortcuts.ts";

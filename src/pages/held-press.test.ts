@@ -9,25 +9,35 @@ const sleep = (ms: number): Promise<void> =>
   });
 
 describe("a redraw under the tester's press", () => {
-  test("is drawn at once when nothing is pressed", () => {
-    const drawn: string[] = [];
-    new PressHold(WAIT_MS).draw(() => drawn.push("a"));
-    expect(drawn).toEqual(["a"]);
-  });
-
   test("waits for the release, then draws the last one asked, after the click", async () => {
     const drawn: string[] = [];
     const hold = new PressHold(WAIT_MS);
+    hold.draw(() => drawn.push("before"));
+    expect(drawn).toEqual(["before"]);
     hold.press();
     hold.draw(() => drawn.push("a"));
     hold.draw(() => drawn.push("b"));
-    expect(drawn).toEqual([]);
+    expect(drawn).toEqual(["before"]);
     hold.release();
+    expect(drawn).toEqual(["before"]);
+    await sleep(0);
+    expect(drawn).toEqual(["before", "b"]);
+    await sleep(WAIT_MS * 2);
+    expect(drawn).toEqual(["before", "b"]);
+  });
+
+  test("asked between the release and the click, replaces the one kept", async () => {
+    const drawn: string[] = [];
+    const hold = new PressHold(WAIT_MS);
+    hold.press();
+    hold.draw(() => drawn.push("old"));
+    hold.release();
+    hold.draw(() => drawn.push("newer"));
     expect(drawn).toEqual([]);
     await sleep(0);
-    expect(drawn).toEqual(["b"]);
-    await sleep(WAIT_MS * 2);
-    expect(drawn).toEqual(["b"]);
+    expect(drawn).toEqual(["newer"]);
+    hold.draw(() => drawn.push("next"));
+    expect(drawn).toEqual(["newer", "next"]);
   });
 
   test("is drawn when the release never comes, counted from the first redraw held", async () => {
