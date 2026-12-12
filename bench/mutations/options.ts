@@ -1,6 +1,6 @@
 // Mutations of what the mask reads around a chosen option, each with the checks that must see it:
 // `bun run bench mutate bench/mutations/options.ts`.
-import type { Mutation } from "../mutate.ts";
+import type { Mutation } from "../mutation.ts";
 
 const ELEMENT = "unit:src/element";
 const MASK = "unit:src/mask";

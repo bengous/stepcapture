@@ -1,7 +1,7 @@
 // The protections of the export's images and zip: the framed copy drawn from the step's highlight, the PNG writer of
 // the framed copies, and the zip's deflated text entries: `bun run bench mutate bench/mutations/export-images.ts`.
 // Each must turn its check red.
-import type { Mutation } from "../mutate.ts";
+import type { Mutation } from "../mutation.ts";
 
 export const mutations: readonly Mutation[] = [
   {
