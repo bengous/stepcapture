@@ -10,18 +10,16 @@ import { heardFields } from "../screenshots/measure.ts";
 import { captureFor, captureOfStep, stored } from "../screenshots/shots.ts";
 import type { Capture } from "../screenshots/shots.ts";
 import { loadSettings, readSettings, saveSettings } from "../settings/settings.ts";
+import { deleteStep } from "./delete-step.ts";
 import { endIfTabGone, navigation, tabExists } from "./recorded-tab.ts";
 import "../export/settle-downloads.ts";
 import { copyInActiveTab, pick, runShortcut, tellPage, unpick } from "./run-command.ts";
 import { fromExtensionPage, isPageRequest } from "./senders.ts";
 import type { PageRequest } from "./senders.ts";
 import { forgetStepLost, lostWarning, saidIfLost, warnAgain } from "./step-lost.ts";
-import { load, removeShots, save, serial } from "./storage.ts";
+import { load, messageOf, removeShots, save, serial } from "./storage.ts";
 import "./surface.ts";
 import { widgetAction, widgetFor, widgetPlace } from "./widget.ts";
-
-const messageOf = (error: unknown): string =>
-  error instanceof Error ? error.message : String(error);
 
 async function broadcast(session: Session, recording: boolean): Promise<void> {
   await tellPage(session.tabId, {
@@ -45,11 +43,20 @@ function addStep(draft: StepDraft, capturing: Promise<Capture>): Promise<void> {
       return;
     }
     const shot = await stored(capturing, session.maskValues);
-    const current = (await load()) ?? session;
-    await save({
-      ...current,
-      steps: [...current.steps, { ...draft, at: new Date().toISOString(), ...shot }],
-    });
+    try {
+      const current = (await load()) ?? session;
+      await save({
+        ...current,
+        steps: [...current.steps, { ...draft, at: new Date().toISOString(), ...shot }],
+      });
+    } catch (error) {
+      // A step that is not kept takes its screenshot with it; one storage refuses to remove goes when the recording is
+      // cleared or another one starts (`removeShots`).
+      if (shot.shot !== null) {
+        await chrome.storage.local.remove(shot.shot).catch(() => null);
+      }
+      throw error;
+    }
   });
 }
 
@@ -118,21 +125,6 @@ async function resume(): Promise<void> {
   if (moved && active !== undefined) {
     await addStep(navigation(active), captureFor("navigate", session.tabId));
   }
-}
-
-function deleteStep(index: number): Promise<void> {
-  return serial(async () => {
-    const session = await load();
-    const removed = session?.steps[index];
-    if (session === null || removed === undefined) {
-      throw new Error(`No step ${String(index + 1)}.`);
-    }
-    if (removed.shot !== null) {
-      await chrome.storage.local.remove(removed.shot);
-    }
-    await forgetExport();
-    await save({ ...session, steps: session.steps.toSpliced(index, 1) });
-  });
 }
 
 async function clear(): Promise<void> {
@@ -221,10 +213,8 @@ async function handleExtensionPage(
     }
     case "copy":
       return done(message.type, await copyInActiveTab());
-    case "delete": {
-      await deleteStep(message.index);
-      return done(message.type, null);
-    }
+    case "delete":
+      return done(message.type, await deleteStep(message.index));
     case "get":
       return done(message.type, await endIfTabGone());
     case "step-lost":

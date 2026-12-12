@@ -145,7 +145,8 @@ export interface Replies {
   readonly resume: null;
   readonly pick: null;
   readonly unpick: null;
-  readonly delete: null;
+  /** The step is deleted; what the tester is told when its screenshot could not leave storage, `null` otherwise. */
+  readonly delete: string | null;
   readonly get: Session | null;
   /** That a step of the recording could not be kept, and why, while the toolbar icon says it; `null` otherwise. */
   readonly "step-lost": string | null;
