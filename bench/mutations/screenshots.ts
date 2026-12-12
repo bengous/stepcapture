@@ -3,7 +3,7 @@
 // taken again as a transition ends (#103), and of the redrawing of a capture: its encoding, its covers and its format,
 // which only the headless flow sees, and whether a step's PNG is redrawn at all, which `shots.test.ts` counts:
 // `bun run bench mutate bench/mutations/screenshots.ts`. Each must turn its check red.
-import type { Mutation } from "../mutate.ts";
+import type { Mutation } from "../mutation.ts";
 
 export const mutations: readonly Mutation[] = [
   {

@@ -1,7 +1,7 @@
 // The protections of what a popup says of an export while its zip builds: `bun run bench mutate bench/mutations/export.ts`.
 // The headless flow holds the export at its second screenshot and opens the popup again once it is held (`holdExport` in
 // `e2e/export.e2e.ts`), so each must turn the export check red however fast or loaded the machine is.
-import type { Mutation } from "../mutate.ts";
+import type { Mutation } from "../mutation.ts";
 
 export const mutations: readonly Mutation[] = [
   {

@@ -1,6 +1,6 @@
 // Mutations of the card that asks an expected result, each with the checks that must see it:
 // `bun run bench mutate bench/mutations/expect-card.ts`.
-import type { Mutation } from "../mutate.ts";
+import type { Mutation } from "../mutation.ts";
 
 const FILE = "src/recorder/expect-card.ts";
 const CARD = "e2e:expect-card";
