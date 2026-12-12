@@ -61,14 +61,16 @@ function findNode(node: Node, name: string, word: string): Node | null {
 }
 
 /**
- * Where a part of the widget is drawn, read through DevTools, which sees into its closed shadow root. The widget draws
- * its card again as steps come: a part found may be gone by the time it is measured, and is then looked for again.
+ * Reads a part of the widget through DevTools, which sees into its closed shadow root; `null` when it shows no such
+ * part. The widget draws its card again as steps come: a part found may be gone by the time it is read, and is then
+ * looked for again.
  */
-export async function partOf(
+async function readPart<T>(
   cdp: CDPSession,
   name: string,
   word: string,
-): Promise<(Box & { readonly nodeId: number }) | null> {
+  read: (nodeId: number) => Promise<T>,
+): Promise<T | null> {
   for (let tried = 1; ; tried += 1) {
     const { root } = (await cdp.send("DOM.getDocument", { depth: -1, pierce: true })) as {
       root: Node;
@@ -78,9 +80,7 @@ export async function partOf(
       return null;
     }
     try {
-      const { model } = await cdp.send("DOM.getBoxModel", { nodeId: node.nodeId });
-      const [x = 0, y = 0, right = 0, , , bottom = 0] = model.border;
-      return { x, y, width: right - x, height: bottom - y, nodeId: node.nodeId };
+      return await read(node.nodeId);
     } catch (error) {
       if (tried >= 5) {
         const card = findNode(root, "class", "w");
@@ -88,7 +88,7 @@ export async function partOf(
           card === null
             ? "no card"
             : (await cdp.send("DOM.getOuterHTML", { nodeId: card.nodeId })).outerHTML;
-        throw new Error(`The widget's ${name}=${word} has no box. The card: ${drawn}`, {
+        throw new Error(`The widget's ${name}=${word} cannot be read. The card: ${drawn}`, {
           cause: error,
         });
       }
@@ -97,22 +97,24 @@ export async function partOf(
   }
 }
 
-/** The text of a part of the widget, read through DevTools; `null` when it shows no such part. */
-export async function partText(
+/** Where a part of the widget is drawn; `null` when it shows no such part. */
+export const partOf = (
   cdp: CDPSession,
   name: string,
   word: string,
-): Promise<string | null> {
-  const { root } = (await cdp.send("DOM.getDocument", { depth: -1, pierce: true })) as {
-    root: Node;
-  };
-  const node = findNode(root, name, word);
-  if (node === null) {
-    return null;
-  }
-  const { outerHTML } = await cdp.send("DOM.getOuterHTML", { nodeId: node.nodeId });
-  return outerHTML.replaceAll(/<[^>]*>/gu, "");
-}
+): Promise<(Box & { readonly nodeId: number }) | null> =>
+  readPart(cdp, name, word, async (nodeId) => {
+    const { model } = await cdp.send("DOM.getBoxModel", { nodeId });
+    const [x = 0, y = 0, right = 0, , , bottom = 0] = model.border;
+    return { x, y, width: right - x, height: bottom - y, nodeId };
+  });
+
+/** The text of a part of the widget; `null` when it shows no such part. */
+export const partText = (cdp: CDPSession, name: string, word: string): Promise<string | null> =>
+  readPart(cdp, name, word, async (nodeId) => {
+    const { outerHTML } = await cdp.send("DOM.getOuterHTML", { nodeId });
+    return outerHTML.replaceAll(/<[^>]*>/gu, "");
+  });
 
 /** Clicks a part of the widget with the mouse, as the tester would. */
 export async function clickPart(
