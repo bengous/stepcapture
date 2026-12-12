@@ -106,7 +106,7 @@ try {
     const said = await errorLine();
     check(
       `a deletion whose ${what} write is refused keeps the step`,
-      (await stepCount()) === recorded && said.includes(REFUSED),
+      (await stepCount()) === recorded && said === `L'étape n'a pas été supprimée : ${REFUSED}`,
       `${String(await stepCount())} steps, said: ${said}`,
     );
     check(
