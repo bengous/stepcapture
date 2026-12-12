@@ -5,7 +5,12 @@ import { cardSavedNotice } from "../card/card-saved.ts";
 import { copyCard, failed } from "../card/copy-card.ts";
 import { descriptionOf } from "../element/describe.ts";
 import type { ElementStepKind } from "../export/session.ts";
-import { isPasswordField, maskingAlso, rememberPassword } from "../mask/mask.ts";
+import {
+  isPasswordField,
+  maskingAlso,
+  rememberPassword,
+  watchShownPasswords,
+} from "../mask/mask.ts";
 import { rememberText } from "../mask/remember.ts";
 import type { FieldsReport, Located, PageMessage } from "../messages.ts";
 import { answerFields, fieldsReport, inViewTransition } from "../screenshots/fields-report.ts";
@@ -22,13 +27,12 @@ import { listen } from "./listen.ts";
 import { hideNotice, showNotice } from "./notice.ts";
 import { currentPointing, pointingNow, startPointing, stopPointing } from "./pointing.ts";
 import type { Pointing } from "./pointing.ts";
+import { clickedOf, elementOf, onPointerDown } from "./pressed.ts";
 import { taken } from "./taken.ts";
 import type { Point, Taken } from "./taken.ts";
-import { watchTyping } from "./typed.ts";
+import { changedSinceFocus, watchTyping } from "./typed.ts";
 
 const SUBMIT_AFTER_CLICK_MS = 1000;
-// A press and the click that ends it, at most this far apart, are one gesture.
-const PRESS_MS = 3000;
 
 let recording = false;
 let maskValues = false;
@@ -41,22 +45,27 @@ let lastFill: { readonly element: Element | null; readonly value: string } = {
   element: null,
   value: "",
 };
-let pressed: { readonly element: Element; readonly at: number } | null = null;
 
+/** Counts the field's text as written: leaving it with that text writes no step. */
+function written(field: Element): void {
+  lastFill = { element: field, value: typedValueOf(field) };
+}
+
+/** Sends a step; the promise settles once the service worker has kept it, or not. */
 function emit(
   kind: ElementStepKind,
   element: Element,
   note: string,
   point: Point,
   read?: Taken,
-): void {
+): Promise<unknown> {
   hideNotice();
   keyChoices.stepped();
   if (kind === "fill") {
-    lastFill = { element, value: typedValueOf(element) };
+    written(element);
   }
   const { mark, ...said } = read ?? taken(kind, element, point, maskValues);
-  ask({
+  return ask({
     type: "step",
     step: { kind, ...said, note },
     mark,
@@ -82,12 +91,12 @@ function send(
   read?: Taken,
 ): void {
   if (typing !== null && typing !== element) {
-    leave(typing);
+    void leave(typing);
   }
   if (kind === "fill" && typing === element) {
     typing = null;
   }
-  emit(kind, element, note, point, read);
+  void emit(kind, element, note, point, read);
 }
 
 /**
@@ -95,36 +104,55 @@ function send(
  * from the next step or the focus leaving it, unless its text is the one its last step wrote (a key that only formats
  * it, as Ctrl+B does, sends `input` too).
  */
-function leave(field: Element): void {
+function leave(field: Element): Promise<unknown> {
   typing = null;
-  if (
-    !isEditingHost(field) ||
+  return !isEditingHost(field) ||
     lastFill.element !== field ||
     lastFill.value !== editableText(field)
-  ) {
-    emit("fill", field, "", null);
-  }
+    ? emit("fill", field, "", null)
+    : Promise.resolve();
 }
 
-function elementOf(node: EventTarget | null): Element | null {
-  return node instanceof Element ? node : null;
+/**
+ * The recording ends, starts, is resumed or cleared: the gestures under way belong to the one they began in, and none is
+ * left for the next to finish (a field typed in, whose text counts as written so that the `change` the browser sends as
+ * it is left writes nothing; a select a key opened). An expected result pointed at or written once the recording
+ * stopped would make no step.
+ */
+function onState(state: Extract<PageMessage, { type: "state" }>): void {
+  ({ recording, maskValues } = state);
+  if (typing !== null) {
+    written(typing);
+  }
+  typing = null;
+  keyChoices.forget();
+  if (!recording) {
+    if (currentPointing() === "expect") {
+      stopPointing();
+    }
+    cancelCard();
+  }
 }
 
 function onInput(event: Event): void {
   // The element typed in, inside an open shadow root too, where `target` is the shadow root's host. A field in a shadow
-  // root, which `passwordsShown` does not watch, is remembered as it is typed in.
+  // root, which `watchShownPasswords` does not watch, is remembered as it is typed in.
   const element = elementOf(event.composedPath()[0] ?? null);
   if (element !== null && isPasswordField(element)) {
     rememberPassword(element);
   }
-  if (!recording || element === null) {
+  // An editor sends `input` from its root; a paragraph inside it would be a field of its own.
+  const field = element === null || isTyped(element) ? element : editingHostOf(element);
+  if (field === null) {
     return;
   }
-  // An editor sends `input` from its root; a paragraph inside it would be a field of its own.
-  const field = isTyped(element) ? element : editingHostOf(element);
-  if (field !== null) {
+  if (recording) {
     typing = field;
     keyChoices.typedIn(field);
+  } else {
+    // Typed outside a recording: no step of a later one. The `change` the browser sends as the field is left writes
+    // nothing, unless that recording types in it too.
+    written(field);
   }
 }
 
@@ -137,36 +165,8 @@ function onFocusOut(event: FocusEvent): void {
   const left = elementOf(event.composedPath()[0] ?? event.target);
   const next = event.relatedTarget;
   if (left !== null && field.contains(left) && !(next instanceof Node && field.contains(next))) {
-    leave(field);
+    void leave(field);
   }
-}
-
-function onPointerDown(event: PointerEvent): void {
-  const element = elementOf(event.composedPath()[0] ?? event.target);
-  pressed = element === null ? null : { element, at: Date.now() };
-}
-
-/**
- * The element the tester clicked: the one they pressed, when the click went to an element around it. A browser sends
- * the click to the nearest element holding both the press and the release, and a select that opens on the press (MUI's)
- * puts a backdrop under the pointer before the release: the click would go to `body`, which says nothing.
- */
-function clickedOf(event: MouseEvent): Element | null {
-  const clicked = elementOf(event.composedPath()[0] ?? event.target);
-  const press = pressed;
-  pressed = null;
-  if (
-    clicked === null ||
-    press === null ||
-    event.detail === 0 ||
-    Date.now() - press.at > PRESS_MS ||
-    press.element === clicked ||
-    !press.element.isConnected ||
-    !clicked.contains(press.element)
-  ) {
-    return clicked;
-  }
-  return press.element;
 }
 
 function onClick(event: MouseEvent): void {
@@ -235,21 +235,7 @@ function onChosen(pointing: Pointing, element: Element): void {
   });
 }
 
-// A "show password" button turns the field into one of type `text`: what was a password field stays one, in a step
-// or a card, recording or not.
-const passwordsShown = new MutationObserver((changes) => {
-  for (const { target, oldValue } of changes) {
-    if (target instanceof HTMLInputElement && oldValue?.toLowerCase() === "password") {
-      rememberPassword(target);
-    }
-  }
-});
-passwordsShown.observe(document, {
-  subtree: true,
-  attributeFilter: ["type"],
-  attributeOldValue: true,
-});
-
+watchShownPasswords();
 watchScrolls();
 shareRemembered();
 maskingAlso(() => rememberedAround());
@@ -279,6 +265,21 @@ listen("input", onInput, true);
 listen("focusout", onFocusOut, true);
 listen("submit", onSubmit, true);
 
+/**
+ * The recording ends: the field still typed in is its last step, written under its rules before it ends, as leaving it
+ * would: not when it holds the text it had as it took the focus (a chip input the page emptied, a text typed and
+ * erased), on which the browser sends no `change`. The frame that writes one answers once its step is handled; the
+ * others stay silent. A frame left for another sent its fields' `change` (or `focusout`) as it was left: at most one
+ * frame answers.
+ */
+function settle(respond: (reply: true) => void): boolean {
+  if (!recording || typing === null || !changedSinceFocus(typing)) {
+    return false;
+  }
+  void leave(typing).then(() => respond(true));
+  return true;
+}
+
 /** What the recorder answers the service worker: a capture's answer is the document's own token (`widgetCapturing`). */
 type Reply = FieldsReport | Located | string | true;
 
@@ -288,6 +289,9 @@ chrome.runtime.onMessage.addListener(
     if (message.type === "capturing") {
       void widgetCapturing(message.on).then(respond);
       return true;
+    }
+    if (message.type === "settle") {
+      return settle(respond);
     }
     if (message.type === "widget") {
       showWidget(message.view);
@@ -301,14 +305,7 @@ chrome.runtime.onMessage.addListener(
         respond(true);
       }
     } else if (message.type === "state") {
-      ({ recording, maskValues } = message);
-      // An expected result pointed at or written once the recording stopped would make no step.
-      if (!recording) {
-        if (currentPointing() === "expect") {
-          stopPointing();
-        }
-        cancelCard();
-      }
+      onState(message);
     } else if (message.type === "copy") {
       copyMasks = null;
       ask({ type: "status" }).then(

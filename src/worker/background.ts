@@ -13,7 +13,14 @@ import { loadSettings, readSettings, saveSettings } from "../settings/settings.t
 import { deleteStep } from "./delete-step.ts";
 import { endIfTabGone, navigation, tabExists } from "./recorded-tab.ts";
 import "../export/settle-downloads.ts";
-import { copyInActiveTab, pick, runShortcut, tellPage, unpick } from "./run-command.ts";
+import {
+  copyInActiveTab,
+  pick,
+  runShortcut,
+  settleTyping,
+  tellPage,
+  unpick,
+} from "./run-command.ts";
 import { fromExtensionPage, isPageRequest } from "./senders.ts";
 import type { PageRequest } from "./senders.ts";
 import { forgetStepLost, lostWarning, saidIfLost, warnAgain } from "./step-lost.ts";
@@ -87,6 +94,7 @@ async function start(name: string, maskValues: boolean): Promise<void> {
 }
 
 async function stop(): Promise<void> {
+  await settleTyping(await load());
   const session = await serial(async () => {
     const current = await load();
     if (current === null) {

@@ -26,6 +26,32 @@ export async function tellPage(
     : chrome.tabs.sendMessage<PageMessage>(tabId, message, { frameId }));
 }
 
+/** How long the end of a recording waits for the page to write the field still being typed in. */
+const SETTLE_WAIT_MS = 5000;
+
+/**
+ * Has the page write the field still being typed in (the widget's Terminer leaves it focused) as the recording's last
+ * step, under its rules. Waited for outside the write lock, which that step needs to be stored. The first answer ends
+ * the wait: only the frame that has the keyboard, in that field, answers, and a frame can have it only while no other
+ * does. A step sent past the wait (a page that froze) finds the recording ended, and never the next one: Effacer holds
+ * the write lock until every frame has heard it, which the page does only after it sent that step.
+ */
+export async function settleTyping(session: Session | null): Promise<void> {
+  if (session?.recording !== true) {
+    return;
+  }
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  await Promise.race([
+    tellPage(session.tabId, { type: "settle" }).catch(() => {
+      // No frame types in a field (each stays silent), or no recorder listens there: nothing is left to write.
+    }),
+    new Promise((resolve) => {
+      timer = setTimeout(resolve, SETTLE_WAIT_MS);
+    }),
+  ]);
+  clearTimeout(timer);
+}
+
 async function activeTabId(): Promise<number> {
   const [tab] = await chrome.tabs.query({ active: true, currentWindow: true });
   if (tab?.id === undefined) {
