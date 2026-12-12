@@ -7,6 +7,7 @@
 // (`widgetCapturing`, asked by the service worker in `out-of-shot.ts`) and while the tester points at an element.
 import { ask } from "../ask.ts";
 import type { WidgetPlace, WidgetView } from "../messages.ts";
+import { PressHold } from "../pages/held-press.ts";
 import { clicked, guardEvents } from "../recorder/in-page.ts";
 import { listen } from "../recorder/listen.ts";
 import { afterPaint } from "../recorder/page-events.ts";
@@ -22,12 +23,6 @@ import type { Point, Size } from "./snap.ts";
  * waits for the page to answer (`WIDGET_OFF_WAIT_MS` in `out-of-shot.ts`), so that it never comes back before a capture.
  */
 const CAPTURE_SAFETY_MS = 5000;
-/**
- * How long the first view that arrives while the widget is held down waits for the release, later ones included: a
- * release the page never hears (the tester let go in another tab) would leave the widget showing an older recording.
- * A press that ends within it keeps its click; a longer one may lose it.
- */
-const PRESS_DRAW_WAIT_MS = 1000;
 /** How long the widget takes to appear; it is not animated into place meanwhile. */
 const ENTER_MS = 300;
 
@@ -101,23 +96,11 @@ const drag = new Drag(host, {
 });
 
 /**
- * Whether the tester holds the widget pressed with the main button, which the widget then captures. A button drawn
- * again under the press would lose its click: the browser sends none once the pressed element is gone. What changes
- * meanwhile (a step's view, a screenshot stored) is drawn once the press and its click are over.
+ * The tester's press on the widget with the main button, which the widget then captures. A button drawn again under the
+ * press would lose its click: the browser sends none once the pressed element is gone. What changes meanwhile (a step's
+ * view, a screenshot stored) is drawn once the press and its click are over; the widget's place and look are not held.
  */
-let held = false;
-let drawAfterPress = false;
-let pressWait: ReturnType<typeof setTimeout> | undefined;
-
-function released(): void {
-  held = false;
-  clearTimeout(pressWait);
-  if (drawAfterPress) {
-    drawAfterPress = false;
-    // After the click: the browser sends it in the same task as the release.
-    setTimeout(render, 0);
-  }
-}
+const hold = new PressHold();
 
 /** Moves the widget to its place, unless the tester is dragging it. */
 function settle(): void {
@@ -203,20 +186,20 @@ function render(): void {
   }
   if (!host.isConnected) {
     // A press on a widget taken off the page ended unheard.
-    held = false;
+    hold.drop();
     enter();
   }
   place ??= view.place;
-  if (held) {
-    if (!drawAfterPress) {
-      pressWait = setTimeout(released, PRESS_DRAW_WAIT_MS);
-    }
-    drawAfterPress = true;
-  } else {
-    draw(view, place.open);
-  }
+  hold.draw(drawView);
   settle();
   restyle();
+}
+
+/** Draws the latest view, which a press may have held. */
+function drawView(): void {
+  if (view !== null && place !== null) {
+    draw(view, place.open);
+  }
 }
 
 /** Shows the widget as the service worker sends it, or takes it off with `null`. */
@@ -334,15 +317,19 @@ function handle(event: Event): void {
     event.preventDefault();
   }
   if (event instanceof PointerEvent && event.type === "pointerdown") {
-    held = event.button === 0;
+    if (event.button === 0) {
+      hold.press();
+    } else {
+      hold.release();
+    }
     drag.down(event);
   } else if (event instanceof PointerEvent && event.type === "pointermove") {
     drag.move(event);
   } else if (event instanceof PointerEvent && ["pointerup", "pointercancel"].includes(event.type)) {
     drag.up(event);
-    released();
+    hold.release();
   } else if (event.type === "lostpointercapture") {
-    released();
+    hold.release();
   } else if (event instanceof MouseEvent && event.type === "click") {
     onClick(event);
   } else if (event instanceof KeyboardEvent && event.type === "keydown") {

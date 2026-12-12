@@ -9,7 +9,7 @@ const PRESS_DRAW_WAIT_MS = 1000;
 
 /**
  * A redraw held while the tester presses what it would draw again: `press`, `release`, and `draw` for each change. A
- * press that ends unheard, its element gone, ends with `release` too: the redraw kept is then drawn once.
+ * press whose element was taken off ends with `drop`: what it kept is forgotten, and the next `draw` draws at once.
  */
 export class PressHold {
   readonly #waitMs: number;
@@ -36,6 +36,15 @@ export class PressHold {
         this.#drawKept();
       }, 0);
     }
+  }
+
+  drop(): void {
+    this.#held = false;
+    clearTimeout(this.#wait);
+    clearTimeout(this.#afterClick);
+    this.#wait = undefined;
+    this.#afterClick = undefined;
+    this.#redraw = null;
   }
 
   /** Draws at once, or, while pressed and until the click that ends it, keeps the last redraw asked. */

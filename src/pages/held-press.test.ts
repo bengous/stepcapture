@@ -64,4 +64,16 @@ describe("a redraw under the tester's press", () => {
     await sleep(0);
     expect(drawn).toEqual(["a"]);
   });
+
+  test("a press dropped keeps nothing, and the next redraw is drawn at once", async () => {
+    const drawn: string[] = [];
+    const hold = new PressHold(WAIT_MS);
+    hold.press();
+    hold.draw(() => drawn.push("kept"));
+    hold.drop();
+    hold.draw(() => drawn.push("next"));
+    expect(drawn).toEqual(["next"]);
+    await sleep(WAIT_MS * 2);
+    expect(drawn).toEqual(["next"]);
+  });
 });
