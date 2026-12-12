@@ -1,6 +1,6 @@
 // Mutations of the side panel and the widget, each with the checks that must see it:
 // `bun run bench mutate bench/mutations/widget.ts`.
-import type { Mutation } from "../mutate.ts";
+import type { Mutation } from "../mutation.ts";
 
 const WORKER = "unit:src/worker";
 const WIDGET = "e2e:widget";
@@ -24,7 +24,7 @@ export const mutations: readonly Mutation[] = [
   {
     name: "the widget left on the screen during a capture",
     file: "src/screenshots/shots.ts",
-    from: "const widgetBack = await widgetOff(tab.id);",
+    from: "const widgetBack = await widgetOff(tabId);",
     to: "const widgetBack = (): Promise<void> => Promise.resolve();",
     checks: [WIDGET],
   },

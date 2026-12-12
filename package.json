@@ -9,7 +9,7 @@
     "lint": "oxlint && oxlint --type-aware --ignore-pattern \"src/**/*.test.ts\" --ignore-pattern \"src/**/*.js\" src",
     "fmt": "oxfmt",
     "fmt:check": "oxfmt --check",
-    "test": "bun test ./src ./scripts --isolate",
+    "test": "bun test ./src ./scripts ./bench --isolate",
     "test:e2e": "bun scripts/e2e.ts",
     "verify:live": "bun run build && bun e2e/live-check.ts",
     "verify:site": "bun run build && bun e2e/site-check.ts",

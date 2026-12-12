@@ -1,7 +1,7 @@
 // Mutations of the mask's matching that the properties of `src/mask/properties.test.ts` must see:
 // `bun run bench mutate bench/mutations/mask.ts`. Each runs the properties, then the other unit tests, to show which
 // of them sees it.
-import type { Mutation } from "../mutate.ts";
+import type { Mutation } from "../mutation.ts";
 
 const PROPERTIES = "unit:src/mask/properties.test.ts";
 // The other unit tests, without the properties.

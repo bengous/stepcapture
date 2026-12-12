@@ -1,6 +1,6 @@
 // Mutations of the end of a recording, each with the checks that must see it:
 // `bun run bench mutate bench/mutations/recording-end.ts`.
-import type { Mutation } from "../mutate.ts";
+import type { Mutation } from "../mutation.ts";
 
 const END = "e2e:recording-end";
 
