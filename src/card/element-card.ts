@@ -71,7 +71,7 @@ export async function renderCard(
   const tab = topFrameTab(sender);
   let image: CardImage;
   try {
-    const taken = await capture(tab);
+    const taken = await capture(tab.id);
     const maskValues = await cardMasks(session);
     image = {
       image: await crop(taken.png, box, await coversFor(taken, maskValues)),
