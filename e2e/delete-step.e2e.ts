@@ -4,7 +4,8 @@
 // then the removal of its screenshot, which the tester is told stays until the recording is cleared. The side panel's
 // last screenshot is captioned with the number its step has after the deletion. A deletion removes the step clicked,
 // whichever list the click was on: two clicks before the list is drawn again, on the same step or on the next one, as
-// from two views, remove that step once, or those two steps.
+// from two views, remove that step once, or those two steps. Steps whose capture was refused are told apart by when
+// they were recorded.
 // Usage: bun run test:e2e delete-step
 import { checks, exported, recordingOf, until } from "./checks.ts";
 import type { ExportZip } from "./kit.ts";
@@ -281,6 +282,39 @@ try {
     "clearing the recording removes the screenshot a deletion left",
     cleared.unnamed.length === 0,
     JSON.stringify(cleared),
+  );
+
+  // Steps whose capture was refused have no screenshot: only when they were recorded tells them apart.
+  await app.bringToFront();
+  await popup.open();
+  await popup.start("Sans capture");
+  await stepsReach(1);
+  await worker.evaluate(() => {
+    chrome.tabs.captureVisibleTab = (() =>
+      Promise.reject(
+        new Error("capture refused by the check"),
+      )) as typeof chrome.tabs.captureVisibleTab;
+  });
+  for (let clicked = 1; clicked <= 3; clicked += 1) {
+    await app.getByLabel("Actif").click();
+    await stepsReach(1 + clicked);
+  }
+  await popup.open();
+  await popup.click("#stop");
+  await popup.waitText("#summary", (text) => text.startsWith("Terminé ·"));
+  await panel.reload();
+  await panel.waitForSelector("#session:not([hidden])");
+  const shotless = ((await session())?.steps ?? []).map(({ shot }) => shot);
+  const unshot = await recordedAt();
+  // The second step without a screenshot: the first one would be found by its screenshot alone.
+  await panel.locator("#steps li.step button").nth(2).click();
+  await until("a step deleted", async () => (await stepCount()) === unshot.length - 1);
+  const leftUnshot = await recordedAt();
+  check(
+    "a step without a screenshot deleted is the one clicked, told apart by when it was recorded",
+    shotless.slice(1).every((shot) => shot === null) &&
+      JSON.stringify(leftUnshot) === JSON.stringify(unshot.toSpliced(2, 1)),
+    `screenshots: ${JSON.stringify(shotless)}; left: ${leftUnshot.join(", ")}; recorded: ${unshot.join(", ")}`,
   );
 } finally {
   await context.close();
