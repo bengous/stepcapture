@@ -251,7 +251,10 @@ const LOST_KEYBOARD =
 /** Whether the card has the keyboard: the focus is in its host, on its field or a button. */
 const hasKeyboard = (): boolean => document.activeElement === host && root.activeElement !== null;
 
-/** Puts the card back on top of the top layer: a modal the page opened since goes under it, inert. */
+/**
+ * Puts the card back on top of the top layer: a modal the page opened since goes under it, inert. Shown again, the
+ * dialog gives its field the keyboard, as a popover too.
+ */
 function raise(): void {
   if (layer.matches(":popover-open")) {
     layer.hidePopover();
@@ -275,7 +278,6 @@ function takeBack(): void {
   takingBack = true;
   if (host.isConnected) {
     raise();
-    field.focus();
   }
   takingBack = false;
   if (!hasKeyboard()) {

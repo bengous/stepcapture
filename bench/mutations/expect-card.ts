@@ -23,6 +23,20 @@ export const mutations: readonly Mutation[] = [
     checks: [PAGE],
   },
   {
+    name: "the card opens as a dialog that leaves the page able to take the focus",
+    file: FILE,
+    from: '    layer.removeAttribute("popover");\n    layer.showModal();',
+    to: '    layer.removeAttribute("popover");\n    layer.show();',
+    checks: [PAGE],
+  },
+  {
+    name: "Tab stays in the field instead of going round the card",
+    file: FILE,
+    from: "    event.preventDefault();\n    turn(event.shiftKey);",
+    to: "    event.preventDefault();",
+    checks: [PAGE],
+  },
+  {
     name: "the card stays under a modal the page opens after it",
     file: FILE,
     from: "function raise(): void {\n",

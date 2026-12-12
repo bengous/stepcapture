@@ -26,42 +26,69 @@ export function widgetKnownOnce(working: Promise<unknown>): void {
   });
 }
 
-function tell(tabId: number, on: boolean): Promise<unknown> {
+/**
+ * How long a capture asks again while no page answers: between two documents, as a page replaces another, the new one's
+ * recorder does not listen yet and the screen may still show the old one, with its widget. A tab that answers none of
+ * it has no recorder, and so no widget (a page of the browser).
+ */
+const NO_ANSWER_WAIT_MS = 1000;
+const ASK_AGAIN_MS = 20;
+
+/** The document that answered (`widgetCapturing`), or `null` when none did. */
+function tell(tabId: number, on: boolean): Promise<string | null> {
   const message: PageMessage = { type: "capturing", on };
-  return chrome.tabs.sendMessage<PageMessage, unknown>(tabId, message, { frameId: 0 });
+  return chrome.tabs.sendMessage<PageMessage, unknown>(tabId, message, { frameId: 0 }).then(
+    (reply) => (typeof reply === "string" ? reply : null),
+    // No recorder listens there now: the tab is between two documents, or shows a page without one.
+    () => null,
+  );
 }
+
+/** The document that took the widget off, asked again while none answers, until `until`. */
+async function takenOffIn(tabId: number, until: number): Promise<string | null> {
+  const document = await tell(tabId, true);
+  if (document !== null || Date.now() >= until) {
+    return document;
+  }
+  await new Promise((resolve) => {
+    setTimeout(resolve, ASK_AGAIN_MS);
+  });
+  return takenOffIn(tabId, until);
+}
+
+const LATE = Symbol("late");
 
 /**
  * Takes the widget off the tab's screen, if it shows there, and gives what brings it back once the capture is taken.
- * It throws when the page did not say in time that the widget is off: the capture would show it.
+ * It throws when the page did not say in time that the widget is off: the capture would show it. What brings it back
+ * throws when another document answers than the one that took it off: the page was replaced during the capture, and
+ * the new one may have been drawn with its widget, so the capture is taken again.
  */
-export async function widgetOff(tabId: number | undefined): Promise<() => void> {
+export async function widgetOff(tabId: number | undefined): Promise<() => Promise<void>> {
   await known;
   if (tabId === undefined || tabId !== shownIn) {
-    return () => {
-      // No widget was taken off: none to bring back.
-    };
+    // No widget is taken off: none to bring back.
+    return () => Promise.resolve();
   }
   const off = await Promise.race([
-    // No recorder in the page answers (a page of the browser, a page still loading, a tab gone): nothing there draws
-    // the widget either, and the capture goes on.
-    tell(tabId, true).catch(() => "absent" as const),
-    new Promise<"late">((resolve) => {
+    takenOffIn(tabId, Date.now() + NO_ANSWER_WAIT_MS),
+    new Promise<typeof LATE>((resolve) => {
       setTimeout(() => {
-        resolve("late");
+        resolve(LATE);
       }, WIDGET_OFF_WAIT_MS);
     }),
   ]);
-  const back = (): void => {
-    tell(tabId, false).catch(() => {
-      // The page went away meanwhile: there is nothing to bring back.
-    });
-  };
-  if (off === "late") {
-    back();
+  if (off === LATE) {
+    void tell(tabId, false);
     throw new Error(
       "the page did not take the Stepcapture widget off in time: the screenshot would show it",
     );
   }
-  return back;
+  return async () => {
+    if ((await tell(tabId, false)) !== off) {
+      throw new Error(
+        "the page was replaced during the capture: the screenshot may show the Stepcapture widget",
+      );
+    }
+  };
 }

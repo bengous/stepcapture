@@ -192,7 +192,8 @@ async function pastTransitions(
 }
 
 /**
- * A capture during a repaint can fail with "image readback failed": it is tried once more. The frames are asked
+ * A capture during a repaint can fail with "image readback failed", and one during which the page was replaced may
+ * show the widget (`widgetOff`): it is tried once more. The frames are asked
  * where their fields are as the capture starts, without delaying it, and again once it is taken. A capture during a
  * view transition is taken again as soon as it ends, once for every step that saw it (`pastTransitions`).
  */
@@ -214,9 +215,12 @@ export function capture(
     // Asked with the fields, as the capture starts: the element is placed where the image shows it.
     const located = tab.id === undefined || spot === null ? null : askWhereIs(tab.id, spot);
     awaitedLater(located);
-    const png = await chrome.tabs
-      .captureVisibleTab(tab.windowId, { format: "png" })
-      .finally(widgetBack);
+    let png: string;
+    try {
+      png = await chrome.tabs.captureVisibleTab(tab.windowId, { format: "png" });
+    } finally {
+      await widgetBack();
+    }
     const after = tab.id === undefined ? null : measure(tab.id);
     awaitedLater(after);
     const measured = Promise.all([during, after]).then((moments) =>

@@ -12,7 +12,7 @@ import { listen } from "../recorder/listen.ts";
 import { afterPaint } from "../recorder/page-events.ts";
 import { drawnParts, isAct } from "./card.ts";
 import type { Act } from "./card.ts";
-import { box, dress, host, hostStyle, onScreen, root } from "./dom.ts";
+import { box, dress, host, hostStyle, root } from "./dom.ts";
 import { Drag } from "./drag.ts";
 import { nudged, pointOf, snapped } from "./snap.ts";
 import type { Point, Size } from "./snap.ts";
@@ -196,9 +196,15 @@ export function showWidget(next: WidgetView | null): void {
   render();
 }
 
-/** Takes the widget off the screen for a capture, answered once the page is drawn without it; `false` brings it back. */
-export function widgetCapturing(on: boolean): Promise<true> {
-  const wasShown = onScreen();
+/** This document, as it answers a capture: the service worker tells a page that replaced it by a different answer. */
+const DOCUMENT = crypto.getRandomValues(new Uint32Array(2)).join("-");
+
+/**
+ * Takes the widget off the screen for a capture, answered once the page is drawn without it; `false` brings it back.
+ * The answer to `true` waits for the page to be drawn even when the widget was off: a page that has just replaced
+ * another may not have been drawn yet, and the screen then still shows the one before, with its widget.
+ */
+export function widgetCapturing(on: boolean): Promise<string> {
   clearTimeout(safety);
   capturing = on ? capturing + 1 : Math.max(0, capturing - 1);
   if (capturing > 0) {
@@ -208,7 +214,7 @@ export function widgetCapturing(on: boolean): Promise<true> {
     }, CAPTURE_SAFETY_MS);
   }
   restyle();
-  return on && wasShown ? afterPaint().then(() => true as const) : Promise.resolve(true);
+  return on ? afterPaint().then(() => DOCUMENT) : Promise.resolve(DOCUMENT);
 }
 
 /** Takes the widget off while the tester points at an element, which it must neither hide nor be. */

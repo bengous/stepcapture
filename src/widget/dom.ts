@@ -29,7 +29,3 @@ export function hostStyle(visible: boolean, scale: number): void {
   });
 }
 hostStyle(false, 1);
-
-/** Whether the widget is on the screen: in the page, and not taken off. */
-export const onScreen = (): boolean =>
-  host.isConnected && host.style.getPropertyValue("visibility") === "visible";
