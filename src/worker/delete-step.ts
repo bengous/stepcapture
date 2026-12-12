@@ -5,13 +5,11 @@
 // (`removeShots` in `./storage.ts`).
 
 import { forgetExport } from "../export/export.ts";
+import type { RequestOf } from "../messages.ts";
 import { load, messageOf, save, serial } from "./storage.ts";
 
-/** A step as the deletion names it: when it was recorded and its screenshot (`delete` in `src/messages.ts`). */
-interface Named {
-  readonly at: string;
-  readonly shot: string | null;
-}
+/** A step as the deletion names it: when it was recorded and its screenshot. */
+type Named = Omit<RequestOf<"delete">, "type">;
 
 /**
  * Deletes the step `named`, and says what the tester is told when its screenshot stays in storage, `null` when it does

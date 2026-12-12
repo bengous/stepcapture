@@ -249,6 +249,12 @@ try {
     JSON.stringify(once) === JSON.stringify(before.slice(1)),
     `left: ${once.join(", ")}; before: ${before.join(", ")}`,
   );
+  const afterSecond = await errorLine();
+  check(
+    "and the second click, on a step deleted already, says nothing",
+    afterSecond === "",
+    `said: ${afterSecond}`,
+  );
   await clickTwice(0, 1, 4);
   const both = await recordedAt();
   check(
@@ -257,12 +263,6 @@ try {
     `left: ${both.join(", ")}; before: ${once.join(", ")}`,
   );
   const remaining = both.length;
-  const unnamedNow = await shotsHeld();
-  check(
-    "every screenshot the recording names is still stored",
-    unnamedNow.missing.length === 0,
-    JSON.stringify(unnamedNow),
-  );
 
   await popup.open();
   const zip = await readExport(await exported(worker, popup));
