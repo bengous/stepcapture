@@ -32,9 +32,9 @@ const SETTLE_WAIT_MS = 5000;
 /**
  * Has the page write the field still being typed in (the widget's Terminer leaves it focused) as the recording's last
  * step, under its rules. Waited for outside the write lock, which that step needs to be stored. The first answer ends
- * the wait: only the frame that has the keyboard, in that field, answers, and a frame can have it only while no other
- * does. A step sent past the wait (a page that froze) finds the recording ended, and never the next one: Effacer holds
- * the write lock until every frame has heard it, which the page does only after it sent that step.
+ * the wait: only a frame with a field still typed in, changed since it took the focus, answers, and a frame left for
+ * another sent its field's `change` then. A step sent past the wait (a page that froze) comes before the page hears
+ * the end, and `stop` resolves only once every frame has heard it: the step finds the recording ended.
  */
 export async function settleTyping(session: Session | null): Promise<void> {
   if (session?.recording !== true) {

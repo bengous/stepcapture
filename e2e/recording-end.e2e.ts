@@ -85,6 +85,23 @@ async function tick(): Promise<void> {
   await Bun.sleep(800);
 }
 
+type Steps = NonNullable<Awaited<ReturnType<typeof session>>>["steps"];
+
+/**
+ * The steps of the recording named `name`, its last one of kind `last` when one is given (the gesture a check makes
+ * after the end, its witness); `null` when the stored recording is another, or its witness is not its last step: a
+ * check that reads none of the steps it expects then fails rather than pass on an empty list.
+ */
+async function stepsOf(name: string, last?: string): Promise<Steps | null> {
+  const now = await session();
+  return now?.name === name && (last === undefined || now.steps.at(-1)?.kind === last)
+    ? now.steps
+    : null;
+}
+
+const kinds = (steps: Steps | null): string =>
+  steps?.map(({ kind }) => kind).join(" → ") ?? "not that recording, or not its witness last";
+
 const fills = (steps: readonly { kind: string }[]): number =>
   steps.filter(({ kind }) => kind === "fill").length;
 
@@ -104,11 +121,11 @@ async function scenario(where: Where, left: Left, next: Next): Promise<void> {
     await app.keyboard.press("Tab");
     await Bun.sleep(500);
   }
-  const ended = (await session())?.steps ?? [];
+  const ended = await stepsOf("A");
   check(
     `${label}: the ended recording has the field's step, once`,
-    fills(ended) === 1 && JSON.stringify(ended).includes(TYPED),
-    ended.map(({ kind }) => kind).join(" → "),
+    ended !== null && fills(ended) === 1 && JSON.stringify(ended).includes(TYPED),
+    kinds(ended),
   );
   if (next === "start") {
     await openPopup();
@@ -119,12 +136,15 @@ async function scenario(where: Where, left: Left, next: Next): Promise<void> {
     await press(where, "resume");
   }
   await tick();
-  const steps = (await session())?.steps ?? [];
-  const after = next === "start" ? steps : steps.slice(ended.length);
+  const steps = await stepsOf(next === "start" ? "B" : "A", "check");
+  const after = next === "start" ? steps : (steps?.slice(ended?.length ?? 0) ?? null);
   check(
     `${label}: no gesture of the ended recording comes after it`,
-    fills(after) === 0 && !JSON.stringify(after).includes(TYPED) && after.at(-1)?.kind === "check",
-    after.map(({ kind }) => kind).join(" → "),
+    after !== null &&
+      after.length > 0 &&
+      fills(after) === 0 &&
+      !JSON.stringify(after).includes(TYPED),
+    kinds(after),
   );
   await cleared();
 }
@@ -135,11 +155,11 @@ await typedInA("x");
 await app.keyboard.press("Backspace");
 const beforeEnd = await stepCount();
 await press("widget", "stop");
-const putBack = (await session())?.steps ?? [];
+const putBack = await stepsOf("A");
 check(
   "a field typed in and put back as it was at Terminer: the end writes no step for it",
-  putBack.length === beforeEnd && fills(putBack) === 0,
-  putBack.map(({ kind }) => kind).join(" → "),
+  putBack !== null && putBack.length === beforeEnd && fills(putBack) === 0,
+  kinds(putBack),
 );
 await cleared();
 
@@ -151,11 +171,11 @@ await app.keyboard.type("late");
 await cleared();
 await startOnForm("B");
 await tick();
-const late = (await session())?.steps ?? [];
+const late = await stepsOf("B", "check");
 check(
   "typed after Terminer, the field left in the next recording: no step of it there",
-  fills(late) === 0 && !JSON.stringify(late).includes("late"),
-  late.map(({ kind }) => kind).join(" → "),
+  late !== null && fills(late) === 0 && !JSON.stringify(late).includes("late"),
+  kinds(late),
 );
 await cleared();
 const other = await context.newPage();
@@ -169,11 +189,11 @@ await until("the first step", async () => (await stepCount()) >= 1);
 await other.locator('input[name="actif"]').click();
 await until("the box's step", async () => (await stepCount()) >= 2);
 await Bun.sleep(800);
-const before = (await session())?.steps ?? [];
+const before = await stepsOf("B", "check");
 check(
   "typed in another tab before Démarrer there, the field left in the recording: no step of it",
-  fills(before) === 0 && !JSON.stringify(before).includes(TYPED),
-  before.map(({ kind }) => kind).join(" → "),
+  before !== null && fills(before) === 0 && !JSON.stringify(before).includes(TYPED),
+  kinds(before),
 );
 await popup.open();
 await popup.click("#stop");
@@ -192,22 +212,22 @@ async function inFrame(frame: "#same" | "#other"): Promise<void> {
   await press("widget", "stop");
   await app.keyboard.press("Tab");
   await Bun.sleep(500);
-  const ended = (await session())?.steps ?? [];
+  const ended = await stepsOf("A");
   check(
     `${label}, left after Terminer: the ended recording has the field's step, once`,
-    fills(ended) === 1 && JSON.stringify(ended).includes(TYPED),
-    ended.map(({ kind }) => kind).join(" → "),
+    ended !== null && fills(ended) === 1 && JSON.stringify(ended).includes(TYPED),
+    kinds(ended),
   );
   await cleared();
   await startOnForm("B");
   await app.locator("#done").click();
   await until("the button's step", async () => (await stepCount()) >= 2);
   await Bun.sleep(800);
-  const next = (await session())?.steps ?? [];
+  const next = await stepsOf("B", "click");
   check(
     `${label}, left after Terminer: no gesture of the ended recording comes after it`,
-    fills(next) === 0 && !JSON.stringify(next).includes(TYPED),
-    next.map(({ kind }) => kind).join(" → "),
+    next !== null && fills(next) === 0 && !JSON.stringify(next).includes(TYPED),
+    kinds(next),
   );
   await cleared();
 }
@@ -221,7 +241,7 @@ const FROZEN_MS = 9000;
 await chooseSurface("panel");
 await app.goto(`${origin}/form`);
 await startOnForm("A");
-const frozenFrom = (await session())?.startedAt;
+const frozenFrom = await session();
 await app.locator(FIELD).click();
 await app.keyboard.type(TYPED);
 await app.evaluate((ms) => {
@@ -253,21 +273,29 @@ await panel.evaluate(() => {
     form.requestSubmit();
   }
 });
-await until(
-  "the next recording",
-  async () => {
-    const next = await session();
-    return next?.recording === true && next.startedAt !== frozenFrom;
-  },
-  120,
+check(
+  "a page frozen as Terminer is pressed: the next recording starts, on the same tab",
+  await until(
+    "the next recording",
+    async () => {
+      const next = await session();
+      return (
+        next?.recording === true &&
+        next.name === "B" &&
+        next.startedAt !== frozenFrom?.startedAt &&
+        next.tabId === frozenFrom?.tabId
+      );
+    },
+    120,
+  ),
 );
 await Bun.sleep(Math.max(0, FROZEN_MS - (Date.now() - frozenAt)) + 1500);
 await tick();
-const thawed = (await session())?.steps ?? [];
+const thawed = await stepsOf("B", "check");
 check(
   "a page frozen as Terminer is pressed: the step it sends once it thaws is not the next recording's",
-  fills(thawed) === 0 && !JSON.stringify(thawed).includes(TYPED),
-  thawed.map(({ kind }) => kind).join(" → "),
+  thawed !== null && fills(thawed) === 0 && !JSON.stringify(thawed).includes(TYPED),
+  kinds(thawed),
 );
 await panel.click("#stop");
 await panel.click("#clear");
@@ -285,11 +313,11 @@ await popup.click("#clear");
 await until("the recording cleared", async () => (await session()) === null);
 await startOnForm("B");
 await tick();
-const wiped = (await session())?.steps ?? [];
+const wiped = await stepsOf("B", "check");
 check(
   "Effacer while a field is typed in: the next recording does not write it",
-  fills(wiped) === 0 && !JSON.stringify(wiped).includes(TYPED),
-  wiped.map(({ kind }) => kind).join(" → "),
+  wiped !== null && fills(wiped) === 0 && !JSON.stringify(wiped).includes(TYPED),
+  kinds(wiped),
 );
 await cleared();
 
@@ -304,7 +332,7 @@ await startOnForm("B");
 await app.keyboard.press("Enter");
 await until("the option's step", async () => (await stepCount()) >= 2);
 await Bun.sleep(800);
-const chosen = (await session())?.steps ?? [];
+const chosen = (await stepsOf("B", "click")) ?? [];
 check(
   "a select opened with a key before the end: the next recording has the option chosen, not the opening",
   chosen.length === 2 &&

@@ -24,7 +24,7 @@ import {
 import { fromExtensionPage, isPageRequest } from "./senders.ts";
 import type { PageRequest } from "./senders.ts";
 import { forgetStepLost, lostWarning, saidIfLost, warnAgain } from "./step-lost.ts";
-import { load, messageOf, removeShots, save, serial } from "./storage.ts";
+import { load, loadRun, messageOf, removeShots, save, saveNewRun, serial } from "./storage.ts";
 import "./surface.ts";
 import { widgetAction, widgetFor, widgetPlace } from "./widget.ts";
 
@@ -38,11 +38,11 @@ async function broadcast(session: Session, recording: boolean): Promise<void> {
   });
 }
 
-/** Adds a step to the recording, with the capture started for it when it arrived. */
-function addStep(draft: StepDraft, capturing: Promise<Capture>): Promise<void> {
+/** Adds a step to the recording, with the capture started for it when it arrived, if its period of recording lasts. */
+function addStep(draft: StepDraft, capturing: Promise<Capture>, run: string | null): Promise<void> {
   return serial(async () => {
-    const session = await load();
-    if (session === null || !session.recording) {
+    const { session, run: now } = await loadRun();
+    if (session === null || !session.recording || now !== run) {
       return;
     }
     const last = session.steps.at(-1);
@@ -83,34 +83,41 @@ async function start(name: string, maskValues: boolean): Promise<void> {
     recording: true,
     steps: [],
   };
-  await serial(async () => {
+  const run = await serial(async () => {
     await removeShots();
     await forgetExport();
     await forgetStepLost();
-    await save(session);
+    return saveNewRun(session);
   });
   await broadcast(session, true);
-  await addStep(navigation(tab), captureFor("navigate", tab.id));
+  await addStep(navigation(tab), captureFor("navigate", tab.id), run);
 }
 
 async function stop(): Promise<void> {
-  await settleTyping(await load());
+  const asked = await loadRun();
+  await settleTyping(asked.session);
   const session = await serial(async () => {
-    const current = await load();
+    const { session: current, run } = await loadRun();
     if (current === null) {
       throw new Error("No recording.");
+    }
+    // Asked in a period ended since (an earlier stop, or a clear and a start while the page was waited for).
+    if (!current.recording || run !== asked.run) {
+      return null;
     }
     const next: Session = { ...current, recording: false, endedAt: new Date().toISOString() };
     await save(next);
     return next;
   });
-  await broadcast(session, false);
+  if (session !== null) {
+    await broadcast(session, false);
+  }
 }
 
 /** Records again, on the tab the recording had; on the active tab when that one is gone. */
 async function resume(): Promise<void> {
   const [active] = await chrome.tabs.query({ active: true, currentWindow: true });
-  const { session, moved } = await serial(async () => {
+  const { session, moved, run } = await serial(async () => {
     const current = await load();
     if (current === null) {
       throw new Error("No recording.");
@@ -126,12 +133,11 @@ async function resume(): Promise<void> {
       tabId: kept ? current.tabId : (active?.id ?? current.tabId),
     };
     await forgetExport();
-    await save(next);
-    return { session: next, moved: !kept };
+    return { session: next, moved: !kept, run: await saveNewRun(next) };
   });
   await broadcast(session, true);
   if (moved && active !== undefined) {
-    await addStep(navigation(active), captureFor("navigate", session.tabId));
+    await addStep(navigation(active), captureFor("navigate", session.tabId), run);
   }
 }
 
@@ -139,7 +145,7 @@ async function clear(): Promise<void> {
   await serial(async () => {
     // A recording that no longer reads must still be cleared; only its page then misses the news.
     const session = await load().catch(() => null);
-    await chrome.storage.local.remove("session");
+    await chrome.storage.local.remove(["session", "run"]);
     await removeShots();
     await forgetExport();
     await forgetStepLost();
@@ -155,7 +161,7 @@ async function handlePage(
   sender: chrome.runtime.MessageSender,
 ): Promise<Answer<RequestType>> {
   const capturing = message.type === "step" ? captureOfStep(message, sender) : null;
-  const session = await load();
+  const { session, run } = await loadRun();
   const heard = session !== null && sender.tab?.id === session.tabId;
   switch (message.type) {
     case "status": {
@@ -174,7 +180,7 @@ async function handlePage(
       return done(message.type, await saveCard(message, sender));
     case "step": {
       if (heard && session.recording && capturing !== null) {
-        await saidIfLost(session.tabId, addStep(message.step, capturing));
+        await saidIfLost(session, addStep(message.step, capturing, run));
       }
       return done(message.type, null);
     }
@@ -282,9 +288,9 @@ chrome.tabs.onUpdated.addListener((tabId, change, tab) => {
     return;
   }
   warnAgain(tabId);
-  void load().then(async (session) => {
+  void loadRun().then(async ({ session, run }) => {
     if (session !== null && session.recording && session.tabId === tabId) {
-      await saidIfLost(tabId, addStep(navigation(tab), captureFor("navigate", tabId)));
+      await saidIfLost(session, addStep(navigation(tab), captureFor("navigate", tabId), run));
     }
   });
 });

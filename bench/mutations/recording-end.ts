@@ -8,7 +8,7 @@ export const mutations: readonly Mutation[] = [
   {
     name: "the recording ended without the field still typed in written first",
     file: "src/worker/background.ts",
-    from: "  await settleTyping(await load());\n",
+    from: "  await settleTyping(asked.session);\n",
     to: "",
     checks: [END],
   },
