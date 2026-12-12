@@ -70,9 +70,6 @@ export async function saveCard(
   sender: chrome.runtime.MessageSender,
 ): Promise<null> {
   const tab = topFrameTab(sender);
-  if (tab.id === undefined) {
-    throw new Error("The tab that asked for the card files has no id.");
-  }
   const { role, tag, name } = card.target.description;
   const { folder } = await loadSettings();
   const cardFolder = `${folder}/${folderName({

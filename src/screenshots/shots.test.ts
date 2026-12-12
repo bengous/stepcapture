@@ -38,9 +38,10 @@ interface Page {
   shows?: { readonly before: FieldsReport["fields"]; readonly after: FieldsReport["fields"] };
   /** Each frame asked where a step's element is, with the element's mark. */
   readonly asked?: Array<{ readonly frameId: number | undefined; readonly mark: string }>;
-  /** The window the recorded tab is in, and whether it is the active tab there. */
+  /** The window the recorded tab is in, whether it is the active tab there, and when it last became so. */
   windowId: number;
   active: boolean;
+  lastAccessed: number;
   /** The window each capture was taken of, in order. */
   readonly windows: number[];
   /** What the tester does while the browser takes the capture numbered as given, from 1. */
@@ -51,12 +52,20 @@ type Activated = (info: { tabId: number; windowId: number }) => void;
 const heard = new Set<Activated>();
 
 /**
- * The tester brings `tabId` to the front of its window; the browser tells the extension, unless `told` is false: its
- * events are not ordered with the answers to its calls, and may come once a capture's are read.
+ * The tester brings `tabId` to the front of its window. The browser tells the extension, unless `told` is false: no
+ * document orders its events with the answers to its calls, and they may come once a capture's are read. The recorded
+ * tab brought up again gets a new `lastAccessed`, unless `stamped` is false: a timestamp that has not moved within one
+ * tick of its clock.
  */
-function activate({ tabId, windowId }: { tabId: number; windowId: number }, told = true): void {
+function activate(
+  { tabId, windowId }: { tabId: number; windowId: number },
+  { told = true, stamped = true } = {},
+): void {
   if (windowId === page.windowId) {
     page.active = tabId === TAB_ID;
+    if (page.active && stamped) {
+      page.lastAccessed = Date.now() + 0.5;
+    }
   }
   for (const listener of told ? heard : []) {
     listener({ tabId, windowId });
@@ -71,6 +80,7 @@ const fresh = (): Page => ({
   asked: [],
   windowId: 1,
   active: true,
+  lastAccessed: 1,
   windows: [],
 });
 let page: Page = fresh();
@@ -123,7 +133,13 @@ const fakeChrome = {
       return Promise.resolve(`capture ${String(page.taken.length)}`);
     },
     get: () =>
-      Promise.resolve({ ...tab, windowId: page.windowId, active: page.active, url: page.url }),
+      Promise.resolve({
+        ...tab,
+        windowId: page.windowId,
+        active: page.active,
+        lastAccessed: page.lastAccessed,
+        url: page.url,
+      }),
     onActivated: {
       addListener: (listener: Activated) => heard.add(listener),
       removeListener: (listener: Activated) => heard.delete(listener),
@@ -480,13 +496,56 @@ describe("the capture of the recorded tab while the tester goes to another", () 
   test("is not kept when the other tab stays, though the browser tells of it only later", async () => {
     const shots = await freshShots();
     page.duringShot = () => {
-      activate({ tabId: OTHER_TAB, windowId: 1 }, false);
+      activate({ tabId: OTHER_TAB, windowId: 1 }, { told: false });
     };
     const click = shots.capture(TAB_ID);
     click.catch(() => {});
     await advance(2000);
     expect(page.taken).toHaveLength(1);
     await expect(click).rejects.toThrow("not the visible one");
+  });
+
+  test("is taken again when another tab was brought up and back, though the browser tells of it only later", async () => {
+    const shots = await freshShots();
+    page.duringShot = (taken) => {
+      if (taken === 1) {
+        activate({ tabId: OTHER_TAB, windowId: 1 }, { told: false });
+        activate({ tabId: TAB_ID, windowId: 1 }, { told: false });
+      }
+    };
+    const click = shots.capture(TAB_ID);
+    await advance(2000);
+    expect(page.taken).toHaveLength(2);
+    expect((await click).png).toBe("capture 2");
+  });
+
+  test("is taken again when another tab was brought up and back within one tick of the clock", async () => {
+    const shots = await freshShots();
+    page.duringShot = (taken) => {
+      if (taken === 1) {
+        activate({ tabId: OTHER_TAB, windowId: 1 });
+        activate({ tabId: TAB_ID, windowId: 1 }, { stamped: false });
+      }
+    };
+    const click = shots.capture(TAB_ID);
+    await advance(2000);
+    expect(page.taken).toHaveLength(2);
+    expect((await click).png).toBe("capture 2");
+  });
+
+  test("ends at once, not tried again, when another tab shows at its turn", async () => {
+    const shots = await freshShots();
+    activate({ tabId: OTHER_TAB, windowId: 1 });
+    let said: unknown = null;
+    shots.capture(TAB_ID).catch((error: unknown) => {
+      said = error;
+    });
+    await advance(100);
+    expect(String(said)).toContain("not the visible one");
+    // The tester comes back: no capture of a later moment is taken for that step.
+    activate({ tabId: TAB_ID, windowId: 1 });
+    await advance(2000);
+    expect(page.taken).toHaveLength(0);
   });
 
   test("keeps no image when the other tab stays, and the step says why", async () => {
@@ -558,8 +617,7 @@ describe("the capture of the recorded tab while the tester goes to another", () 
     activate({ tabId: OTHER_TAB, windowId: 1 });
     const click = shots.capture(TAB_ID);
     click.catch(() => {});
-    // Tried once more, at its next turn.
-    await advance(1000);
+    await advance(100);
     fakeChrome.tabs.sendMessage = send;
     await expect(click).rejects.toThrow("not the visible one");
     expect(asked).toEqual([]);

@@ -2,7 +2,7 @@ import { describe, expect, test } from "bun:test";
 
 import { contextRegion, topFrameTab } from "./card-region.ts";
 
-const TAB = { id: 7 } as chrome.tabs.Tab;
+const TAB = { id: 7 } as chrome.tabs.Tab & { readonly id: number };
 
 describe("contextRegion", () => {
   test("shows a small element with its surroundings, centred on it", () => {
@@ -57,7 +57,8 @@ describe("contextRegion", () => {
 
 describe("topFrameTab", () => {
   test("answers the top frame of a tab only", () => {
-    expect(topFrameTab({ tab: TAB, frameId: 0 })).toBe(TAB);
+    expect(topFrameTab({ tab: TAB, frameId: 0 })).toEqual(TAB);
+    expect(() => topFrameTab({ tab: {} as chrome.tabs.Tab, frameId: 0 })).toThrow("top frame");
     expect(() => topFrameTab({ tab: TAB, frameId: 3 })).toThrow("top frame");
     expect(() => topFrameTab({ frameId: 0 })).toThrow("top frame");
   });

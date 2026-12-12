@@ -183,26 +183,34 @@ async function pastTransitions(tabId: number, take: () => Promise<Capture>): Pro
   return { ...retaken, sent: taken.sent };
 }
 
-const NOT_SHOWN = "the recorded tab was not the visible one";
+/** The recorded tab is not the one its window shows: no attempt at its turn can capture it. */
+class NotShown extends Error {
+  constructor() {
+    super("the recorded tab was not the visible one");
+  }
+}
 const SWITCHED =
   "another tab was shown while the screenshot was taken, which may show it instead of the recorded tab: it was not kept";
 
-/** The tab, when it is the one its window shows; else it throws. */
+/** The tab, when it is the one its window shows; else it throws `NotShown`. */
 async function shownTab(tabId: number): Promise<chrome.tabs.Tab> {
   const tab = await chrome.tabs.get(tabId);
   if (!tab.active) {
-    throw new Error(NOT_SHOWN);
+    throw new NotShown();
   }
   return tab;
 }
 
 /**
- * The recorded tab as its window shows it. `captureVisibleTab` takes whichever tab is active in a window as the browser
- * takes the shot, not the tab it is meant for: the tab must be the active one of its window right before, still be once
- * the image is back, in the same window, and the browser must have told of no tab activated in that window meanwhile
- * (the tester went to another tab and came back while it was taken).
+ * The recorded tab as its window shows it, as a PNG. `captureVisibleTab` takes whichever tab is active in a window as
+ * the browser takes the shot, not the tab it is meant for: the tab must be the active one of its window right before,
+ * and still be once the image is back, in the same window, never brought up again since (`lastAccessed`, the moment it
+ * last became active in its window, unchanged: the tester went to another tab and came back while it was taken). The
+ * browser must also have told of no tab activated in that window meanwhile, which sees a tab brought up and back
+ * within one tick of the clock `lastAccessed` is read from.
  */
-async function shotOfTab(tabId: number): Promise<string> {
+async function pngOfShownTab(tabId: number): Promise<string> {
+  // An activation told before the tab is read is not counted: the read that follows gives the state after it.
   let windowId: number | null = null;
   let switched = false;
   const activated = (info: chrome.tabs.OnActivatedInfo): void => {
@@ -214,7 +222,12 @@ async function shotOfTab(tabId: number): Promise<string> {
     ({ windowId } = before);
     const png = await chrome.tabs.captureVisibleTab(before.windowId, { format: "png" });
     const after = await chrome.tabs.get(tabId);
-    if (switched || !after.active || after.windowId !== before.windowId) {
+    if (
+      switched ||
+      !after.active ||
+      after.windowId !== before.windowId ||
+      after.lastAccessed !== before.lastAccessed
+    ) {
       throw new Error(SWITCHED);
     }
     return png;
@@ -224,12 +237,13 @@ async function shotOfTab(tabId: number): Promise<string> {
 }
 
 /**
- * A capture during a repaint can fail with "image readback failed", and one during which the page was replaced may
- * show the widget (`widgetOff`): it is tried once more. The frames are asked
- * where their fields are as the capture starts, without delaying it, and again once it is taken. A capture during a
- * view transition is taken again as soon as it ends, once for every step that saw it (`pastTransitions`). Each attempt
- * shows the tab or fails (`shotOfTab`): whether it is the visible one is read when its turn has come, not when the step
- * arrived, since the tester may have gone to another tab while it waited.
+ * A capture during a repaint can fail with "image readback failed", one during which the page was replaced may show the
+ * widget (`widgetOff`), and one during which another tab was brought up may show it (`pngOfShownTab`): each is tried
+ * once more. One whose turn comes while another tab shows is not: the step says so at once. The frames are asked where
+ * their fields are as the capture starts, without delaying it, and again once it is taken. A capture during a view
+ * transition is taken again as soon as it ends, once for every step that saw it (`pastTransitions`). Whether the tab
+ * is the visible one is read when the capture's turn has come, not when the step arrived, since the tester may have
+ * gone to another tab while it waited.
  */
 export function capture(
   tabId: number,
@@ -239,7 +253,8 @@ export function capture(
   const asked = Date.now();
   const once = async (): Promise<Capture> => {
     await slot(asked);
-    // A hidden page draws nothing: it would never say the widget is off.
+    // Not a guard of the image (`pngOfShownTab` reads the tab again): a hidden page draws nothing, and would never say
+    // the widget is off.
     await shownTab(tabId);
     // The widget in the page is taken off before anything is measured or captured (`src/widget/out-of-shot.ts`).
     const widgetBack = await widgetOff(tabId);
@@ -250,7 +265,7 @@ export function capture(
     awaitedLater(located);
     let png: string;
     try {
-      png = await shotOfTab(tabId);
+      png = await pngOfShownTab(tabId);
     } finally {
       await widgetBack();
     }
@@ -267,7 +282,9 @@ export function capture(
     awaitedLater(highlight);
     return { png, measured, sent, highlight };
   };
-  return pastTransitions(tabId, () => once().catch(once));
+  return pastTransitions(tabId, () =>
+    once().catch((error: unknown) => (error instanceof NotShown ? Promise.reject(error) : once())),
+  );
 }
 
 /**

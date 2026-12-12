@@ -213,7 +213,8 @@ try {
       );
       check(
         `${run}: each click, captured while the other tab showed, keeps no image and says the tab was not shown`,
-        lost.length === STEPS - 1 && lost.every((line) => line.includes("tab")),
+        lost.length === STEPS - 1 &&
+          lost.every((line) => line.endsWith(": the recorded tab was not the visible one")),
         lost.join("; "),
       );
     } else {
