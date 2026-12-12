@@ -11,6 +11,9 @@ import type { Capture } from "./shots.ts";
 
 const TAB_ID = 7;
 const tab = { id: TAB_ID, windowId: 1, active: true };
+// Another tab of the recorded tab's window, and a tab of another window.
+const OTHER_TAB = 8;
+const OTHER_WINDOW = { tabId: 9, windowId: 2 };
 const viewport = { width: 1000, height: 800 };
 // The field a typed field's step sends, measured as it was left, before the page changed.
 const typedField = { left: 10, top: 40, width: 200, height: 24, secret: false };
@@ -35,10 +38,42 @@ interface Page {
   shows?: { readonly before: FieldsReport["fields"]; readonly after: FieldsReport["fields"] };
   /** Each frame asked where a step's element is, with the element's mark. */
   readonly asked?: Array<{ readonly frameId: number | undefined; readonly mark: string }>;
+  /** The window the recorded tab is in, and whether it is the active tab there. */
+  windowId: number;
+  active: boolean;
+  /** The window each capture was taken of, in order. */
+  readonly windows: number[];
+  /** What the tester does while the browser takes the capture numbered as given, from 1. */
+  duringShot?: (taken: number) => void;
+}
+
+type Activated = (info: { tabId: number; windowId: number }) => void;
+const heard = new Set<Activated>();
+
+/**
+ * The tester brings `tabId` to the front of its window; the browser tells the extension, unless `told` is false: its
+ * events are not ordered with the answers to its calls, and may come once a capture's are read.
+ */
+function activate({ tabId, windowId }: { tabId: number; windowId: number }, told = true): void {
+  if (windowId === page.windowId) {
+    page.active = tabId === TAB_ID;
+  }
+  for (const listener of told ? heard : []) {
+    listener({ tabId, windowId });
+  }
 }
 
 const NEXT_URL = "https://example.test/next";
-let page: Page = { transition: false, taken: [], url: NEXT_URL };
+const fresh = (): Page => ({
+  transition: false,
+  taken: [],
+  url: NEXT_URL,
+  asked: [],
+  windowId: 1,
+  active: true,
+  windows: [],
+});
+let page: Page = fresh();
 
 // What the service worker stored, by key.
 const saved: Record<string, unknown> = {};
@@ -77,15 +112,22 @@ const fakeChrome = {
       };
       return Promise.resolve(report);
     },
-    captureVisibleTab: (): Promise<string> => {
+    captureVisibleTab: (windowId: number): Promise<string> => {
       page.taken.push(Date.now());
+      page.windows.push(windowId);
+      page.duringShot?.(page.taken.length);
       if (page.taken.length === 1) {
         page.transition =
           page.startsWithCapture === true || (page.transition && page.endsWithCapture !== true);
       }
       return Promise.resolve(`capture ${String(page.taken.length)}`);
     },
-    get: () => Promise.resolve({ ...tab, url: page.url }),
+    get: () =>
+      Promise.resolve({ ...tab, windowId: page.windowId, active: page.active, url: page.url }),
+    onActivated: {
+      addListener: (listener: Activated) => heard.add(listener),
+      removeListener: (listener: Activated) => heard.delete(listener),
+    },
   },
   storage: {
     local: {
@@ -138,7 +180,11 @@ const countRedraw = (): Promise<never> => {
 };
 
 beforeEach(() => {
-  page = { transition: false, taken: [], url: NEXT_URL, asked: [] };
+  page = fresh();
+  for (const key of Object.keys(saved)) {
+    Reflect.deleteProperty(saved, key);
+  }
+  heard.clear();
   redraws = 0;
   Object.assign(globalThis, { chrome: fakeChrome, createImageBitmap: countRedraw });
   widgetShownIn(null);
@@ -154,10 +200,10 @@ describe("the capture taken again after a view transition", () => {
     const shots = await freshShots();
     page.transition = true;
     // A click's capture sees the transition first, and starts the capture taken again once it ends.
-    const click = shots.capture(tab);
+    const click = shots.capture(TAB_ID);
     await advance(50);
     // The typed field's step comes while it runs: its capture, at its turn, sees the transition and joins.
-    const fill = shots.capture(tab, [sentFields]);
+    const fill = shots.capture(TAB_ID, [sentFields]);
     await advance(700);
     expect(page.taken).toHaveLength(2);
     page.transition = false;
@@ -174,9 +220,9 @@ describe("the capture taken again after a view transition", () => {
   test("serves the step that started it with its typed field's cover, and a click that joins it with none", async () => {
     const shots = await freshShots();
     page.transition = true;
-    const fill = shots.capture(tab, [sentFields]);
+    const fill = shots.capture(TAB_ID, [sentFields]);
     await advance(50);
-    const click = shots.capture(tab);
+    const click = shots.capture(TAB_ID);
     await advance(700);
     expect(page.taken).toHaveLength(2);
     page.transition = false;
@@ -192,12 +238,12 @@ describe("the capture taken again after a view transition", () => {
     const shots = await freshShots();
     page.transition = true;
     // The typed field's capture is taken at once, and sees the transition.
-    const fill = shots.capture(tab, [sentFields]);
+    const fill = shots.capture(TAB_ID, [sentFields]);
     await advance(100);
     expect(page.taken).toHaveLength(1);
     // A later step's capture comes to wait for the next moment a capture may be taken.
     page.transition = false;
-    const later = shots.capture(tab);
+    const later = shots.capture(TAB_ID);
     // The transition has ended: the fill's capture is taken again, asked for at its step's time, before the later one.
     await advance(2000);
     const [filled, next] = await Promise.all([fill, later]);
@@ -210,13 +256,13 @@ describe("the capture taken again after a view transition", () => {
   test("is taken anew for a later transition, not given again", async () => {
     const shots = await freshShots();
     page.transition = true;
-    const fill = shots.capture(tab, [sentFields]);
+    const fill = shots.capture(TAB_ID, [sentFields]);
     await advance(100);
     page.transition = false;
     expect((await Promise.all([fill, advance(2000)]))[0].png).toBe("capture 2");
     // Another transition: a click's capture sees it, and waits for its own end.
     page.transition = true;
-    const click = shots.capture(tab);
+    const click = shots.capture(TAB_ID);
     await advance(1000);
     page.transition = false;
     await advance(2000);
@@ -229,7 +275,7 @@ describe("the capture taken again after a view transition", () => {
     // The typed field is left by the click that sends the form: the next document starts its transition, which keeps
     // the old view on screen, while the field's capture is taken. Taken again, its image would show the next page.
     page.startsWithCapture = true;
-    const fill = shots.capture(tab, [sentFields]);
+    const fill = shots.capture(TAB_ID, [sentFields]);
     await advance(1000);
     page.transition = false;
     await advance(2000);
@@ -243,7 +289,7 @@ describe("the capture taken again after a view transition", () => {
     // The image may show the old view, which the measure taken once it returned, of the document after, does not place.
     page.transition = true;
     page.endsWithCapture = true;
-    const fill = shots.capture(tab, [sentFields]);
+    const fill = shots.capture(TAB_ID, [sentFields]);
     await advance(2000);
     expect(page.taken).toHaveLength(2);
     expect((await fill).png).toBe("capture 2");
@@ -253,7 +299,7 @@ describe("the capture taken again after a view transition", () => {
     const shots = await freshShots();
     page.startsWithCapture = true;
     page.silentFirst = true;
-    const fill = shots.capture(tab, [sentFields]);
+    const fill = shots.capture(TAB_ID, [sentFields]);
     await advance(1000);
     page.transition = false;
     await advance(2000);
@@ -264,7 +310,7 @@ describe("the capture taken again after a view transition", () => {
   test("is not kept when the page went to another address before it was taken", async () => {
     const shots = await freshShots();
     page.transition = true;
-    const fill = shots.capture(tab, [sentFields]);
+    const fill = shots.capture(TAB_ID, [sentFields]);
     fill.catch(() => {});
     await advance(100);
     // The page moves on as the transition ends: the capture taken then would show a later page than the step's.
@@ -388,9 +434,146 @@ describe("the capture of a tab the widget shows in", () => {
   test("is taken again when another document came during it: the new one may have been drawn with its widget", async () => {
     const shots = await freshShots();
     widgetShownIn(TAB_ID);
-    const click = shots.capture(tab);
+    const click = shots.capture(TAB_ID);
     await advance(2000);
     expect(page.taken).toHaveLength(2);
     expect((await click).png).toBe("capture 2");
+  });
+});
+
+// `chrome.tabs.captureVisibleTab` takes the tab active in the window as the browser takes the shot: a capture waits its
+// turn, and the tester may go to another tab meanwhile, or while it is taken.
+describe("the capture of the recorded tab while the tester goes to another", () => {
+  test("is not taken once another tab shows when its turn comes, though the recorded one showed as its step came", async () => {
+    const shots = await freshShots();
+    const first = shots.capture(TAB_ID);
+    const later = [shots.capture(TAB_ID), shots.capture(TAB_ID)].map((capture) =>
+      shots.stored(capture, false),
+    );
+    await advance(100);
+    expect(page.taken).toHaveLength(1);
+    activate({ tabId: OTHER_TAB, windowId: 1 });
+    await advance(3000);
+    expect(page.taken).toHaveLength(1);
+    expect((await first).png).toBe("capture 1");
+    for (const shot of await Promise.all(later)) {
+      expect(shot.shot).toBeNull();
+      expect(shot.shotError).toBe("the recorded tab was not the visible one");
+    }
+    expect(Object.keys(saved)).toHaveLength(0);
+  });
+
+  test("is taken again when another tab was brought up and back while it was taken", async () => {
+    const shots = await freshShots();
+    page.duringShot = (taken) => {
+      if (taken === 1) {
+        activate({ tabId: OTHER_TAB, windowId: 1 });
+        activate({ tabId: TAB_ID, windowId: 1 });
+      }
+    };
+    const click = shots.capture(TAB_ID);
+    await advance(2000);
+    expect(page.taken).toHaveLength(2);
+    expect((await click).png).toBe("capture 2");
+  });
+
+  test("is not kept when the other tab stays, though the browser tells of it only later", async () => {
+    const shots = await freshShots();
+    page.duringShot = () => {
+      activate({ tabId: OTHER_TAB, windowId: 1 }, false);
+    };
+    const click = shots.capture(TAB_ID);
+    click.catch(() => {});
+    await advance(2000);
+    expect(page.taken).toHaveLength(1);
+    await expect(click).rejects.toThrow("not the visible one");
+  });
+
+  test("keeps no image when the other tab stays, and the step says why", async () => {
+    const shots = await freshShots();
+    page.duringShot = () => {
+      activate({ tabId: OTHER_TAB, windowId: 1 });
+    };
+    const click = shots.capture(TAB_ID);
+    const shot = shots.stored(click, false);
+    await advance(2000);
+    // Tried once more, the recorded tab no longer shows: no second capture is taken.
+    expect(page.taken).toHaveLength(1);
+    expect(await shot).toEqual({
+      shot: null,
+      shotError: "the recorded tab was not the visible one",
+      highlight: null,
+    });
+    expect(Object.keys(saved)).toHaveLength(0);
+  });
+
+  test("is kept when a tab of another window is brought up while it is taken", async () => {
+    const shots = await freshShots();
+    page.duringShot = () => {
+      activate(OTHER_WINDOW);
+    };
+    const click = shots.capture(TAB_ID);
+    await advance(2000);
+    expect(page.taken).toHaveLength(1);
+    expect((await click).png).toBe("capture 1");
+  });
+
+  test("is taken again, of its new window, when the tab was moved to another window while it was taken", async () => {
+    const shots = await freshShots();
+    // The tab dragged to the other window is its active tab there: the browser tells of no activation in its first one
+    // when that one had no other tab.
+    page.duringShot = (taken) => {
+      if (taken === 1) {
+        page.windowId = OTHER_WINDOW.windowId;
+      }
+    };
+    const click = shots.capture(TAB_ID);
+    await advance(2000);
+    expect(page.windows).toEqual([1, OTHER_WINDOW.windowId]);
+    expect((await click).png).toBe("capture 2");
+  });
+
+  test("is not taken again after a view transition once another tab shows", async () => {
+    const shots = await freshShots();
+    page.transition = true;
+    const fill = shots.capture(TAB_ID, [sentFields]);
+    fill.catch(() => {});
+    await advance(100);
+    activate({ tabId: OTHER_TAB, windowId: 1 });
+    page.transition = false;
+    await advance(3000);
+    expect(page.taken).toHaveLength(1);
+    await expect(fill).rejects.toThrow("not the visible one");
+  });
+
+  test("asks a hidden page nothing, though the widget shows there", async () => {
+    const shots = await freshShots();
+    widgetShownIn(TAB_ID);
+    const asked: string[] = [];
+    const send = fakeChrome.tabs.sendMessage;
+    fakeChrome.tabs.sendMessage = (tabId, message, options) => {
+      asked.push(message.type);
+      return send(tabId, message, options);
+    };
+    activate({ tabId: OTHER_TAB, windowId: 1 });
+    const click = shots.capture(TAB_ID);
+    click.catch(() => {});
+    // Tried once more, at its next turn.
+    await advance(1000);
+    fakeChrome.tabs.sendMessage = send;
+    await expect(click).rejects.toThrow("not the visible one");
+    expect(asked).toEqual([]);
+  });
+
+  test("leaves no listener behind", async () => {
+    const shots = await freshShots();
+    page.duringShot = () => {
+      activate({ tabId: OTHER_TAB, windowId: 1 });
+    };
+    const click = shots.capture(TAB_ID);
+    click.catch(() => {});
+    await advance(2000);
+    await Promise.all([shots.capture(TAB_ID).catch(() => null), advance(2000)]);
+    expect(heard.size).toBe(0);
   });
 });

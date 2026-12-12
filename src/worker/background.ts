@@ -76,7 +76,7 @@ async function start(name: string, maskValues: boolean): Promise<void> {
     await save(session);
   });
   await broadcast(session, true);
-  await addStep(navigation(tab), captureFor("navigate", tab.id, tab));
+  await addStep(navigation(tab), captureFor("navigate", tab.id));
 }
 
 async function stop(): Promise<void> {
@@ -116,7 +116,7 @@ async function resume(): Promise<void> {
   });
   await broadcast(session, true);
   if (moved && active !== undefined) {
-    await addStep(navigation(active), captureFor("navigate", session.tabId, active));
+    await addStep(navigation(active), captureFor("navigate", session.tabId));
   }
 }
 
@@ -286,7 +286,7 @@ chrome.tabs.onUpdated.addListener((tabId, change, tab) => {
   warnAgain(tabId);
   void load().then(async (session) => {
     if (session !== null && session.recording && session.tabId === tabId) {
-      await saidIfLost(tabId, addStep(navigation(tab), captureFor("navigate", tabId, tab)));
+      await saidIfLost(tabId, addStep(navigation(tab), captureFor("navigate", tabId)));
     }
   });
 });

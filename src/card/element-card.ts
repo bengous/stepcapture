@@ -71,7 +71,8 @@ export async function renderCard(
   const tab = topFrameTab(sender);
   let image: CardImage;
   try {
-    const taken = await capture(tab);
+    // A tab without an id is none the browser can show: the capture then says there is no such tab.
+    const taken = await capture(tab.id ?? chrome.tabs.TAB_ID_NONE);
     const maskValues = await cardMasks(session);
     image = {
       image: await crop(taken.png, box, await coversFor(taken, maskValues)),

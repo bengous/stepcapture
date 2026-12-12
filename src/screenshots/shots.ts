@@ -24,8 +24,6 @@ const sleep = (ms: number): Promise<void> =>
 
 const slot = turnsSpaced(SHOT_SPACING_MS);
 
-type Tab = Pick<chrome.tabs.Tab, "id" | "windowId" | "active">;
-
 /** A capture of the tab as a PNG, and where its frames showed values around that moment. */
 export interface Capture {
   readonly png: string;
@@ -170,14 +168,8 @@ function placed(moments: readonly Measured[]): boolean {
  * the screen then shows the document its measures read (`pastTransition`). A page that moved on before the second
  * capture (another transition running, another address) throws: the image would show a page later than the step's.
  */
-async function pastTransitions(
-  tabId: number | undefined,
-  take: () => Promise<Capture>,
-): Promise<Capture> {
+async function pastTransitions(tabId: number, take: () => Promise<Capture>): Promise<Capture> {
   const taken = await take();
-  if (tabId === undefined) {
-    return taken;
-  }
   if (placed(await taken.measured.catch(() => []))) {
     return taken;
   }
@@ -191,52 +183,91 @@ async function pastTransitions(
   return { ...retaken, sent: taken.sent };
 }
 
+const NOT_SHOWN = "the recorded tab was not the visible one";
+const SWITCHED =
+  "another tab was shown while the screenshot was taken, which may show it instead of the recorded tab: it was not kept";
+
+/** The tab, when it is the one its window shows; else it throws. */
+async function shownTab(tabId: number): Promise<chrome.tabs.Tab> {
+  const tab = await chrome.tabs.get(tabId);
+  if (!tab.active) {
+    throw new Error(NOT_SHOWN);
+  }
+  return tab;
+}
+
+/**
+ * The recorded tab as its window shows it. `captureVisibleTab` takes whichever tab is active in a window as the browser
+ * takes the shot, not the tab it is meant for: the tab must be the active one of its window right before, still be once
+ * the image is back, in the same window, and the browser must have told of no tab activated in that window meanwhile
+ * (the tester went to another tab and came back while it was taken).
+ */
+async function shotOfTab(tabId: number): Promise<string> {
+  let windowId: number | null = null;
+  let switched = false;
+  const activated = (info: chrome.tabs.OnActivatedInfo): void => {
+    switched ||= info.windowId === windowId;
+  };
+  chrome.tabs.onActivated.addListener(activated);
+  try {
+    const before = await shownTab(tabId);
+    ({ windowId } = before);
+    const png = await chrome.tabs.captureVisibleTab(before.windowId, { format: "png" });
+    const after = await chrome.tabs.get(tabId);
+    if (switched || !after.active || after.windowId !== before.windowId) {
+      throw new Error(SWITCHED);
+    }
+    return png;
+  } finally {
+    chrome.tabs.onActivated.removeListener(activated);
+  }
+}
+
 /**
  * A capture during a repaint can fail with "image readback failed", and one during which the page was replaced may
  * show the widget (`widgetOff`): it is tried once more. The frames are asked
  * where their fields are as the capture starts, without delaying it, and again once it is taken. A capture during a
- * view transition is taken again as soon as it ends, once for every step that saw it (`pastTransitions`).
+ * view transition is taken again as soon as it ends, once for every step that saw it (`pastTransitions`). Each attempt
+ * shows the tab or fails (`shotOfTab`): whether it is the visible one is read when its turn has come, not when the step
+ * arrived, since the tester may have gone to another tab while it waited.
  */
 export function capture(
-  tab: Tab,
+  tabId: number,
   sent: readonly FieldsReport[] = [],
   spot: Spot | null = null,
 ): Promise<Capture> {
   const asked = Date.now();
   const once = async (): Promise<Capture> => {
-    if (!tab.active) {
-      throw new Error("the recorded tab was not the visible one");
-    }
     await slot(asked);
+    // A hidden page draws nothing: it would never say the widget is off.
+    await shownTab(tabId);
     // The widget in the page is taken off before anything is measured or captured (`src/widget/out-of-shot.ts`).
-    const widgetBack = await widgetOff(tab.id);
-    const during = tab.id === undefined ? null : measure(tab.id);
+    const widgetBack = await widgetOff(tabId);
+    const during = measure(tabId);
     awaitedLater(during);
     // Asked with the fields, as the capture starts: the element is placed where the image shows it.
-    const located = tab.id === undefined || spot === null ? null : askWhereIs(tab.id, spot);
+    const located = spot === null ? null : askWhereIs(tabId, spot);
     awaitedLater(located);
     let png: string;
     try {
-      png = await chrome.tabs.captureVisibleTab(tab.windowId, { format: "png" });
+      png = await shotOfTab(tabId);
     } finally {
       await widgetBack();
     }
-    const after = tab.id === undefined ? null : measure(tab.id);
+    const after = measure(tabId);
     awaitedLater(after);
-    const measured = Promise.all([during, after]).then((moments) =>
-      moments.filter((one) => one !== null),
-    );
+    const measured = Promise.all([during, after]);
     awaitedLater(measured);
     const highlight =
       spot === null || located === null
         ? Promise.resolve(null)
-        : Promise.all([located, during?.catch(() => null) ?? null]).then(([found, moment]) =>
+        : Promise.all([located, during.catch(() => null)]).then(([found, moment]) =>
             highlightOf(found, spot.sent, moment),
           );
     awaitedLater(highlight);
     return { png, measured, sent, highlight };
   };
-  return pastTransitions(tab.id, () => once().catch(once));
+  return pastTransitions(tabId, () => once().catch(once));
 }
 
 /**
@@ -291,14 +322,13 @@ export async function stored(capturing: Promise<Capture>, maskValues: boolean): 
 export function captureFor(
   kind: StepDraft["kind"],
   tabId: number,
-  tab: Tab,
   sent: readonly FieldsReport[] = [],
   spot: Spot | null = null,
 ): Promise<Capture> {
   const capturing =
     kind === "fill"
-      ? capture(tab, sent, spot)
-      : sleep(SHOT_DELAY_MS).then(async () => capture(await chrome.tabs.get(tabId), [], spot));
+      ? capture(tabId, sent, spot)
+      : sleep(SHOT_DELAY_MS).then(() => capture(tabId, [], spot));
   // Awaited by `stored`, later: a step waits its turn behind the ones before it.
   awaitedLater(capturing);
   return capturing;
@@ -322,5 +352,5 @@ export function captureOfStep(
     message.mark === undefined || sender.frameId === undefined
       ? null
       : { mark: message.mark, frameId: sender.frameId, sent: message.located ?? null };
-  return captureFor(message.step.kind, tab.id, tab, sent, spot);
+  return captureFor(message.step.kind, tab.id, sent, spot);
 }
