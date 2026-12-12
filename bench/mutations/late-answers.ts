@@ -1,5 +1,6 @@
-// Mutations of what the service worker does late, each with the checks that must see it: a step, an end, a warning
-// or a view that began in one recording and arrives in the next. `bun run bench mutate bench/mutations/late-answers.ts`.
+// Mutations of what arrives late, each with the checks that must see it: a step, an end, a warning or a view that
+// began in one recording and arrives in the next, and a view that arrives while a widget button is held down.
+// `bun run bench mutate bench/mutations/late-answers.ts`.
 import type { Mutation } from "../mutation.ts";
 
 const LATE = "e2e:late-answers";
@@ -17,6 +18,13 @@ export const mutations: readonly Mutation[] = [
     file: "src/worker/background.ts",
     from: "if (!current.recording || run !== asked.run) {",
     to: "if (!current.recording) {",
+    checks: [LATE],
+  },
+  {
+    name: "a resume keeps the period it resumes, which a late end then ends",
+    file: "src/worker/background.ts",
+    from: "run: await saveNewRun(next) };",
+    to: "run: await save(next).then(async () => (await loadRun()).run) };",
     checks: [LATE],
   },
   {
@@ -46,5 +54,19 @@ export const mutations: readonly Mutation[] = [
     from: "  if (mine !== pushes) {\n    return;\n  }\n",
     to: "",
     checks: [LATE],
+  },
+  {
+    name: "a view arriving while a widget button is held down draws it again, and its click is lost",
+    file: "src/widget/widget.ts",
+    from: "  if (held) {\n    drawAfterPress = true;",
+    to: "  if (false) {\n    drawAfterPress = true;",
+    checks: ["e2e:widget"],
+  },
+  {
+    name: "a view held while the widget is pressed waits for a release that never comes",
+    file: "src/widget/widget.ts",
+    from: "    clearTimeout(pressWait);\n    pressWait = setTimeout(released, PRESS_DRAW_WAIT_MS);\n",
+    to: "",
+    checks: ["e2e:widget"],
   },
 ];
