@@ -25,15 +25,12 @@ const sleep = (ms: number): Promise<void> =>
 const slot = turnsSpaced(SHOT_SPACING_MS);
 
 /** A capture of the tab as a PNG, and where its frames showed values around that moment. */
-export interface Capture {
-  readonly png: string;
-  /** Measured as the capture was taken and once it was, in that order, since the page may move meanwhile. */
-  readonly measured: Promise<readonly Measured[]>;
+export type Capture = Pick<Taken, "png" | "measured"> & {
   /** The top frame's fields as it sent the step, before the page could change. */
   readonly sent: readonly FieldsReport[];
   /** Where the step's element is on the capture; `null` for a capture of no step's element. */
   readonly highlight: Promise<Highlight | null>;
-}
+};
 
 /** The element of a step, which its frame's recorder knows by `mark`, and where a typed field was as it was left. */
 export interface Spot {
@@ -48,6 +45,7 @@ export interface Spot {
  */
 interface Taken {
   readonly png: string;
+  /** Measured as the capture was taken and once it was, in that order, since the page may move meanwhile. */
   readonly measured: Promise<readonly Measured[]>;
   readonly highlights: ReadonlyMap<Spot, Promise<Highlight | null>>;
 }
@@ -130,6 +128,13 @@ type Take = (spots: readonly Spot[]) => Promise<Taken>;
 // its own capture, in a row spaced `SHOT_SPACING_MS` apart, by which time the tester may have moved on.
 const retaking = new Map<number, { readonly spots: Spot[]; readonly retaken: Promise<Retaken> }>();
 
+/** Ends the joining of the capture awaited in the tab, and gives the elements of every step that joined it. */
+function joinedAt(tabId: number): readonly Spot[] {
+  const spots = retaking.get(tabId)?.spots ?? [];
+  retaking.delete(tabId);
+  return spots;
+}
+
 /**
  * `take`n once no frame of the tab is in a view transition, by the first step whose capture saw one; another step
  * whose capture saw it while it is awaited is served by the same capture, which asks where each step's element is
@@ -142,10 +147,10 @@ function pastTransition(tabId: number, spots: readonly Spot[], take: Take): Prom
     awaited.spots.push(...spots);
     return awaited.retaken;
   }
-  const joined = [...spots];
   const retaken = (async (): Promise<Retaken> => {
     const until = Date.now() + TRANSITION_WAIT_MS;
     let running = true;
+    let joined: readonly Spot[] = [];
     try {
       while (running && Date.now() < until) {
         await sleep(TRANSITION_POLL_MS);
@@ -153,16 +158,15 @@ function pastTransition(tabId: number, spots: readonly Spot[], take: Take): Prom
       }
     } finally {
       // A capture that sees a transition from now on waits on its own: it may be another one.
-      retaking.delete(tabId);
+      joined = joinedAt(tabId);
     }
     if (running) {
       throw new Error(IN_TRANSITION);
     }
-    // No step joins from now on: one whose capture sees a transition waits for its own end.
     const taken = await take(joined);
     return { taken, address: await addressOf(tabId) };
   })();
-  retaking.set(tabId, { spots: joined, retaken });
+  retaking.set(tabId, { spots: [...spots], retaken });
   awaitedLater(retaken);
   return retaken;
 }
@@ -319,7 +323,8 @@ export function capture(
     ({ png, measured, highlights }) => ({
       png,
       measured,
-      // The fields sent with the step and its element are this step's own, on a capture it may share.
+      // The fields sent with the step and its element are this step's own, on a capture it may share. Its spot is
+      // always among those the capture asked: it took it, or joined it (`pastTransition`).
       sent,
       highlight: (spot === null ? undefined : highlights.get(spot)) ?? Promise.resolve(null),
     }),

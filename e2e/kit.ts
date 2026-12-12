@@ -767,7 +767,10 @@ const OTHER = flat("Autre onglet", OTHER_COLOUR);
 
 /**
  * A button that starts a view transition of the whole page lasting `SHARED_TRANSITION_MS`, and two fields far apart:
- * the steps taken during it share the one screenshot taken once it ends (`e2e/transition-frames.e2e.ts`).
+ * the steps taken during it share the one screenshot taken once it ends (`e2e/transition-frames.e2e.ts`). It cannot
+ * be much shorter or longer: the third step's capture, two `SHOT_SPACING_MS` turns after the click's, must still see it
+ * run, and it must end within `TRANSITION_WAIT_MS` of the click's capture, else the steps get no screenshot
+ * (`src/screenshots/shots.ts`). Each check fails, rather than passes, on either side.
  */
 export const SHARED_TRANSITION_MS = 2500;
 const SHARED_TRANSITION = `<!doctype html><html lang="fr"><head><title>Transition</title>${STYLE}

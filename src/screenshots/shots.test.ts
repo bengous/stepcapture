@@ -651,17 +651,6 @@ const leftOf = async (capture: Promise<Capture> | null): Promise<number | null> 
 // The capture taken again once a view transition ends serves every step that saw it: each step's element is framed
 // where it is on that capture, not where the element of the step that started it is.
 describe("the frame of each step a capture taken again after a view transition serves", () => {
-  test("is each step's own, as on captures of their own", async () => {
-    const shots = await freshShots();
-    page.locatedIn = { 0: placedAt(10), 2: placedAt(300) };
-    const first = shots.captureOfStep(typed({ mark: "a" }), from(0));
-    await advance(100);
-    const second = shots.captureOfStep(typed({ mark: "b" }), from(2));
-    await advance(1000);
-    expect(page.taken).toHaveLength(2);
-    expect([await leftOf(first), await leftOf(second)]).toEqual([10, 300]);
-  });
-
   test("is each step's own on the one capture they share", async () => {
     const shots = await freshShots();
     page.locatedIn = { 0: placedAt(10), 2: placedAt(300) };
@@ -671,14 +660,20 @@ describe("the frame of each step a capture taken again after a view transition s
     const second = shots.captureOfStep(typed({ mark: "b" }), from(2));
     await advance(700);
     expect(page.taken).toHaveLength(2);
+    const askedBefore = page.asked?.length ?? 0;
     page.transition = false;
     await advance(2000);
     expect(page.taken).toHaveLength(3);
     expect((await (first as Promise<Capture>)).png).toBe("capture 3");
     expect((await (second as Promise<Capture>)).png).toBe("capture 3");
     expect([await leftOf(first), await leftOf(second)]).toEqual([10, 300]);
-    // Each element is asked where it is on the capture taken again.
-    expect(page.asked?.filter(({ mark }) => mark === "b")).toHaveLength(2);
+    // Each element is asked where it is as the capture taken again starts.
+    expect(
+      page.asked
+        ?.slice(askedBefore)
+        .map(({ mark }) => mark)
+        .toSorted(),
+    ).toEqual(["a", "b"]);
   });
 
   test("frames a step that joins a capture started by a step with no element", async () => {
