@@ -1,7 +1,7 @@
 // Three mutations, the template for a file of one's own: `bun run bench mutate bench/mutations/example.ts`.
 // The first two remove a protection a cold verifier proved: a check must turn red. The third is one a verifier found
 // no check holds (#68): it stays green until a test covers it.
-import type { Mutation } from "../mutate.ts";
+import type { Mutation } from "../mutation.ts";
 
 export const mutations: readonly Mutation[] = [
   {
@@ -14,8 +14,8 @@ export const mutations: readonly Mutation[] = [
   {
     name: "values compared without their Unicode fold (#50, PR #58)",
     file: "src/mask/fold.ts",
-    from: "export function loosened(text: string): Folded {\n  const fold = folded(text);",
-    to: "export function loosened(text: string): Folded {\n  const fold: Folded = { text, starts: null, ends: null };",
+    from: 'return foldedAs(text, "loose");',
+    to: "return { text: text.toLowerCase(), starts: null, ends: null };",
     checks: ["unit:src/mask", "trap:unicode"],
   },
   {

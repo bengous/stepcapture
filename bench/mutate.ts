@@ -15,26 +15,17 @@
 // recorded masked, judged alone as `bench leaks` does: text only), `bench:<id>` (that scenario recorded masked with
 // the mutant and with the unbroken build, judged as `bench compare` does: text, locators and covers in the images)
 // or `cmd:<shell command>`, all run in the copy; red is a non-zero exit, or a finding.
-import { existsSync, readdirSync, rmSync } from "node:fs";
+import { readdirSync, rmSync } from "node:fs";
 import { cp, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 
 import { compare } from "./compare.ts";
 import { judge } from "./leaks.ts";
+import { filesOf, refusal, verdictOf } from "./mutation.ts";
+import type { Mutation } from "./mutation.ts";
 import { copyOfCheckout, recordAll } from "./runs.ts";
 import { chosen } from "./scenarios.ts";
-
-export interface Mutation {
-  readonly name: string;
-  /** The file, from the checkout's root, and the text replaced in it: it must occur there exactly once. */
-  readonly file?: string;
-  readonly from?: string;
-  readonly to?: string;
-  /** Or a patch `git apply` takes, from the checkout's root. */
-  readonly patch?: string;
-  readonly checks: readonly string[];
-}
 
 /** A run's folder is `bench-mutant-<pid>-<random>`: the copy of the checkout, the unbroken build, the recordings. */
 const PREFIX = "bench-mutant-";
@@ -164,49 +155,25 @@ async function apply(
   mutation: Mutation,
   root: string,
 ): Promise<{ saved: Record<string, string>; refused: string }> {
-  const files =
-    mutation.patch === undefined
-      ? [mutation.file ?? ""]
-      : Bun.spawnSync(["git", "apply", "--numstat", resolve(mutation.patch)], {
-          cwd: root,
-          stdout: "pipe",
-        })
-          .stdout.toString()
-          .split("\n")
-          .filter((line) => line !== "")
-          .map((line) => line.split("\t")[2] ?? "");
   const saved: Record<string, string> = {};
-  for (const file of files) {
-    if (!existsSync(join(root, file))) {
-      return { saved, refused: `no file ${file}` };
-    }
+  const refused = await refusal(mutation, root);
+  if (refused !== "") {
+    return { saved, refused };
+  }
+  for (const file of filesOf(mutation, root)) {
     saved[file] = await readFile(join(root, file), "utf8");
   }
   if (mutation.patch !== undefined) {
-    const applied = Bun.spawnSync(["git", "apply", resolve(mutation.patch)], {
-      cwd: root,
-      stderr: "pipe",
-    });
-    return {
-      saved,
-      refused:
-        applied.exitCode === 0 ? "" : `the patch does not apply: ${applied.stderr.toString()}`,
-    };
+    Bun.spawnSync(["git", "apply", resolve(mutation.patch)], { cwd: root });
+    return { saved, refused };
   }
   const source = saved[mutation.file ?? ""] ?? "";
-  const times = source.split(mutation.from ?? "\u0000").length - 1;
-  if (times !== 1) {
-    return {
-      saved,
-      refused: `the text occurs ${String(times)} times in ${mutation.file ?? "?"}, not once`,
-    };
-  }
   await writeFile(
     join(root, mutation.file ?? ""),
     // A function, so that a `$&` or `$'` in the new text is written as it is, not as what `replace` makes of it.
     source.replace(mutation.from ?? "", () => mutation.to ?? ""),
   );
-  return { saved, refused: "" };
+  return { saved, refused };
 }
 
 async function undo(saved: Record<string, string>, root: string): Promise<void> {
@@ -272,6 +239,19 @@ export async function mutate(args: readonly string[]): Promise<number> {
   try {
     const root = join(work, "tree");
     await copyOfCheckout(root);
+    // A mutation that no longer applies is a protection no longer tested: none is tried until every one applies.
+    const refused = (
+      await Promise.all(
+        mutations.map(async (mutation) => [mutation.name, await refusal(mutation, root)] as const),
+      )
+    ).filter(([, why]) => why !== "");
+    if (refused.length > 0) {
+      for (const [name, why] of refused) {
+        console.log(`CANNOT APPLY ${name}: ${why}`);
+      }
+      console.log(`\n${String(refused.length)} mutations no longer apply: none was tried.`);
+      return 1;
+    }
     if (!build(root)) {
       console.log("The unbroken copy does not build: no mutation was tried.");
       return 1;
@@ -279,50 +259,44 @@ export async function mutate(args: readonly string[]): Promise<number> {
     const place: Place = { root, unbroken: join(work, "unbroken"), work };
     await cp(join(root, "dist"), place.unbroken, { recursive: true });
     console.log(`Mutating a copy of the checkout in ${root}; the checkout is left as it is.`);
-    const checks = [...new Set(mutations.flatMap(({ checks: own }) => own))];
-    const unreliable = new Set<string>();
-    if (!args.includes("--no-baseline")) {
-      for (const check of checks) {
-        const outcome = await runCheck(check, place);
-        console.log(
-          `baseline ${outcome.red ? "RED  " : "green"} ${check}${outcome.red ? `: ${outcome.detail}` : ""}`,
-        );
-        if (outcome.red) {
-          unreliable.add(check);
-        }
+    // Each check is run on the unbroken copy first: only one green there can show a mutation.
+    const redBefore = new Set<string>();
+    for (const check of new Set(mutations.flatMap(({ checks }) => checks))) {
+      const outcome = await runCheck(check, place);
+      console.log(
+        `baseline ${outcome.red ? "RED  " : "green"} ${check}${outcome.red ? `: ${outcome.detail}` : ""}`,
+      );
+      if (outcome.red) {
+        redBefore.add(check);
       }
     }
-    let [survived, skipped] = [0, 0];
+    let red = 0;
     for (const mutation of mutations) {
-      const { saved, refused } = await apply(mutation, root);
-      if (refused !== "") {
-        console.log(`SKIPPED  ${mutation.name}: ${refused}`);
-        skipped += 1;
-        await undo(saved, root);
-        continue;
-      }
+      const { saved } = await apply(mutation, root);
       const built = build(root);
       const outcomes: (readonly [string, Outcome])[] = [];
       for (const check of built ? mutation.checks : []) {
         outcomes.push([check, await runCheck(check, place)]);
       }
       await undo(saved, root);
-      const caught = !built || outcomes.some(([check, { red }]) => red && !unreliable.has(check));
-      survived += caught ? 0 : 1;
-      console.log(
-        `${caught ? "RED     " : "GREEN   "} ${mutation.name}${built ? "" : ": dist/ does not build"}`,
+      const verdict = verdictOf(
+        built,
+        outcomes.map(([check, outcome]) => [check, outcome.red] as const),
+        redBefore,
       );
-      for (const [check, { red, detail }] of outcomes) {
-        const note = unreliable.has(check) ? " (red before the mutation too)" : "";
+      red += verdict === "RED" ? 1 : 0;
+      console.log(`${verdict.padEnd(10)} ${mutation.name}${built ? "" : ": dist/ does not build"}`);
+      for (const [check, outcome] of outcomes) {
+        const note = redBefore.has(check) ? " (red before the mutation too)" : "";
         console.log(
-          `         ${red ? "red  " : "green"} ${check}${red && detail !== "" ? `: ${detail}` : ""}${note}`,
+          `           ${outcome.red ? "red  " : "green"} ${check}${outcome.red && outcome.detail !== "" ? `: ${outcome.detail}` : ""}${note}`,
         );
       }
     }
     console.log(
-      `\n${String(mutations.length - survived - skipped)} of ${String(mutations.length)} mutations turned a check red${skipped > 0 ? `, ${String(skipped)} could not be applied` : ""}; the checkout and its dist/ were not touched.`,
+      `\n${String(red)} of ${String(mutations.length)} mutations turned a check red that was green before; the checkout and its dist/ were not touched.`,
     );
-    return survived === 0 && skipped === 0 ? 0 : 1;
+    return red === mutations.length ? 0 : 1;
   } finally {
     await rm(work, { recursive: true, force: true });
   }
