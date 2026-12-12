@@ -1,6 +1,6 @@
 import { ask, NoAnswerError } from "../ask.ts";
 import { COPY_COMMAND, PICK_COMMAND } from "../commands.ts";
-import type { Session } from "../export/session.ts";
+import type { Session, Step } from "../export/session.ts";
 import type { Replies, RequestOf, RequestType } from "../messages.ts";
 import { askAccess, chosenFolder } from "../settings/disk-folder.ts";
 import { exportFailed, exportLine, PREPARING } from "./export-line.ts";
@@ -54,8 +54,8 @@ const buttons = {
 const messageOf = (error: unknown): string =>
   error instanceof Error ? error.message : String(error);
 
-const removeStep = (index: number): void => {
-  void run({ type: "delete", index }).then((shotLeft) => {
+const removeStep = (step: Step): void => {
+  void run({ type: "delete", at: step.at, shot: step.shot }).then((shotLeft) => {
     // The step is deleted, its screenshot left in storage: the tester is told so, in red, as a refusal would be.
     if (typeof shotLeft === "string") {
       errorLine.textContent = shotLeft;

@@ -37,7 +37,7 @@ const FROM_EXTENSION_PAGES: readonly Request[] = [
   { type: "resume" },
   { type: "pick" },
   { type: "unpick" },
-  { type: "delete", index: 0 },
+  { type: "delete", at: "2026-01-01T00:00:00.000Z", shot: null },
   { type: "get" },
   { type: "step-lost" },
   { type: "export" },

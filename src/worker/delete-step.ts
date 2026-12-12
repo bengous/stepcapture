@@ -5,23 +5,28 @@
 // (`removeShots` in `./storage.ts`).
 
 import { forgetExport } from "../export/export.ts";
+import type { RequestOf } from "../messages.ts";
 import { load, messageOf, save, serial } from "./storage.ts";
 
+/** A step as the deletion names it: when it was recorded and its screenshot. */
+type Named = Omit<RequestOf<"delete">, "type">;
+
 /**
- * Deletes the step at `index`, and says what the tester is told when its screenshot stays in storage, `null` when it
- * does not. A refusal before the step is deleted rejects, with what the tester is told.
+ * Deletes the step `named`, and says what the tester is told when its screenshot stays in storage, `null` when it does
+ * not. A step no longer in the recording, deleted by a click before or by another view, is deleted already: nothing is
+ * written. A refusal before the step is deleted rejects, with what the tester is told.
  */
-export function deleteStep(index: number): Promise<string | null> {
+export function deleteStep(named: Named): Promise<string | null> {
   return serial(async () => {
     const session = await load();
-    const removed = session?.steps[index];
+    const removed = session?.steps.find(({ at, shot }) => at === named.at && shot === named.shot);
     if (session === null || removed === undefined) {
-      throw new Error(`No step ${String(index + 1)}.`);
+      return null;
     }
     try {
       // The last export's outcome is that of the recording with the step: it goes first, and a refusal keeps the step.
       await forgetExport();
-      await save({ ...session, steps: session.steps.toSpliced(index, 1) });
+      await save({ ...session, steps: session.steps.filter((step) => step !== removed) });
     } catch (error) {
       throw new Error(`L'étape n'a pas été supprimée : ${messageOf(error)}`, { cause: error });
     }

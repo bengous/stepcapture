@@ -103,7 +103,9 @@ export const RequestSchema = z.discriminatedUnion("type", [
   z.object({ type: z.literal("pick") }),
   // Esc in the side panel, which keeps the keyboard: the pointing in the page, or the card it opened, is cancelled.
   z.object({ type: z.literal("unpick") }),
-  z.object({ type: z.literal("delete"), index: z.int().min(0) }),
+  // The step by when it was recorded and by its screenshot, not by its rank: once a deletion before it is stored, the
+  // rank a list drawn earlier gives names the step after it.
+  z.object({ type: z.literal("delete"), at: z.string(), shot: z.string().nullable() }),
   z.object({ type: z.literal("get") }),
   z.object({ type: z.literal("step-lost") }),
   z.object({ type: z.literal("export") }),
