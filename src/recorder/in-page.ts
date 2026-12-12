@@ -101,17 +101,28 @@ interface Guarded {
   readonly lets: (event: Event, onHost: boolean) => boolean;
 }
 
+/** Whether the document's selection stands at `host`, as it does while a field of the host holds the caret. */
+function selectionAt(host: HTMLElement): boolean {
+  const selection = document.getSelection();
+  return (
+    selection?.anchorNode === host.parentNode &&
+    selection.anchorNode?.childNodes[selection.anchorOffset] === host
+  );
+}
+
 /** What the extension draws in the page, in the order each asked to be guarded. */
 const guarded: Guarded[] = [];
 
 /** The one listener of each type for every host: the first host, in that order, that the event is on stops it. */
 function guard(event: Event): void {
   for (const { host, handle, lets } of guarded) {
-    // Typing in a field of the host moves the selection, whose `selectionchange` the browser sends to the document.
+    // Typing in a field of the host moves the selection, whose `selectionchange` the browser sends to the document,
+    // later: the page may have taken the focus meanwhile, but the selection still stands at the host.
     const onHost =
       host.isConnected &&
       (event.composedPath().includes(host) ||
-        (event.type === "selectionchange" && document.activeElement === host));
+        (event.type === "selectionchange" &&
+          (document.activeElement === host || selectionAt(host))));
     if (!lets(event, onHost) && onHost) {
       event.stopImmediatePropagation();
       if (event.isTrusted) {
